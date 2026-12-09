@@ -31,6 +31,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -56,7 +58,7 @@ fun ReorderableGrid(
     verticalSpacing: Dp = 14.dp,
     onMove: (from: Int, to: Int) -> Unit,
     onDragFinished: () -> Unit,
-    onTap: (String) -> Unit,
+    onTap: (id: String, bounds: android.graphics.Rect) -> Unit,
     onLongPress: (String) -> Unit,
     itemContent: @Composable (id: String, pressed: Boolean, dragging: Boolean) -> Unit,
 ) {
@@ -70,6 +72,7 @@ fun ReorderableGrid(
 
     val drag = remember(gridState) { DragState(gridState, scope) { f, t -> currentOnMove(f, t) } }
     var pressedKey by remember { mutableStateOf<Any?>(null) }
+    val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
 
     LaunchedEffect(drag) {
         for (diff in drag.scrollChannel) gridState.scrollBy(diff)
@@ -80,7 +83,9 @@ fun ReorderableGrid(
         state = gridState,
         userScrollEnabled = scrollEnabled,
         verticalArrangement = Arrangement.spacedBy(verticalSpacing),
-        modifier = modifier.pointerInput(drag) {
+        modifier = modifier
+            .onGloballyPositioned { coords[0] = it }
+            .pointerInput(drag) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val hit = drag.itemAt(down.position) ?: return@awaitEachGesture
@@ -97,7 +102,16 @@ fun ReorderableGrid(
                 }
                 if (releasedEarly != null) {
                     pressedKey = null
-                    if (!cancelled) currentOnTap(key)
+                    if (!cancelled) {
+                        val origin = coords[0]?.takeIf { it.isAttached }
+                            ?.localToWindow(Offset(hit.offset.x.toFloat(), hit.offset.y.toFloat()))
+                            ?: Offset.Zero
+                        val bounds = android.graphics.Rect(
+                            origin.x.toInt(), origin.y.toInt(),
+                            (origin.x + hit.size.width).toInt(), (origin.y + hit.size.height).toInt(),
+                        )
+                        currentOnTap(key, bounds)
+                    }
                     return@awaitEachGesture
                 }
 

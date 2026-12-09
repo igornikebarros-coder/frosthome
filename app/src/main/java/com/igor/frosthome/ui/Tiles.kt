@@ -1,6 +1,9 @@
 package com.igor.frosthome.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,16 +12,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,33 +33,56 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.igor.frosthome.data.AppInfo
+import com.igor.frosthome.data.BadgeStyle
 import com.igor.frosthome.data.Folder
 import com.igor.frosthome.data.FolderStyle
 import com.igor.frosthome.data.Ids
-import com.igor.frosthome.data.LauncherState
+
+/**
+ * Tudo que um ícone precisa para se desenhar. Fica separado da lista/ordem,
+ * então reordenar não faz todos os ícones se redesenharem (mais fluido).
+ */
+@Immutable
+data class TileEnv(
+    val apps: Map<String, AppInfo>,
+    val folders: Map<String, Folder>,
+    val badges: Map<String, Int>,
+    val badgeStyle: BadgeStyle,
+) {
+    fun badgeForApp(app: AppInfo): Int = badges[app.packageName] ?: 0
+    fun badgeForFolder(f: Folder): Int =
+        f.apps.mapNotNull { apps[it]?.packageName }.distinct().sumOf { badges[it] ?: 0 }
+}
 
 /** Desenha um item (app ou pasta) a partir do ID. */
 @Composable
 fun ItemTile(
     id: String,
-    state: LauncherState,
+    env: TileEnv,
     iconSize: Dp,
     showLabel: Boolean,
     selected: Boolean = false,
     selectionMode: Boolean = false,
 ) {
     if (Ids.isFolder(id)) {
-        val folder = state.folders[Ids.raw(id)] ?: return
-        FolderTile(folder, state.apps, iconSize, showLabel)
+        val folder = env.folders[Ids.raw(id)] ?: return
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            Box {
+                FolderIcon(folder, env.apps, iconSize)
+                Badge(env.badgeForFolder(folder), env.badgeStyle, Modifier.align(Alignment.TopEnd))
+            }
+            if (showLabel) Label(folder.name)
+        }
     } else {
-        val app = state.apps[Ids.raw(id)] ?: return
-        AppTile(app, iconSize, showLabel, selected, selectionMode)
+        val app = env.apps[Ids.raw(id)] ?: return
+        AppTile(app, iconSize, showLabel, selected, selectionMode, env.badgeForApp(app), env.badgeStyle)
     }
 }
 
@@ -63,6 +93,8 @@ fun AppTile(
     showLabel: Boolean,
     selected: Boolean = false,
     selectionMode: Boolean = false,
+    badge: Int = 0,
+    badgeStyle: BadgeStyle = BadgeStyle.Off,
 ) {
     val dim by animateFloatAsState(if (selectionMode && !selected) 0.55f else 1f, label = "dim")
     Column(
@@ -84,17 +116,47 @@ fun AppTile(
                 ) {
                     if (selected) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
                 }
+            } else {
+                Badge(badge, badgeStyle, Modifier.align(Alignment.TopEnd))
             }
         }
         if (showLabel) Label(app.label)
     }
 }
 
+/** Contador de notificações no canto do ícone. */
 @Composable
-fun FolderTile(folder: Folder, apps: Map<String, AppInfo>, iconSize: Dp, showLabel: Boolean) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        FolderIcon(folder, apps, iconSize)
-        if (showLabel) Label(folder.name)
+fun Badge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier) {
+    AnimatedVisibility(
+        visible = count > 0 && style != BadgeStyle.Off,
+        modifier = modifier.offset(x = 5.dp, y = (-5).dp),
+        enter = scaleIn(),
+        exit = scaleOut(),
+    ) {
+        val accent = Glass.Accent
+        if (style == BadgeStyle.Dot) {
+            Box(
+                Modifier
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(accent)
+                    .border(1.5.dp, Color.White, CircleShape)
+            )
+        } else {
+            Text(
+                if (count > 99) "99+" else "$count",
+                color = Color.Black,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 19.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(accent)
+                    .border(1.5.dp, Color.White, RoundedCornerShape(50))
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+            )
+        }
     }
 }
 
@@ -110,6 +172,9 @@ fun FolderIcon(folder: Folder, apps: Map<String, AppInfo>, size: Dp) {
             FolderStyle.Grid2 -> MiniGrid(icons.take(4), 2, size)
             FolderStyle.Grid3 -> MiniGrid(icons.take(9), 3, size)
             FolderStyle.Stack -> MiniStack(icons.take(3), size)
+            FolderStyle.Row -> MiniRow(icons.take(3), size)
+            FolderStyle.Featured -> MiniFeatured(icons, size)
+            FolderStyle.Single -> MiniSingle(icons, size)
         }
     }
 }
@@ -151,6 +216,48 @@ private fun MiniStack(icons: List<AppInfo>, size: Dp) {
 }
 
 @Composable
+private fun MiniRow(icons: List<AppInfo>, size: Dp) {
+    val cell = size * 0.26f
+    Row(horizontalArrangement = Arrangement.spacedBy(size * 0.03f)) {
+        icons.forEach { Image(it.icon, null, Modifier.size(cell)) }
+    }
+}
+
+@Composable
+private fun MiniFeatured(icons: List<AppInfo>, size: Dp) {
+    val big = icons.firstOrNull() ?: return
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Image(big.icon, null, Modifier.size(size * 0.44f))
+        Spacer(Modifier.width(size * 0.04f))
+        Column(verticalArrangement = Arrangement.spacedBy(size * 0.025f)) {
+            icons.drop(1).take(3).forEach { Image(it.icon, null, Modifier.size(size * 0.16f)) }
+        }
+    }
+}
+
+@Composable
+private fun MiniSingle(icons: List<AppInfo>, size: Dp) {
+    val first = icons.firstOrNull() ?: return
+    Box {
+        Image(first.icon, null, Modifier.size(size * 0.62f))
+        if (icons.size > 1) {
+            Text(
+                "+${icons.size - 1}",
+                color = Color.White,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = size * 0.08f, y = size * 0.06f)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
 fun Label(text: String) {
     Text(
         text,
@@ -162,3 +269,4 @@ fun Label(text: String) {
         modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp).fillMaxWidth(),
     )
 }
+

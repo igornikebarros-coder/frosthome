@@ -1,5 +1,6 @@
 package com.igor.frosthome.ui
 
+import android.graphics.Rect
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -65,6 +66,7 @@ private fun String.norm(): String =
 @Composable
 fun DrawerScreen(
     state: LauncherState,
+    env: TileEnv,
     vm: LauncherViewModel,
     drawer: DrawerController,
     query: String,
@@ -75,7 +77,7 @@ fun DrawerScreen(
     onCancelSelection: () -> Unit,
     onNewFolderFromSelection: () -> Unit,
     onMoveSelectionToFolder: () -> Unit,
-    onOpen: (String) -> Unit,
+    onOpen: (String, Rect) -> Unit,
     onItemMenu: (String) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -97,7 +99,7 @@ fun DrawerScreen(
         Modifier
             .fillMaxSize()
             .glass(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp), strength = 0.9f)
-            .background(Color(0x38101828))
+            .glassTint(Color(0x38101828))
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
@@ -153,7 +155,7 @@ fun DrawerScreen(
                         textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
                         cursorBrush = SolidColor(Glass.Accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { results.firstOrNull()?.let(onOpen) }),
+                        keyboardActions = KeyboardActions(onGo = { results.firstOrNull()?.let { onOpen(it, Rect()) } }),
                         modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                     )
                 }
@@ -215,8 +217,8 @@ fun DrawerScreen(
                 translationY = (1f - p) * 120f
             }
 
-        val onTap: (String) -> Unit = { id ->
-            if (selection != null && Ids.isApp(id)) onToggleSelect(id) else onOpen(id)
+        val onTap: (String, Rect) -> Unit = { id, bounds ->
+            if (selection != null && Ids.isApp(id)) onToggleSelect(id) else onOpen(id, bounds)
         }
         val onLong: (String) -> Unit = { id ->
             if (selection != null) { if (Ids.isApp(id)) onToggleSelect(id) } else onItemMenu(id)
@@ -236,7 +238,7 @@ fun DrawerScreen(
                 onLongPress = onLong,
             ) { id, _, _ ->
                 ItemTile(
-                    id, state, s.iconSizeDp.dp, s.showLabels,
+                    id, env, s.iconSizeDp.dp, s.showLabels,
                     selected = selection?.contains(id) == true,
                     selectionMode = selection != null,
                 )
@@ -261,7 +263,7 @@ fun DrawerScreen(
                 onTap = onTap,
                 onLongPress = onLong,
             ) { id, _, _ ->
-                ItemTile(id, state, s.iconSizeDp.dp, s.showLabels)
+                ItemTile(id, env, s.iconSizeDp.dp, s.showLabels)
             }
         }
     }

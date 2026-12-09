@@ -83,7 +83,7 @@ fun BoxScope.GlassSheet(
                 .navigationBarsPadding()
                 .padding(10.dp)
                 .glass(RoundedCornerShape(30.dp), strength = 1.4f)
-                .background(Color(0x55101828))
+                .glassTint(Color(0x55101828))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .padding(vertical = 14.dp)
         ) {
@@ -121,7 +121,7 @@ fun BoxScope.GlassDialog(
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .glass(RoundedCornerShape(34.dp), strength = 1.4f)
-                .background(Color(0x44101828))
+                .glassTint(Color(0x44101828))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .padding(18.dp),
             content = content,

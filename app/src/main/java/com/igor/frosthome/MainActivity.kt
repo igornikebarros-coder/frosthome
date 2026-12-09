@@ -3,12 +3,16 @@ package com.igor.frosthome
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.igor.frosthome.ui.FrostTheme
 import com.igor.frosthome.ui.LauncherRoot
 import com.igor.frosthome.widgets.WidgetController
@@ -22,12 +26,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Ícones da barra de status sempre claros sobre o papel de parede
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         widgets = WidgetController(this)
         pendingWidgetId = savedInstanceState?.getInt(KEY_PENDING, -1) ?: -1
         setContent {
-            FrostTheme {
-                LauncherRoot(vm = vm, widgets = widgets, onAddWidget = ::beginAddWidget)
+            val state by vm.state.collectAsStateWithLifecycle()
+            FrostTheme(state.settings) {
+                LauncherRoot(
+                    vm = vm,
+                    widgets = widgets,
+                    onAddWidget = ::beginAddWidget,
+                    onReconfigureWidget = ::reconfigureWidget,
+                )
             }
         }
     }
@@ -79,6 +93,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun reconfigureWidget(id: Int) {
+        runCatching {
+            widgets.host.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_RECONFIG, null)
+        }.onFailure {
+            Toast.makeText(this, "Este widget não pode ser configurado", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun configureOrAdd(id: Int, info: AppWidgetProviderInfo?) {
         val configurable = info?.configure != null
         if (configurable) {
@@ -104,12 +126,14 @@ class MainActivity : ComponentActivity() {
             REQ_CONFIG -> {
                 if (resultCode == RESULT_OK) vm.addWidget(id) else widgets.delete(id)
             }
+            REQ_RECONFIG -> Unit // o widget se atualiza sozinho
         }
     }
 
     companion object {
         private const val REQ_BIND = 101
         private const val REQ_CONFIG = 102
+        private const val REQ_RECONFIG = 103
         private const val KEY_PENDING = "pending_widget"
     }
 }

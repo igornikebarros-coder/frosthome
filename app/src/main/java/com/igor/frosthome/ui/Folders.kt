@@ -1,6 +1,31 @@
 package com.igor.frosthome.ui
 
+import android.graphics.Rect
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.border
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.unit.Dp
+import com.igor.frosthome.data.FolderOpenMode
+import kotlin.math.roundToInt
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -52,11 +77,14 @@ import com.igor.frosthome.data.LauncherState
 fun ColumnScope.FolderContent(
     folder: Folder,
     state: LauncherState,
+    env: TileEnv,
     vm: LauncherViewModel,
-    onOpen: (String) -> Unit,
+    maxGridHeight: Dp,
+    onOpen: (String, Rect) -> Unit,
     onItemMenu: (String) -> Unit,
     onDissolve: () -> Unit,
 ) {
+    val st = state.settings
     var name by remember(folder.id) { mutableStateOf(folder.name) }
     var showLook by remember(folder.id) { mutableStateOf(false) }
 
@@ -78,16 +106,16 @@ fun ColumnScope.FolderContent(
 
     ReorderableGrid(
         items = folder.apps.map(Ids::app),
-        columns = 4,
+        columns = st.folderColumns,
         gridState = rememberLazyGridState(),
-        modifier = Modifier.fillMaxWidth().heightIn(max = 330.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(max = maxGridHeight),
         verticalSpacing = 16.dp,
         onMove = { f, t -> vm.moveInFolder(folder.id, f, t) },
         onDragFinished = vm::commit,
         onTap = onOpen,
         onLongPress = onItemMenu,
     ) { id, _, _ ->
-        ItemTile(id, state, 52.dp, showLabel = true)
+        ItemTile(id, env, if (st.folderColumns >= 5) 46.dp else 52.dp, showLabel = true)
     }
 
     if (showLook) {
@@ -96,7 +124,34 @@ fun ColumnScope.FolderContent(
         ShapePicker(folder.shape, folder, state.apps) { sh -> vm.updateFolder(folder.id) { it.copy(shape = sh) } }
         Spacer(Modifier.height(10.dp))
         Caption("Ícone da pasta")
-        StylePicker(folder.style) { st -> vm.updateFolder(folder.id) { it.copy(style = st) } }
+        StylePicker(folder.style) { sty -> vm.updateFolder(folder.id) { it.copy(style = sty) } }
+        Spacer(Modifier.height(10.dp))
+        Caption("Abrir pastas como")
+        ChipRow {
+            FolderOpenMode.entries.forEach { m ->
+                Chip(m.label, st.folderOpenMode == m) { vm.updateSettings { it.copy(folderOpenMode = m) } }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Caption("Colunas")
+        ChipRow {
+            listOf(3, 4, 5).forEach { n ->
+                Chip("$n", st.folderColumns == n) { vm.updateSettings { it.copy(folderColumns = n) } }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Caption("Largura: ${st.folderWidthPct}%")
+        Slider(
+            value = st.folderWidthPct.toFloat(), valueRange = 60f..100f,
+            onValueChange = { v -> vm.updateSettings { it.copy(folderWidthPct = v.roundToInt()) } },
+            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Glass.Accent),
+        )
+        Caption("Altura máxima: ${st.folderHeightPct}% da tela")
+        Slider(
+            value = st.folderHeightPct.toFloat(), valueRange = 30f..85f,
+            onValueChange = { v -> vm.updateSettings { it.copy(folderHeightPct = v.roundToInt()) } },
+            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Glass.Accent),
+        )
     }
 
     Spacer(Modifier.height(8.dp))
@@ -184,11 +239,19 @@ fun ShapePicker(selected: FolderShape, sample: Folder, apps: Map<String, AppInfo
 
 @Composable
 fun StylePicker(selected: FolderStyle, onPick: (FolderStyle) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    ChipRow {
         FolderStyle.entries.forEach { st ->
             Chip(st.label, st == selected) { onPick(st) }
         }
     }
+}
+
+@Composable
+fun ChipRow(content: @Composable () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    ) { content() }
 }
 
 @Composable
@@ -228,4 +291,85 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 fun Caption(text: String) {
     Text(text, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
+}
+
+/** Mostra a pasta aberta no modo escolhido nos ajustes. */
+@Composable
+fun BoxScope.FolderHost(
+    visible: Boolean,
+    mode: FolderOpenMode,
+    origin: Offset?,      // centro do ícone tocado, em coordenadas da janela
+    rootSize: IntSize,
+    widthPct: Int,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    when (mode) {
+        FolderOpenMode.Sheet -> GlassSheet(visible, onDismiss) {
+            Column(Modifier.padding(horizontal = 16.dp), content = content)
+        }
+
+        FolderOpenMode.FullScreen -> {
+            BackHandler(visible) { onDismiss() }
+            Scrim(visible, onDismiss, alpha = 0.3f)
+            AnimatedVisibility(
+                visible,
+                modifier = Modifier.fillMaxSize(),
+                enter = fadeIn() + scaleIn(spring(dampingRatio = 0.8f, stiffness = 420f), initialScale = 0.9f),
+                exit = fadeOut() + scaleOut(spring(stiffness = 700f), targetScale = 0.94f),
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(12.dp)
+                        .glass(RoundedCornerShape(36.dp), strength = 1.4f)
+                        .glassTint(Color(0x44101828))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                        .padding(20.dp),
+                    content = content,
+                )
+            }
+        }
+
+        FolderOpenMode.FromIcon, FolderOpenMode.Popup -> {
+            val anim = remember { Animatable(0f) }
+            LaunchedEffect(visible) {
+                anim.animateTo(
+                    if (visible) 1f else 0f,
+                    if (visible) spring(dampingRatio = 0.76f, stiffness = 380f) else spring(dampingRatio = 1f, stiffness = 650f),
+                )
+            }
+            BackHandler(visible) { onDismiss() }
+            Scrim(visible, onDismiss, alpha = 0.25f)
+            val shown by remember { derivedStateOf { anim.value > 0.001f } }
+            if (shown || visible) {
+                val start = if (mode == FolderOpenMode.FromIcon && origin != null) origin else null
+                Column(
+                    Modifier
+                        .align(Alignment.Center)
+                        .padding(16.dp)
+                        .fillMaxWidth(widthPct / 100f)
+                        .widthIn(max = 600.dp)
+                        .graphicsLayer {
+                            val p = anim.value
+                            val s0 = if (start != null) 0.12f else 0.7f
+                            val sc = s0 + (1f - s0) * p
+                            scaleX = sc; scaleY = sc
+                            alpha = (p * 1.6f).coerceIn(0f, 1f)
+                            if (start != null) {
+                                translationX = (start.x - rootSize.width / 2f) * (1f - p)
+                                translationY = (start.y - rootSize.height / 2f) * (1f - p)
+                            }
+                        }
+                        .glass(RoundedCornerShape(34.dp), strength = 1.4f)
+                        .glassTint(Color(0x44101828))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                        .padding(18.dp),
+                    content = content,
+                )
+            }
+        }
+    }
 }

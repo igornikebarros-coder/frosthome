@@ -2,10 +2,17 @@ package com.igor.frosthome.ui
 
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
+import android.graphics.Rect
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -28,6 +35,8 @@ import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Text
@@ -44,24 +53,31 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.igor.frosthome.LauncherViewModel
 import com.igor.frosthome.MAX_DOCK
 import com.igor.frosthome.data.DoubleTapAction
+import com.igor.frosthome.data.FolderOpenMode
 import com.igor.frosthome.data.Ids
 import com.igor.frosthome.data.LauncherState
 import com.igor.frosthome.data.SwipeDownAction
+import com.igor.frosthome.data.UiStyle
+import com.igor.frosthome.system.NotificationHub
 import com.igor.frosthome.system.SystemActions
 import com.igor.frosthome.widgets.WidgetController
 import kotlinx.coroutines.delay
@@ -74,10 +90,10 @@ private enum class Where { Drawer, Home, Dock, Folder }
 
 private sealed interface Sheet {
     data class ItemMenu(val id: String, val where: Where, val folderId: String? = null) : Sheet
+    data class WidgetMenu(val widgetId: Int) : Sheet
     data object HomeMenu : Sheet
     data class PickFolder(val appKeys: List<String>) : Sheet
     data object Widgets : Sheet
-    data object Settings : Sheet
 }
 
 @Composable
@@ -85,37 +101,52 @@ fun LauncherRoot(
     vm: LauncherViewModel,
     widgets: WidgetController,
     onAddWidget: (AppWidgetProviderInfo) -> Unit,
+    onReconfigureWidget: (Int) -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val badges by NotificationHub.counts.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val drawer = remember { DrawerController(scope) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val searchFocus = remember { FocusRequester() }
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
 
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var openFolder by remember { mutableStateOf<String?>(null) }
+    var folderOrigin by remember { mutableStateOf<Offset?>(null) }
     var newFolder by remember { mutableStateOf<List<String>?>(null) }
     var selection by remember { mutableStateOf<Set<String>?>(null) }
     var query by remember { mutableStateOf("") }
-    var editingWidgets by remember { mutableStateOf(false) }
+    var resizingWidget by remember { mutableStateOf<Int?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+    var rootSize by remember { mutableStateOf(IntSize.Zero) }
 
     val settings by rememberUpdatedState(state.settings)
     val drawerOpen by remember { derivedStateOf { drawer.isOpen } }
+    val glass = state.settings.uiStyle == UiStyle.Glass
 
-    fun open(id: String) {
+    // Só muda quando apps/pastas/contadores mudam → reordenar não redesenha todos os ícones
+    val env = remember(state.apps, state.folders, badges, state.settings.badgeStyle) {
+        TileEnv(state.apps, state.folders, badges, state.settings.badgeStyle)
+    }
+
+    fun open(id: String, bounds: Rect) {
         if (Ids.isFolder(id)) {
+            folderOrigin = if (bounds.isEmpty) null else Offset(bounds.exactCenterX(), bounds.exactCenterY())
             openFolder = Ids.raw(id)
         } else {
             val app = state.apps[Ids.raw(id)] ?: return
-            SystemActions.launch(context, app)
+            SystemActions.launch(context, app, bounds.takeUnless { it.isEmpty }, view)
             openFolder = null
         }
     }
 
     fun closeAll() {
-        sheet = null; openFolder = null; newFolder = null; selection = null; editingWidgets = false
+        sheet = null; openFolder = null; newFolder = null; selection = null
+        resizingWidget = null; showSettings = false
         drawer.close()
     }
 
@@ -132,18 +163,19 @@ fun LauncherRoot(
         }
     }
 
-    // Desfoque real do papel de parede (Android 12+), acompanhando o dedo
+    // Desfoque real do papel de parede (Android 12+, só no estilo Glass)
     val overlayLevel = animateFloatAsState(
         if (sheet != null || openFolder != null || newFolder != null) 1f else 0f,
         animationSpec = tween(320), label = "overlay",
     )
     val window = (context as? Activity)?.window
-    LaunchedEffect(window, state.settings.blur) {
+    LaunchedEffect(window, glass, state.settings.blur) {
         if (window == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@LaunchedEffect
-        if (!state.settings.blur) {
+        if (!glass || !state.settings.blur) {
             window.setBackgroundBlurRadius(0); return@LaunchedEffect
         }
-        snapshotFlow { (max(drawer.progress, overlayLevel.value * 0.8f) * 80f).roundToInt() / 2 * 2 }
+        // Atualiza em passos pequenos: suave, sem sobrecarregar a janela a cada quadro
+        snapshotFlow { ((max(drawer.progress, overlayLevel.value * 0.8f) * 72f) / 6f).roundToInt() * 6 }
             .distinctUntilChanged()
             .collect { window.setBackgroundBlurRadius(it) }
     }
@@ -151,18 +183,22 @@ fun LauncherRoot(
     BackHandler(enabled = drawerOpen) {
         if (selection != null) selection = null else drawer.close()
     }
+    BackHandler(enabled = resizingWidget != null) { resizingWidget = null }
 
     Box(
         Modifier
             .fillMaxSize()
-            .onSizeChanged { drawer.heightPx = it.height.toFloat().coerceAtLeast(1f) }
+            .onSizeChanged {
+                rootSize = it
+                drawer.heightPx = it.height.toFloat().coerceAtLeast(1f)
+            }
     ) {
         // Escurecimento suave atrás da gaveta / pastas
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = max(drawer.progress, overlayLevel.value * 0.6f) }
-                .background(Color.Black.copy(alpha = 0.32f))
+                .background(Color.Black.copy(alpha = if (glass) 0.32f else 0.5f))
         )
 
         // ---------- Tela inicial + gestos ----------
@@ -217,10 +253,12 @@ fun LauncherRoot(
             ) {
                 HomeScreen(
                     state = state,
+                    env = env,
                     vm = vm,
                     widgets = widgets,
-                    editingWidgets = editingWidgets,
-                    onDoneEditingWidgets = { editingWidgets = false },
+                    resizingWidget = resizingWidget,
+                    onDoneResize = { resizingWidget = null },
+                    onWidgetMenu = { id -> sheet = Sheet.WidgetMenu(id) },
                     onOpen = ::open,
                     onItemMenu = { id, inDock -> sheet = Sheet.ItemMenu(id, if (inDock) Where.Dock else Where.Home) },
                 )
@@ -239,6 +277,7 @@ fun LauncherRoot(
         ) {
             DrawerScreen(
                 state = state,
+                env = env,
                 vm = vm,
                 drawer = drawer,
                 query = query,
@@ -260,19 +299,30 @@ fun LauncherRoot(
                 },
                 onOpen = ::open,
                 onItemMenu = { id -> sheet = Sheet.ItemMenu(id, Where.Drawer) },
-                onOpenSettings = { sheet = Sheet.Settings },
+                onOpenSettings = { showSettings = true },
             )
         }
 
         // ---------- Pasta aberta ----------
         val folder = openFolder?.let { state.folders[it] }
         val shownFolder = retain(folder)
-        GlassDialog(visible = folder != null, onDismiss = { openFolder = null }) {
+        val mode = state.settings.folderOpenMode
+        val maxGrid = (screenHeightDp * (if (mode == FolderOpenMode.FullScreen) 72 else state.settings.folderHeightPct) / 100).dp
+        FolderHost(
+            visible = folder != null,
+            mode = mode,
+            origin = folderOrigin,
+            rootSize = rootSize,
+            widthPct = state.settings.folderWidthPct,
+            onDismiss = { openFolder = null },
+        ) {
             if (shownFolder != null) {
                 FolderContent(
                     folder = state.folders[shownFolder.id] ?: shownFolder,
                     state = state,
+                    env = env,
                     vm = vm,
+                    maxGridHeight = maxGrid,
                     onOpen = ::open,
                     onItemMenu = { id -> sheet = Sheet.ItemMenu(id, Where.Folder, shownFolder.id) },
                     onDissolve = {
@@ -290,19 +340,45 @@ fun LauncherRoot(
                 is Sheet.ItemMenu -> ItemMenuContent(
                     sh, state, vm,
                     onClose = { sheet = null },
-                    onOpenFolder = { openFolder = it },
+                    onOpenFolder = { folderOrigin = null; openFolder = it },
                     onNewFolder = { newFolder = it },
                     onPickFolder = { sheet = Sheet.PickFolder(it) },
                     onSelect = { id -> selection = setOf(id) },
                 )
+                is Sheet.WidgetMenu -> {
+                    val id = sh.widgetId
+                    val label = remember(id) {
+                        widgets.info(id)?.let { runCatching { it.loadLabel(context.packageManager) }.getOrNull() } ?: "Widget"
+                    }
+                    SheetTitle(label)
+                    ActionRow(Icons.Filled.Edit, "Redimensionar (largura e altura)") { resizingWidget = id; sheet = null }
+                    if (widgets.canReconfigure(id)) {
+                        ActionRow(Icons.Filled.Settings, "Configurar widget") { sheet = null; onReconfigureWidget(id) }
+                    }
+                    val idx = state.widgets.indexOfFirst { it.id == id }
+                    if (idx > 0) ActionRow(Icons.Filled.KeyboardArrowUp, "Mover para cima") { vm.moveWidget(id, -1); sheet = null }
+                    if (idx in 0 until state.widgets.lastIndex) {
+                        ActionRow(Icons.Filled.KeyboardArrowDown, "Mover para baixo") { vm.moveWidget(id, 1); sheet = null }
+                    }
+                    ActionRow(Icons.Filled.Delete, "Remover widget", danger = true) {
+                        sheet = null
+                        if (resizingWidget == id) resizingWidget = null
+                        widgets.delete(id)
+                        vm.removeWidget(id)
+                    }
+                }
                 Sheet.HomeMenu -> {
                     SheetTitle("Tela inicial")
                     ActionRow(Icons.Filled.Add, "Adicionar widget") { sheet = Sheet.Widgets }
                     if (state.widgets.isNotEmpty()) {
-                        ActionRow(Icons.Filled.Edit, "Remover widgets") { editingWidgets = true; sheet = null }
+                        Text(
+                            "Dica: segure um widget para redimensionar, configurar ou remover",
+                            color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 4.dp),
+                        )
                     }
                     ActionRow(Icons.Filled.Face, "Papel de parede") { sheet = null; SystemActions.pickWallpaper(context) }
-                    ActionRow(Icons.Filled.Settings, "Ajustes da launcher") { sheet = Sheet.Settings }
+                    ActionRow(Icons.Filled.Settings, "Ajustes da launcher") { sheet = null; showSettings = true }
                 }
                 is Sheet.PickFolder -> PickFolderContent(state) { fid ->
                     vm.addToFolder(fid, sh.appKeys)
@@ -313,7 +389,6 @@ fun LauncherRoot(
                     sheet = null
                     onAddWidget(info)
                 }
-                Sheet.Settings -> SettingsContent(state, vm)
                 null -> Unit
             }
         }
@@ -333,6 +408,15 @@ fun LauncherRoot(
                     onCancel = { newFolder = null },
                 )
             }
+        }
+
+        // ---------- Ajustes (tela cheia, sem vidro) ----------
+        AnimatedVisibility(
+            visible = showSettings,
+            enter = slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 500f)) { it / 4 } + fadeIn(tween(220)),
+            exit = slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(180)),
+        ) {
+            SettingsScreen(state, vm, onClose = { showSettings = false })
         }
     }
 }

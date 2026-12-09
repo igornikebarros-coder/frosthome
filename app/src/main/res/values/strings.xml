@@ -3,4 +3,5 @@
     <string name="app_name">FrostHome</string>
     <string name="accessibility_label">FrostHome gestos</string>
     <string name="accessibility_desc">Permite que o FrostHome bloqueie a tela com toque duplo e abra a barra de notificações. Nenhum conteúdo da tela é lido.</string>
+    <string name="notification_label">FrostHome contador de notificações</string>
 </resources>

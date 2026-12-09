@@ -6,42 +6,47 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
-/** Lê os apps instalados e avisa quando algo é instalado/removido. */
+/** Lê os apps instalados (todos os perfis) e avisa quando algo é instalado/removido. */
 class AppRepository(private val context: Context) {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private var callback: LauncherApps.Callback? = null
 
-    suspend fun loadApps(): Map<String, AppInfo> = withContext(Dispatchers.IO) {
-        val iconPx = (context.resources.displayMetrics.density * 64).toInt()
-        val result = LinkedHashMap<String, AppInfo>()
+    suspend fun loadApps(settings: Settings): Map<String, AppInfo> = withContext(Dispatchers.Default) {
+        val renderer = IconRenderer(context, settings)
         val users: List<UserHandle> = runCatching { launcherApps.profiles }.getOrNull()
             ?: listOf(Process.myUserHandle())
-        for (user in users) {
-            val list = runCatching { launcherApps.getActivityList(null, user) }.getOrNull() ?: continue
-            for (a in list) {
-                if (a.applicationInfo.packageName == context.packageName) continue
-                val cn = a.componentName
-                val baseKey = "${cn.packageName}/${cn.className}"
-                val key = if (user == Process.myUserHandle()) baseKey else "$baseKey@${user.hashCode()}"
-                val icon = runCatching {
-                    a.getBadgedIcon(0).toBitmap(iconPx, iconPx).asImageBitmap()
-                }.getOrNull() ?: continue
-                result[key] = AppInfo(
-                    key = key,
-                    label = a.label?.toString() ?: cn.packageName,
-                    packageName = cn.packageName,
-                    component = cn,
-                    user = user,
-                    icon = icon,
-                )
-            }
+        val activities = users.flatMap { user ->
+            (runCatching { launcherApps.getActivityList(null, user) }.getOrNull() ?: emptyList()).map { it to user }
+        }.filter { (a, _) -> a.applicationInfo.packageName != context.packageName }
+
+        // Desenha os ícones em paralelo para carregar mais rápido
+        coroutineScope {
+            activities.chunked(12).map { chunk ->
+                async {
+                    chunk.mapNotNull { (a, user) ->
+                        val cn = a.componentName
+                        val baseKey = "${cn.packageName}/${cn.className}"
+                        val key = if (user == Process.myUserHandle()) baseKey else "$baseKey@${user.hashCode()}"
+                        val icon = runCatching { renderer.render(cn, a.getIcon(0), user) }.getOrNull()
+                            ?: return@mapNotNull null
+                        AppInfo(
+                            key = key,
+                            label = a.label?.toString() ?: cn.packageName,
+                            packageName = cn.packageName,
+                            component = cn,
+                            user = user,
+                            icon = icon,
+                        )
+                    }
+                }
+            }.awaitAll().flatten().associateBy { it.key }
         }
-        result
     }
 
     fun listen(onChange: () -> Unit) {

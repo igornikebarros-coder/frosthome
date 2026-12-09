@@ -2,6 +2,7 @@ package com.igor.frosthome.system
 
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -10,16 +11,21 @@ import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
 import android.provider.Settings
+import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 import com.igor.frosthome.data.AppInfo
 
 object SystemActions {
 
-    fun launch(context: Context, app: AppInfo, bounds: Rect? = null) {
+    /** Abre o app "crescendo" a partir do ícone tocado. */
+    fun launch(context: Context, app: AppInfo, bounds: Rect? = null, view: View? = null) {
         runCatching {
+            val opts = if (view != null && bounds != null && !bounds.isEmpty) {
+                ActivityOptions.makeScaleUpAnimation(view, bounds.left, bounds.top, bounds.width(), bounds.height()).toBundle()
+            } else null
             context.getSystemService(LauncherApps::class.java)
-                .startMainActivity(app.component, app.user, bounds, null)
+                .startMainActivity(app.component, app.user, bounds, opts)
         }.onFailure {
             Toast.makeText(context, "Não foi possível abrir ${app.label}", Toast.LENGTH_SHORT).show()
         }

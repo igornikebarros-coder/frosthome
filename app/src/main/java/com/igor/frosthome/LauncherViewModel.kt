@@ -11,6 +11,8 @@ import com.igor.frosthome.data.Ids
 import com.igor.frosthome.data.LauncherState
 import com.igor.frosthome.data.Settings
 import com.igor.frosthome.data.Store
+import com.igor.frosthome.data.WidgetEntry
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,9 +57,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         repo.stop()
     }
 
+    private var loadJob: Job? = null
+
     fun refresh() {
-        viewModelScope.launch {
-            val apps = repo.loadApps()
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            val apps = repo.loadApps(_state.value.settings)
             mutate { reconcile(it.copy(apps = apps, loaded = true)) }
             if (firstRun) {
                 firstRun = false
@@ -200,9 +205,25 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- widgets / ajustes ----------
 
-    fun addWidget(id: Int) = mutate { s -> s.copy(widgets = s.widgets + id) }
-    fun removeWidget(id: Int) = mutate { s -> s.copy(widgets = s.widgets - id) }
-    fun updateSettings(change: (Settings) -> Settings) = mutate { s -> s.copy(settings = change(s.settings)) }
+    fun addWidget(id: Int) = mutate { s ->
+        if (s.widgets.any { it.id == id }) s else s.copy(widgets = s.widgets + WidgetEntry(id))
+    }
+    fun removeWidget(id: Int) = mutate { s -> s.copy(widgets = s.widgets.filterNot { it.id == id }) }
+    fun resizeWidget(id: Int, heightDp: Int, widthPct: Int, persist: Boolean) = mutate(persist) { s ->
+        s.copy(widgets = s.widgets.map {
+            if (it.id == id) it.copy(heightDp = heightDp, widthPct = widthPct.coerceIn(25, 100)) else it
+        })
+    }
+    fun moveWidget(id: Int, delta: Int) = mutate { s ->
+        val i = s.widgets.indexOfFirst { it.id == id }
+        if (i < 0) s else s.copy(widgets = s.widgets.move(i, (i + delta).coerceIn(0, s.widgets.lastIndex)))
+    }
+
+    fun updateSettings(change: (Settings) -> Settings) {
+        val before = _state.value.settings
+        mutate { s -> s.copy(settings = change(s.settings)) }
+        if (before.iconKey() != _state.value.settings.iconKey()) refresh()
+    }
 
     // ---------- util ----------
 

@@ -1,0 +1,284 @@
+package com.igor.frosthome.data
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
+import android.os.Process
+import android.os.UserHandle
+import android.util.DisplayMetrics
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.drawable.toBitmap
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sign
+import kotlin.math.sin
+
+data class IconPackInfo(val packageName: String, val label: String, val icon: ImageBitmap?)
+
+/** Pacotes de ícones da Play Store (formato ADW / Nova / Apex / GO / Lawnchair). */
+object IconPacks {
+    private val ACTIONS = listOf(
+        "org.adw.launcher.THEMES",
+        "org.adw.launcher.icons.ACTION_PICK_ICON",
+        "com.novalauncher.THEME",
+        "com.teslacoilsw.launcher.THEME",
+        "com.anddoes.launcher.THEME",
+        "com.gau.go.launcherex.theme",
+        "com.fede.launcher.THEME_ICONPACK",
+        "com.dlto.atom.launcher.THEME",
+        "net.oneplus.launcher.icons.ACTION_PICK_ICON",
+    )
+
+    fun installed(context: Context): List<IconPackInfo> {
+        val pm = context.packageManager
+        val pkgs = LinkedHashSet<String>()
+        for (a in ACTIONS) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(Intent(a), 0).forEach { pkgs += it.activityInfo.packageName }
+            }
+        }
+        return pkgs.mapNotNull { p ->
+            runCatching {
+                val ai = pm.getApplicationInfo(p, 0)
+                IconPackInfo(
+                    p,
+                    pm.getApplicationLabel(ai).toString(),
+                    pm.getApplicationIcon(ai).toBitmap(96, 96).asImageBitmap(),
+                )
+            }.getOrNull()
+        }.sortedBy { it.label.lowercase() }
+    }
+}
+
+/** Lê o appfilter.xml de um pacote de ícones. */
+class IconPack(context: Context, val packageName: String) {
+    private val res: Resources = context.packageManager.getResourcesForApplication(packageName)
+    private val byComponent = HashMap<String, String>()
+    private val byPackage = HashMap<String, String>()
+    private var backs: List<String> = emptyList()
+    private var mask: String? = null
+    private var upon: String? = null
+    private var scale = 1f
+
+    init {
+        runCatching { parse() }
+    }
+
+    private fun parser(): XmlPullParser? {
+        val id = res.getIdentifier("appfilter", "xml", packageName)
+        if (id != 0) return res.getXml(id)
+        return runCatching {
+            XmlPullParserFactory.newInstance().newPullParser().apply {
+                setInput(res.assets.open("appfilter.xml"), "utf-8")
+            }
+        }.getOrNull()
+    }
+
+    private fun parse() {
+        val p = parser() ?: return
+        var ev = p.eventType
+        while (ev != XmlPullParser.END_DOCUMENT) {
+            if (ev == XmlPullParser.START_TAG) {
+                when (p.name) {
+                    "item" -> {
+                        val comp = p.getAttributeValue(null, "component")
+                        val dr = p.getAttributeValue(null, "drawable")
+                        val cn = comp?.let(::parseComponent)
+                        if (cn != null && !dr.isNullOrBlank()) {
+                            byComponent.putIfAbsent("${cn.first}/${cn.second}", dr)
+                            byPackage.putIfAbsent(cn.first, dr)
+                        }
+                    }
+                    "iconback" -> backs = (0 until p.attributeCount)
+                        .filter { p.getAttributeName(it).startsWith("img") }
+                        .map { p.getAttributeValue(it) }
+                    "iconmask" -> mask = p.getAttributeValue(null, "img1")
+                    "iconupon" -> upon = p.getAttributeValue(null, "img1")
+                    "scale" -> scale = p.getAttributeValue(null, "factor")?.toFloatOrNull() ?: 1f
+                }
+            }
+            ev = p.next()
+        }
+    }
+
+    private fun parseComponent(s: String): Pair<String, String>? {
+        val inner = s.substringAfter("{", "").substringBefore("}", "")
+        if (!inner.contains("/")) return null
+        val pkg = inner.substringBefore("/")
+        var cls = inner.substringAfter("/")
+        if (cls.startsWith(".")) cls = pkg + cls
+        return pkg to cls
+    }
+
+    private fun drawable(name: String): Drawable? {
+        val id = res.getIdentifier(name, "drawable", packageName)
+        if (id == 0) return null
+        return runCatching { res.getDrawableForDensity(id, DisplayMetrics.DENSITY_XXXHIGH, null) }.getOrNull()
+    }
+
+    fun iconFor(cn: ComponentName): Drawable? {
+        val name = byComponent["${cn.packageName}/${cn.className}"] ?: byPackage[cn.packageName] ?: return null
+        return drawable(name)
+    }
+
+    val hasMasking get() = backs.isNotEmpty() || mask != null || upon != null
+
+    /** Para apps que o pacote não cobre: fundo + ícone original reduzido + máscara + brilho do pacote. */
+    fun masked(original: Bitmap, size: Int, seed: Int): Bitmap {
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        backs.takeIf { it.isNotEmpty() }?.let { drawable(it[abs(seed) % it.size]) }?.let {
+            it.setBounds(0, 0, size, size); it.draw(c)
+        }
+        val layer = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val lc = Canvas(layer)
+        val s = (size * scale).toInt().coerceIn(1, size)
+        val off = (size - s) / 2
+        lc.drawBitmap(original, null, Rect(off, off, off + s, off + s), Paint(Paint.FILTER_BITMAP_FLAG))
+        mask?.let(::drawable)?.let { m ->
+            val p = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+            lc.drawBitmap(m.toBitmap(size, size), 0f, 0f, p)
+        }
+        c.drawBitmap(layer, 0f, 0f, null)
+        upon?.let(::drawable)?.let { it.setBounds(0, 0, size, size); it.draw(c) }
+        return out
+    }
+}
+
+/** Desenha o ícone final de cada app conforme os ajustes. */
+class IconRenderer(private val context: Context, settings: Settings) {
+    private val size = (context.resources.displayMetrics.density * 72).toInt()
+    private val shape = settings.iconShape
+    private val themed = settings.themedIcons
+    private val pack: IconPack? = settings.iconPack.takeIf { it.isNotEmpty() }
+        ?.let { runCatching { IconPack(context, it) }.getOrNull() }
+
+    private val themeBg: Int
+    private val themeFg: Int
+
+    init {
+        if (settings.themeColors == ThemeColors.MaterialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Cores Material You do sistema (vêm do papel de parede)
+            themeBg = context.getColor(android.R.color.system_accent1_800)
+            themeFg = context.getColor(android.R.color.system_accent1_100)
+        } else {
+            val a = settings.themeColors.argb.toInt()
+            themeFg = ColorUtils.blendARGB(a, Color.WHITE, 0.55f)
+            themeBg = ColorUtils.blendARGB(a, Color.BLACK, 0.72f)
+        }
+    }
+
+    fun render(cn: ComponentName, systemIcon: Drawable, user: UserHandle): ImageBitmap {
+        val base: Bitmap = pack?.iconFor(cn)?.toBitmap(size, size) ?: renderSystem(cn, systemIcon)
+        val badged = if (user != Process.myUserHandle()) {
+            context.packageManager.getUserBadgedIcon(BitmapDrawable(context.resources, base), user).toBitmap(size, size)
+        } else base
+        badged.prepareToDraw()
+        return badged.asImageBitmap()
+    }
+
+    private fun renderSystem(cn: ComponentName, d: Drawable): Bitmap {
+        val adaptive = d as? AdaptiveIconDrawable
+        if (themed && adaptive != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val mono = adaptive.monochrome
+            if (mono != null) return themedIcon(mono)
+        }
+        if (adaptive != null && shape != IconShape.System) return shapedAdaptive(adaptive)
+        if (pack != null && pack.hasMasking) return pack.masked(d.toBitmap(size, size), size, cn.hashCode())
+        if (shape != IconShape.System) return legacyInShape(d)
+        return d.toBitmap(size, size)
+    }
+
+    private fun layerBounds(): Rect {
+        val inset = size / 4
+        return Rect(-inset, -inset, size + inset, size + inset)
+    }
+
+    private fun shapedAdaptive(d: AdaptiveIconDrawable): Bitmap {
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        c.clipPath(shapePath(shape))
+        val b = layerBounds()
+        d.background?.mutate()?.let { it.bounds = b; it.draw(c) }
+        d.foreground?.mutate()?.let { it.bounds = b; it.draw(c) }
+        return out
+    }
+
+    private fun themedIcon(mono: Drawable): Bitmap {
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val path = shapePath(if (shape == IconShape.System) IconShape.Circle else shape)
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = themeBg })
+        c.clipPath(path)
+        mono.mutate().let {
+            it.colorFilter = PorterDuffColorFilter(themeFg, PorterDuff.Mode.SRC_IN)
+            it.bounds = layerBounds()
+            it.draw(c)
+        }
+        return out
+    }
+
+    private fun legacyInShape(d: Drawable): Bitmap {
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val path = shapePath(shape)
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        val s = (size * 0.68f).toInt()
+        val off = (size - s) / 2
+        c.drawBitmap(d.toBitmap(s, s), off.toFloat(), off.toFloat(), Paint(Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
+    private fun shapePath(sh: IconShape): Path {
+        val s = size.toFloat()
+        val path = Path()
+        when (sh) {
+            IconShape.Circle, IconShape.System -> path.addCircle(s / 2, s / 2, s / 2, Path.Direction.CW)
+            IconShape.RoundedSquare -> path.addRoundRect(RectF(0f, 0f, s, s), s * 0.22f, s * 0.22f, Path.Direction.CW)
+            IconShape.Teardrop -> {
+                val r = s / 2
+                val small = s * 0.14f
+                path.addRoundRect(
+                    RectF(0f, 0f, s, s),
+                    floatArrayOf(r, r, r, r, small, small, r, r),
+                    Path.Direction.CW,
+                )
+            }
+            IconShape.Squircle -> {
+                val r = s / 2
+                val n = 4.0
+                for (i in 0..180) {
+                    val t = 2 * Math.PI * i / 180
+                    val ct = cos(t)
+                    val st = sin(t)
+                    val x = r + r * sign(ct) * abs(ct).pow(2 / n)
+                    val y = r + r * sign(st) * abs(st).pow(2 / n)
+                    if (i == 0) path.moveTo(x.toFloat(), y.toFloat()) else path.lineTo(x.toFloat(), y.toFloat())
+                }
+                path.close()
+            }
+        }
+        return path
+    }
+}
