@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -52,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -288,8 +290,9 @@ fun ChipRow(content: @Composable () -> Unit) {
 @Composable
 fun PickFolderContent(state: LauncherState, onPick: (String) -> Unit) {
     SheetTitle("Mover para a pasta")
-    Column(Modifier.heightIn(max = 420.dp)) {
-        state.folders.values.sortedBy { it.name.lowercase() }.forEach { f ->
+    // Lista com rolagem: mostra todas as pastas
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 460.dp)) {
+        items(state.folders.values.sortedBy { it.name.lowercase() }, key = { it.id }) { f ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().clickable { onPick(f.id) }.padding(horizontal = 22.dp, vertical = 8.dp),
@@ -334,7 +337,7 @@ fun BoxScope.FolderHost(
     widthPct: Int,
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
-) {
+) = CompositionLocalProvider(LocalOverlay provides true) {
     when (mode) {
         FolderOpenMode.Sheet -> GlassSheet(visible, onDismiss) {
             Column(Modifier.padding(horizontal = 16.dp), content = content)

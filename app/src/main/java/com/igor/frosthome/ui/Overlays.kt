@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,7 +71,7 @@ fun BoxScope.GlassSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
-) {
+) = CompositionLocalProvider(LocalOverlay provides true) {
     BackHandler(visible) { onDismiss() }
     Scrim(visible, onDismiss)
     AnimatedVisibility(
@@ -108,7 +109,7 @@ fun BoxScope.GlassDialog(
     visible: Boolean,
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
-) {
+) = CompositionLocalProvider(LocalOverlay provides true) {
     BackHandler(visible) { onDismiss() }
     Scrim(visible, onDismiss, alpha = 0.25f)
     AnimatedVisibility(
@@ -171,7 +172,7 @@ fun BoxScope.AnchoredPopup(
     /** true = abre por cima do próprio elemento (ex.: widget), centralizado nele. */
     overAnchor: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
-) {
+) = CompositionLocalProvider(LocalOverlay provides true) {
     BackHandler(visible) { onDismiss() }
     Scrim(visible, onDismiss, alpha = 0.18f)
     val anim = remember { androidx.compose.animation.core.Animatable(0f) }
@@ -182,7 +183,7 @@ fun BoxScope.AnchoredPopup(
         )
     }
     val shown = visible || anim.value > 0.01f
-    if (!shown) return
+    if (!shown) return@CompositionLocalProvider
     val origin = remember { floatArrayOf(0.5f, 1f) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.ui.layout.Layout(

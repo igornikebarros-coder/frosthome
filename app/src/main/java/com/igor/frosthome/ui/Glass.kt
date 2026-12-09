@@ -129,18 +129,27 @@ fun Settings.liquidParams() = LiquidParams(
 )
 
 /** Painel no estilo atual da interface. */
+/**
+ * true dentro de painéis que ficam por cima do conteúdo (pastas, menus, cards, listas de widgets).
+ * Ali o vidro NÃO refrata o papel de parede (atrás deles estão apps, não o wallpaper):
+ * usa vidro translúcido normal, que mostra o que está de fato atrás.
+ */
+val LocalOverlay = staticCompositionLocalOf { false }
+
+/** Painel no estilo atual da interface. */
 @Composable
 fun Modifier.glass(
     shape: Shape = Glass.PanelShape,
     strength: Float = 1f,
     borderWidth: Dp = 1.dp,
 ): Modifier {
+    val overlay = LocalOverlay.current
     val kind = when (LocalPalette.current.style) {
         UiStyle.Glass -> SurfaceKind.Frosted
-        UiStyle.Liquid -> SurfaceKind.Liquid
+        UiStyle.Liquid -> if (overlay) SurfaceKind.Frosted else SurfaceKind.Liquid
         UiStyle.Blur -> SurfaceKind.Blur
     }
-    return surface(kind, shape, strength, borderWidth)
+    return surface(kind, shape, strength, borderWidth, sampleBackdrop = !overlay)
 }
 
 /** Painel num estilo específico (usado, por exemplo, no dock). */
@@ -150,25 +159,27 @@ fun Modifier.surface(
     shape: Shape = Glass.PanelShape,
     strength: Float = 1f,
     borderWidth: Dp = 1.dp,
+    sampleBackdrop: Boolean = true,
 ): Modifier {
     val p = LocalPalette.current
+    val canSample = sampleBackdrop && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && Backdrop.available
     return when (kind) {
         SurfaceKind.Liquid ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && Backdrop.available) {
+            if (canSample) {
                 // Sem contorno (ex.: gaveta de tela cheia): sem brilho na borda e refração suave
                 if (borderWidth.value <= 0f) clip(shape).liquidGlass(shape, p.liquid.copy(highlight = 0f, refraction = p.liquid.refraction * 0.25f))
                 else clip(shape).liquidGlass(shape, p.liquid, touch = p.liquidTouch)
                     // Transparência baixa = vidro mais "leitoso"
                     .then(if (p.glassAlpha > 1f) Modifier.background(Color.White.copy(alpha = 0.10f * (p.glassAlpha - 1f))) else Modifier)
-            } else frosted(shape, strength * p.glassAlpha, borderWidth)
-        SurfaceKind.Frosted -> frosted(shape, strength * p.glassAlpha, borderWidth)
+            } else frosted(shape, strength * p.glassAlpha, borderWidth, p.blurDark, p.blurDensity)
+        SurfaceKind.Frosted -> frosted(shape, strength * p.glassAlpha, borderWidth, p.blurDark, p.blurDensity)
         SurfaceKind.Blur -> {
-            // Desfoque: o que está atrás (papel de parede) desfocado + véu claro ou escuro
+            // Desfoque: o que está atrás desfocado + véu claro ou escuro
             val veil = if (p.blurDark) Color(0xFF0B0E14) else Color(0xFFF2F4F8)
             val boost = if (strength >= 1.3f) 1.12f else 1f
-            val maxA = if (p.blurDark) 0.88f else 0.55f // véu claro mais leve para o texto branco continuar legível
-            val a = ((0.16f + 0.6f * p.blurDensity) * boost).coerceIn(0f, maxA)
-            val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && Backdrop.available) {
+            val maxA = if (p.blurDark) 0.9f else 0.6f // véu claro mais leve para o texto branco continuar legível
+            val a = ((0.12f + 0.66f * p.blurDensity) * boost * p.glassAlpha.coerceIn(0.6f, 1.4f)).coerceIn(0f, maxA)
+            val base = if (canSample) {
                 clip(shape).liquidGlass(shape, LiquidParams(refraction = 0f, frost = 1f, highlight = 0f, tint = 0f, dispersion = 0f))
             } else clip(shape)
             base.background(veil.copy(alpha = a))
@@ -177,21 +188,30 @@ fun Modifier.surface(
     }
 }
 
-private fun Modifier.frosted(shape: Shape, strengthIn: Float, borderWidth: Dp): Modifier {
+/** Vidro fosco: tom claro (branco) ou escuro (preto), com intensidade ajustável. */
+private fun Modifier.frosted(shape: Shape, strengthIn: Float, borderWidth: Dp, dark: Boolean, density: Float): Modifier {
     // limita para nenhuma cor passar de 100% de opacidade
     val strength = strengthIn.coerceIn(0f, 1.8f)
-    val base = this
-        .clip(shape)
-        .background(
-            Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.22f * strength), Color.White.copy(alpha = 0.10f * strength))
-            )
-        )
+    val d = density.coerceIn(0f, 1f)
+    val top: Color
+    val bottom: Color
+    if (dark) {
+        top = Color.Black.copy(alpha = ((0.14f + 0.5f * d) * strength).coerceAtMost(0.92f))
+        bottom = Color.Black.copy(alpha = ((0.22f + 0.5f * d) * strength).coerceAtMost(0.95f))
+    } else {
+        top = Color.White.copy(alpha = ((0.08f + 0.26f * d) * strength).coerceAtMost(0.9f))
+        bottom = Color.White.copy(alpha = ((0.03f + 0.13f * d) * strength).coerceAtMost(0.9f))
+    }
+    val base = this.clip(shape).background(Brush.verticalGradient(listOf(top, bottom)))
     // borderWidth 0 = sem contorno (atenção: 0.dp no Compose desenharia uma linha fina)
+    val rim = if (dark) 0.6f else 1f
     return if (borderWidth.value <= 0f) base else base.border(
         borderWidth,
         Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.55f * strength), Color.White.copy(alpha = 0.12f * strength))
+            listOf(
+                Color.White.copy(alpha = (0.55f * strength * rim).coerceAtMost(1f)),
+                Color.White.copy(alpha = (0.12f * strength * rim).coerceAtMost(1f)),
+            )
         ),
         shape,
     )

@@ -386,15 +386,14 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
         ) {
             ThemeColors.entries.forEach { c -> ColorSwatch(c, s.themeColors == c) { vm.updateSettings { it.copy(themeColors = c) } } }
         }
-        if (s.uiStyle == UiStyle.Blur || s.dockStyle == DockStyle.Blur) {
-            ChoiceRow("Desfoque: cor do véu", null) {
-                OpenTint.entries.forEach { t -> Chip(s.blurTint == t, if (t == OpenTint.Dark) "Escuro" else "Claro") { vm.updateSettings { it.copy(blurTint = t) } } }
-            }
-            SliderRow("Desfoque: densidade", "${s.blurDensity}%", s.blurDensity.toFloat(), 0f..100f) { v ->
-                vm.updateSettings { it.copy(blurDensity = v.roundToInt()) }
-            }
-            BackdropStatus()
+        // Tom e intensidade: valem para o Vidro fosco, o Desfoque e os painéis por cima dos apps
+        ChoiceRow("Tom do vidro", "Claro deixa os painéis esbranquiçados; Escuro, escurecidos") {
+            OpenTint.entries.forEach { t -> Chip(s.blurTint == t, t.label) { vm.updateSettings { it.copy(blurTint = t) } } }
         }
+        SliderRow("Intensidade do vidro", "${s.blurDensity}%", s.blurDensity.toFloat(), 0f..100f) { v ->
+            vm.updateSettings { it.copy(blurDensity = v.roundToInt()) }
+        }
+        if (s.uiStyle == UiStyle.Blur || s.dockStyle == DockStyle.Blur) BackdropStatus()
         SwitchRow("Desfoque do papel de parede", "Android 12+, nos estilos Vidro fosco e Desfoque", s.blur, enabled = s.uiStyle != UiStyle.Liquid) { b ->
             vm.updateSettings { it.copy(blur = b) }
         }

@@ -1,3 +1,10 @@
+# FrostHome 4.7
+
+## Novidades da 4.7
+- "Mover para a pasta" agora rola e mostra todas as pastas.
+- Liquid Glass: pastas, menus, cards e a lista de widgets não refratam mais o papel de parede (mostram o que está de fato atrás) — sem o pedaço do wallpaper cortando a pasta e sem o fundo "se mexendo" na aba de widgets.
+- Tom do vidro (Claro/Escuro) e intensidade, valendo para Vidro fosco e Desfoque (Ajustes → Aparência).
+
 # FrostHome 4.6
 
 ## Novidades da 4.6
