@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -13,6 +14,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.igor.frosthome.system.GoogleFeed
 import com.igor.frosthome.ui.FrostTheme
 import com.igor.frosthome.ui.LauncherRoot
 import com.igor.frosthome.widgets.WidgetController
@@ -20,6 +22,7 @@ import com.igor.frosthome.widgets.WidgetController
 class MainActivity : ComponentActivity() {
     private val vm: LauncherViewModel by viewModels()
     private lateinit var widgets: WidgetController
+    private lateinit var feed: GoogleFeed
 
     private var pendingWidgetId = -1
     private var pendingWidgetInfo: AppWidgetProviderInfo? = null
@@ -32,6 +35,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         widgets = WidgetController(this)
+        feed = GoogleFeed(this)
+        useHighestRefreshRate()
         pendingWidgetId = savedInstanceState?.getInt(KEY_PENDING, -1) ?: -1
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
@@ -41,6 +46,7 @@ class MainActivity : ComponentActivity() {
                     widgets = widgets,
                     onAddWidget = ::beginAddWidget,
                     onReconfigureWidget = ::reconfigureWidget,
+                    feed = feed,
                 )
             }
         }
@@ -56,6 +62,44 @@ class MainActivity : ComponentActivity() {
         widgets.stop()
     }
 
+    override fun onResume() {
+        super.onResume()
+        feed.resume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        feed.pause()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        feed.attach()
+    }
+
+    override fun onDetachedFromWindow() {
+        feed.detach(isChangingConfigurations)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDestroy() {
+        feed.disconnect()
+        super.onDestroy()
+    }
+
+    /** Usa a maior taxa de atualização da tela (90/120 Hz) para tudo ficar mais fluido. */
+    private fun useHighestRefreshRate() {
+        runCatching {
+            val d = (if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) this.display
+            else @Suppress("DEPRECATION") windowManager.defaultDisplay) ?: return
+            val cur = d.mode
+            val best = d.supportedModes
+                .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+                .maxByOrNull { it.refreshRate } ?: return
+            window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // Home pressionado com a launcher já na frente
@@ -69,8 +113,12 @@ class MainActivity : ComponentActivity() {
 
     // ---------- Widgets ----------
 
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+
     private fun beginAddWidget(info: AppWidgetProviderInfo) {
-        val id = widgets.host.allocateAppWidgetId()
+        val id = runCatching { widgets.host.allocateAppWidgetId() }.getOrElse {
+            toast("Não foi possível criar o widget"); return
+        }
         pendingWidgetId = id
         pendingWidgetInfo = info
         val allowed = runCatching {
@@ -79,6 +127,7 @@ class MainActivity : ComponentActivity() {
         if (allowed) {
             configureOrAdd(id, info)
         } else {
+            // Pede a permissão de widgets ao usuário (diálogo do sistema, aparece uma vez)
             val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
@@ -88,13 +137,18 @@ class MainActivity : ComponentActivity() {
                 startActivityForResult(intent, REQ_BIND)
             }.onFailure {
                 widgets.delete(id)
-                Toast.makeText(this, "Não foi possível adicionar o widget", Toast.LENGTH_SHORT).show()
+                toast("O aparelho não deixou adicionar este widget")
             }
         }
     }
 
-    /** Coloca o widget na página atual, com o tamanho inicial que ele pede (em células). */
+    /** Coloca o widget na página atual (ou na próxima com espaço) e mostra onde ele foi parar. */
     private fun placeWidget(id: Int, info: AppWidgetProviderInfo?) {
+        if (widgets.info(id) == null) {
+            widgets.delete(id)
+            toast("O widget não foi liberado pelo sistema. Tente de novo e toque em \"Permitir\".")
+            return
+        }
         val st = vm.state.value.settings
         val (w, h) = info?.let { widgets.defaultSpan(it, st.homeColumns, st.homeRows) } ?: (st.homeColumns to 2)
         vm.addWidget(id, w, h)
@@ -104,16 +158,20 @@ class MainActivity : ComponentActivity() {
         runCatching {
             widgets.host.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_RECONFIG, null)
         }.onFailure {
-            Toast.makeText(this, "Este widget não pode ser configurado", Toast.LENGTH_SHORT).show()
+            toast("Este widget não pode ser configurado")
         }
     }
 
+    /** Configuração é opcional nos widgets novos (Samsung, Google…): nesses, adiciona direto. */
+    private fun configIsOptional(info: AppWidgetProviderInfo?): Boolean =
+        info != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) != 0
+
     private fun configureOrAdd(id: Int, info: AppWidgetProviderInfo?) {
-        val configurable = info?.configure != null
-        if (configurable) {
+        if (info?.configure != null && !configIsOptional(info)) {
             runCatching {
                 widgets.host.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIG, null)
-            }.onFailure { placeWidget(id, info) }
+            }.onFailure { placeWidget(id, info) } // tela de configuração bloqueada: adiciona assim mesmo
         } else {
             placeWidget(id, info)
         }
@@ -123,18 +181,29 @@ class MainActivity : ComponentActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
-        val id = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidgetId) ?: pendingWidgetId
+        // Alguns aparelhos devolvem o id errado/vazio: o id que nós pedimos é o confiável
+        val id = if (pendingWidgetId != -1) pendingWidgetId
+        else data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: -1
         if (id == -1) return
+        val info = pendingWidgetInfo ?: widgets.info(id)
         when (requestCode) {
             REQ_BIND -> {
-                if (resultCode == RESULT_OK) configureOrAdd(id, pendingWidgetInfo ?: widgets.info(id))
-                else widgets.delete(id)
+                // Alguns aparelhos devolvem "cancelado" mas liberam o widget mesmo assim
+                if (resultCode == RESULT_OK || widgets.info(id) != null) configureOrAdd(id, info)
+                else { widgets.delete(id); toast("Permissão para o widget negada") }
             }
             REQ_CONFIG -> {
-                if (resultCode == RESULT_OK) placeWidget(id, pendingWidgetInfo ?: widgets.info(id)) else widgets.delete(id)
+                when {
+                    resultCode == RESULT_OK -> placeWidget(id, info)
+                    // Configuração cancelada: se o widget funciona sem ela, adiciona mesmo assim
+                    info != null && (configIsOptional(info) || Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                        (info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE) != 0) -> placeWidget(id, info)
+                    else -> { widgets.delete(id); toast("Configuração do widget cancelada") }
+                }
             }
             REQ_RECONFIG -> Unit // o widget se atualiza sozinho
         }
+        if (requestCode != REQ_RECONFIG) { pendingWidgetId = -1; pendingWidgetInfo = null }
     }
 
     companion object {

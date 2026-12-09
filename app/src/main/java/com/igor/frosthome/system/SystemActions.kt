@@ -19,10 +19,12 @@ import com.igor.frosthome.data.AppInfo
 object SystemActions {
 
     /** Abre o app "crescendo" a partir do ícone tocado. */
-    fun launch(context: Context, app: AppInfo, bounds: Rect? = null, view: View? = null) {
+    /** style: 0 = padrão do sistema, 1 = crescer do ícone, 2 = revelar do ícone. */
+    fun launch(context: Context, app: AppInfo, bounds: Rect? = null, view: View? = null, style: Int = 1) {
         runCatching {
-            val opts = if (view != null && bounds != null && !bounds.isEmpty) {
-                ActivityOptions.makeScaleUpAnimation(view, bounds.left, bounds.top, bounds.width(), bounds.height()).toBundle()
+            val opts = if (view != null && bounds != null && !bounds.isEmpty && style != 0) {
+                if (style == 2) ActivityOptions.makeClipRevealAnimation(view, bounds.left, bounds.top, bounds.width(), bounds.height()).toBundle()
+                else ActivityOptions.makeScaleUpAnimation(view, bounds.left, bounds.top, bounds.width(), bounds.height()).toBundle()
             } else null
             context.getSystemService(LauncherApps::class.java)
                 .startMainActivity(app.component, app.user, bounds, opts)

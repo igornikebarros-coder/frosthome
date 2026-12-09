@@ -124,7 +124,10 @@ import com.igor.frosthome.data.IconPackInfo
 import com.igor.frosthome.data.IconPacks
 import com.igor.frosthome.data.IconShape
 import com.igor.frosthome.data.LauncherState
+import com.igor.frosthome.data.LeftPage
+import com.igor.frosthome.data.ReturnAnimation
 import com.igor.frosthome.data.OpenAnimation
+import com.igor.frosthome.data.OpenTint
 import com.igor.frosthome.data.PageTransition
 import com.igor.frosthome.data.Parallax
 import com.igor.frosthome.data.ScreenTime
@@ -474,9 +477,47 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
         }
         NavRow("Adicionar página", "Agora: ${state.pageCount}") { vm.addPage() }
     }
-    group("Página Hoje") {
-        SwitchRow("Mostrar à esquerda", "Clima, agenda, lembretes, notificações e tempo de tela", s.todayPage) { b -> vm.updateSettings { it.copy(todayPage = b) } }
-        TextRow("Seu nome (para a saudação)", s.userName) { v -> vm.updateSettings { it.copy(userName = v) } }
+    group("À esquerda da primeira página") {
+        ChoiceRow("Mostrar", null) {
+            LeftPage.entries.forEach { l -> Chip(s.leftPage == l, l.label) { vm.updateSettings { it.copy(leftPage = l) } } }
+        }
+        when (s.leftPage) {
+            LeftPage.Today -> TextRow("Seu nome (para a saudação)", s.userName) { v -> vm.updateSettings { it.copy(userName = v) } }
+            LeftPage.Google -> {
+                val context = LocalContext.current
+                val providers = remember { (context as? Activity)?.let { com.igor.frosthome.system.GoogleFeed(it).providers() } ?: emptyList() }
+                val bridge = providers.firstOrNull { it != "com.google.android.googlequicksearchbox" }
+                Hint(
+                    when {
+                        providers.isEmpty() -> "Nenhum provedor do feed encontrado. Instale/atualize o app Google."
+                        bridge != null -> "Ponte encontrada ($bridge). Deslize para a direita na 1ª página para abrir o feed."
+                        else -> "Só o app Google foi encontrado. O Google costuma liberar o feed apenas para launchers autorizadas; " +
+                            "se não abrir, instale um app ponte do feed (bridge), como os usados pela Lawnchair."
+                    }
+                )
+                Hint("Com o feed ativo, a tela infinita fica desligada.")
+            }
+            LeftPage.None -> Unit
+        }
+    }
+    group("Animações") {
+        SwitchRow("Ícones em onda ao trocar de página", "Os ícones acompanham o dedo com um leve atraso", s.pageIconMotion) { b ->
+            vm.updateSettings { it.copy(pageIconMotion = b) }
+        }
+        ChoiceRow("Ao abrir um app", null) {
+            OpenAnimation.entries.forEach { o -> Chip(s.openAnimation == o, o.label) { vm.updateSettings { it.copy(openAnimation = o) } } }
+        }
+        if (s.openAnimation == OpenAnimation.Liquid) {
+            ChoiceRow("Cor do desfoque ao abrir", null) {
+                OpenTint.entries.forEach { t -> Chip(s.openTint == t, t.label) { vm.updateSettings { it.copy(openTint = t) } } }
+            }
+            SliderRow("Densidade do desfoque", "${s.openDensity}%", s.openDensity.toFloat(), 0f..100f) { v ->
+                vm.updateSettings { it.copy(openDensity = v.roundToInt()) }
+            }
+        }
+        ChoiceRow("Ao voltar para a tela inicial", null) {
+            ReturnAnimation.entries.forEach { r -> Chip(s.returnAnimation == r, r.label) { vm.updateSettings { it.copy(returnAnimation = r) } } }
+        }
     }
     group("Relógio") {
         SwitchRow("24 horas", null, s.clock24h) { b -> vm.updateSettings { it.copy(clock24h = b) } }

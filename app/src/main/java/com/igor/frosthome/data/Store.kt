@@ -227,6 +227,11 @@ class Store(context: Context) {
         put("pageTransition", st.pageTransition.name)
         put("showPageDots", st.showPageDots)
         put("todayPage", st.todayPage)
+        put("leftPage", st.leftPage.name)
+        put("pageIconMotion", st.pageIconMotion)
+        put("returnAnimation", st.returnAnimation.name)
+        put("openTint", st.openTint.name)
+        put("openDensity", st.openDensity)
         put("userName", st.userName)
         put("parallax", st.parallax.name)
         put("iconPack", st.iconPack)
@@ -299,6 +304,11 @@ class Store(context: Context) {
             pageTransition = enumOr(o.optString("pageTransition"), d.pageTransition),
             showPageDots = o.optBoolean("showPageDots", d.showPageDots),
             todayPage = o.optBoolean("todayPage", d.todayPage),
+            leftPage = enumOr(o.optString("leftPage"), if (o.optBoolean("todayPage", true)) LeftPage.Today else LeftPage.None),
+            pageIconMotion = o.optBoolean("pageIconMotion", d.pageIconMotion),
+            returnAnimation = enumOr(o.optString("returnAnimation"), d.returnAnimation),
+            openTint = enumOr(o.optString("openTint"), d.openTint),
+            openDensity = o.optInt("openDensity", d.openDensity),
             userName = o.optString("userName", d.userName),
             parallax = enumOr(o.optString("parallax"), d.parallax),
             iconPack = o.optString("iconPack", d.iconPack),

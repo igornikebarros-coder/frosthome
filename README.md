@@ -1,3 +1,22 @@
+# FrostHome 4.5
+
+## Novidades da 4.5
+- Widgets da Samsung (e outros de Android 12+): a tela de configuração opcional não é mais aberta; se a configuração for cancelada mas o widget funcionar sem ela, ele entra assim mesmo.
+- Mensagens claras quando o sistema bloqueia um widget; a launcher vai até a página onde o widget foi colocado.
+
+# FrostHome 4.4
+
+## Novidades da 4.4
+- A animação de abrir app não usa mais um círculo de cor sólida (que virava uma faixa branca em ícones claros). Agora a tela inicial desfoca e um véu translúcido claro ou escuro cresce do ícone, com borda suave. Cor e densidade ajustáveis em Ajustes → Tela inicial → Animações.
+
+# FrostHome 4.3
+
+## Novidades da 4.3
+- **Feed do Google** à esquerda (ou Página Hoje, ou nada) — Ajustes → Tela inicial. Usa o protocolo padrão das launchers; o Google só libera para launchers autorizadas, então pode ser preciso um app "ponte" (bridge) do feed.
+- **Novas transições**: Pilha, Rotação, Sanfona, Tablet (além das anteriores) e **ícones em onda** ao trocar de página.
+- **Animações ao abrir app**: Padrão do sistema, Crescer do ícone, Revelar do ícone, Líquida. **Ao voltar**: Assentar, Aproximar, Subir, Nenhuma.
+- **Mais fluida**: usa a taxa máxima da tela (90/120 Hz) e encaixe de página mais macio.
+
 # FrostHome 4.2
 
 ## Novidades da 4.2

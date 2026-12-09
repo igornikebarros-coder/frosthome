@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -298,6 +299,11 @@ fun HomeScreen(
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
+                // Encaixe mais macio e rápido ao soltar o dedo
+                flingBehavior = PagerDefaults.flingBehavior(
+                    state = pagerState,
+                    snapAnimationSpec = spring(dampingRatio = 0.86f, stiffness = 480f),
+                ),
                 modifier = Modifier.fillMaxSize(),
             ) { p ->
                 val rp = pageMap.real(p)
@@ -310,6 +316,8 @@ fun HomeScreen(
                         today()
                     } else {
                         CellGrid(
+                            pagerState = pagerState,
+                            virtualPage = p,
                             page = rp - todayOffset,
                             state = state,
                             env = env,
@@ -324,7 +332,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
@@ -380,12 +388,36 @@ private fun androidx.compose.ui.graphics.GraphicsLayerScope.applyTransition(t: P
             rotationY = 180f * off
             alpha = if (a > 0.5f) 0f else 1f
         }
+        PageTransition.Stack -> if (off > 0f) {
+            // a página atual fica parada e encolhe; a próxima desliza por cima
+            translationX = size.width * off
+            val sc = 1f - 0.12f * off
+            scaleX = sc; scaleY = sc
+            alpha = 1f - 0.6f * off
+        }
+        PageTransition.Rotate -> {
+            transformOrigin = TransformOrigin(0.5f, 1f)
+            rotationZ = -22f * off
+            alpha = 1f - 0.3f * a
+        }
+        PageTransition.Accordion -> {
+            transformOrigin = TransformOrigin(if (off > 0f) 1f else 0f, 0.5f)
+            scaleX = 1f - a
+        }
+        PageTransition.Tablet -> {
+            cameraDistance = 10f * density
+            rotationY = -32f * off
+            val sc = 1f - 0.1f * a
+            scaleX = sc; scaleY = sc
+        }
     }
 }
 
 /** Uma página da grade livre. */
 @Composable
 private fun CellGrid(
+    pagerState: PagerState,
+    virtualPage: Int,
     page: Int,
     state: LauncherState,
     env: TileEnv,
@@ -402,6 +434,8 @@ private fun CellGrid(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val cw = maxWidth / cols
         val ch = maxHeight / rows
+        val pageW = constraints.maxWidth.toFloat()
+        val motion = s.pageIconMotion
 
         // Onde o item vai cair
         val t = drag.target
@@ -435,7 +469,20 @@ private fun CellGrid(
                     modifier = Modifier
                         .offset(x, y)
                         .size(cw * item.w, ch * item.h)
-                        .graphicsLayer { alpha = if (hidden) 0f else 1f; scaleX = scale; scaleY = scale },
+                        .graphicsLayer {
+                            alpha = if (hidden) 0f else 1f
+                            var sc = scale
+                            if (motion) {
+                                // Onda: ícones de baixo "atrasam" um pouco ao trocar de página
+                                val off = ((pagerState.currentPage - virtualPage) + pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
+                                if (off != 0f) {
+                                    val lag = 0.10f + 0.30f * ((item.y + item.h / 2f) / rows)
+                                    translationX = off * lag * pageW
+                                    sc *= 1f - 0.08f * kotlin.math.abs(off)
+                                }
+                            }
+                            scaleX = sc; scaleY = sc
+                        },
                 ) {
                     when {
                         Ids.isIcon(item.id) -> Box(contentAlignment = Alignment.Center) {

@@ -107,7 +107,10 @@ import com.igor.frosthome.data.Gesture
 import com.igor.frosthome.data.HomeItem
 import com.igor.frosthome.data.Ids
 import com.igor.frosthome.data.LauncherState
+import com.igor.frosthome.data.LeftPage
+import com.igor.frosthome.data.ReturnAnimation
 import com.igor.frosthome.data.OpenAnimation
+import com.igor.frosthome.data.OpenTint
 import com.igor.frosthome.data.Settings
 import com.igor.frosthome.data.UiStyle
 import com.igor.frosthome.system.AppShortcut
@@ -145,7 +148,7 @@ private sealed interface Popup {
     data class Widget(val item: HomeItem, override val bounds: Rect) : Popup
 }
 
-private class Ripple(val center: Offset, val color: Color, val startRadius: Float)
+private class Ripple(val center: Offset, val startRadius: Float)
 
 /** O modo foco está valendo agora? */
 private fun focusNow(s: Settings): Boolean {
@@ -165,6 +168,7 @@ fun LauncherRoot(
     widgets: WidgetController,
     onAddWidget: (AppWidgetProviderInfo) -> Unit,
     onReconfigureWidget: (Int) -> Unit,
+    feed: com.igor.frosthome.system.GoogleFeed? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val badges by NotificationHub.counts.collectAsStateWithLifecycle()
@@ -189,6 +193,8 @@ fun LauncherRoot(
     var showSettings by remember { mutableStateOf(false) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
     var ripple by remember { mutableStateOf<Ripple?>(null) }
+    /** 0..1: desfoque da tela inicial durante a animação de abrir app. */
+    val openBlur = remember { Animatable(0f) }
     var popup by remember { mutableStateOf<Popup?>(null) }
     var cameFromApp by remember { mutableStateOf(false) }
 
@@ -226,9 +232,11 @@ fun LauncherRoot(
     }
 
     // ---------- páginas ----------
-    val todayOffset = if (s.todayPage) 1 else 0
+    val todayOffset = if (s.leftPage != LeftPage.None) 1 else 0
+    val useFeed = s.leftPage == LeftPage.Google && feed != null
     val totalPages = state.pageCount + todayOffset
-    val pageMap = remember(s.infinitePages, totalPages) { PageMap(s.infinitePages && totalPages > 1, totalPages) }
+    // Com o feed do Google à esquerda a tela infinita fica desligada (o feed precisa ser a "borda")
+    val pageMap = remember(s.infinitePages, totalPages, useFeed) { PageMap(s.infinitePages && totalPages > 1 && !useFeed, totalPages) }
     val curMap by rememberUpdatedState(pageMap)
     // Ligar/desligar a tela infinita recria o pager já na primeira página da tela inicial
     val pagerState = androidx.compose.runtime.key(pageMap.infinite) {
@@ -250,15 +258,44 @@ fun LauncherRoot(
     fun homePage() = (curMap.real(pagerState.currentPage) - curToday).coerceAtLeast(0)
     fun goToReal(real: Int) = scope.launch { pagerState.animateScrollToPage(curMap.nearest(pagerState.currentPage, real)) }
 
+    // ---------- feed do Google ----------
+    LaunchedEffect(useFeed) {
+        if (useFeed) feed?.connect() else feed?.disconnect()
+    }
+    LaunchedEffect(useFeed, pagerState) {
+        val f = feed ?: return@LaunchedEffect
+        if (!useFeed) return@LaunchedEffect
+        // Quando o feed fecha (arrastando nele), volta para a 1ª página da tela inicial
+        f.onClosed = { scope.launch { if (pagerState.currentPage == 0) pagerState.scrollToPage(1) } }
+        // Arrastar da 1ª página para a esquerda puxa o feed junto com o dedo
+        snapshotFlow { pagerState.currentPage + pagerState.currentPageOffsetFraction to pagerState.isScrollInProgress }
+            .collect { (pos, moving) ->
+                if (f.status != com.igor.frosthome.system.GoogleFeed.Status.Ready) return@collect
+                if (pos < 1f) {
+                    f.startScroll()
+                    f.scroll(1f - pos)
+                    if (!moving) f.endScroll()
+                } else if (f.isScrolling) {
+                    f.scroll(0f)
+                    f.endScroll()
+                }
+            }
+    }
+
     // ---------- ações ----------
     fun launchApp(app: AppInfo, bounds: Rect) {
         vm.recordLaunch(app.key)
         cameFromApp = true
         popup = null
-        if (settings.openAnimation == OpenAnimation.Liquid && !bounds.isEmpty) {
-            ripple = Ripple(Offset(bounds.exactCenterX(), bounds.exactCenterY()), Color(app.color), bounds.width() / 2.5f)
+        val style = when (settings.openAnimation) {
+            OpenAnimation.System -> 0
+            OpenAnimation.Reveal -> 2
+            else -> 1
         }
-        SystemActions.launch(context, app, bounds.takeUnless { it.isEmpty }, view)
+        if (settings.openAnimation == OpenAnimation.Liquid && !bounds.isEmpty) {
+            ripple = Ripple(Offset(bounds.exactCenterX(), bounds.exactCenterY()), bounds.width() / 2.5f)
+        }
+        SystemActions.launch(context, app, bounds.takeUnless { it.isEmpty }, view, style)
     }
 
     fun open(id: String, bounds: Rect) {
@@ -347,6 +384,16 @@ fun LauncherRoot(
 
     // ---------- efeitos ----------
     LaunchedEffect(Unit) { vm.homePressed.collect { closeAll() } }
+    // Widget novo: mostra a página onde ele entrou
+    LaunchedEffect(Unit) {
+        vm.jumpToPage.collect { page ->
+            drawer.close()
+            if (homePage() != page) {
+                goToReal(page + curToday)
+                Toast.makeText(context, "Widget adicionado na página ${page + 1}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         snapshotFlow { drawer.isOpen }.distinctUntilChanged().collect { isOpen ->
@@ -359,14 +406,18 @@ fun LauncherRoot(
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         ripple = null
+        scope.launch { openBlur.snapTo(0f) }
         popup = null
         // Ao desbloquear a tela não há animação: a tela inicial aparece na hora.
         // A "acomodada" dos ícones só acontece quando você volta de um app.
         if (cameFromApp) {
             cameFromApp = false
             scope.launch {
-                homeEnter.snapTo(0.6f)
-                homeEnter.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 700f))
+                if (settings.returnAnimation == ReturnAnimation.None) homeEnter.snapTo(1f)
+                else {
+                    homeEnter.snapTo(0f)
+                    homeEnter.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 520f))
+                }
             }
         } else {
             scope.launch { homeEnter.snapTo(1f) }
@@ -397,6 +448,7 @@ fun LauncherRoot(
     )
     val drawerBlurPx = with(density) { (s.drawerBlur / 100f * 30f).dp.toPx() }
     val folderBlurPx = with(density) { (s.folderBlur / 100f * 30f).dp.toPx() }
+    val openBlurPx = with(density) { (12f + s.openDensity / 100f * 28f).dp.toPx() }
     fun androidx.compose.ui.graphics.GraphicsLayerScope.blurBy(radius: Float) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val q = (radius / 2f).roundToInt() * 2f // em passos: mais leve para a GPU
@@ -514,10 +566,18 @@ fun LauncherRoot(
                     .graphicsLayer {
                         val p = drawer.progress
                         val e = homeEnter.value
-                        alpha = (1f - p) * (0.5f + 0.5f * e)
-                        val sc = (1f - 0.07f * p) * (1.05f - 0.05f * e)
+                        // Animação ao voltar de um app
+                        val (enterScale, enterAlpha, enterY) = when (settings.returnAnimation) {
+                            ReturnAnimation.Settle -> Triple(1.06f - 0.06f * e, 0.6f + 0.4f * e, 0f)
+                            ReturnAnimation.Zoom -> Triple(0.86f + 0.14f * e, 0.3f + 0.7f * e, 0f)
+                            ReturnAnimation.Rise -> Triple(1f, 0.4f + 0.6f * e, (1f - e) * 70.dp.toPx())
+                            ReturnAnimation.None -> Triple(1f, 1f, 0f)
+                        }
+                        alpha = (1f - p) * enterAlpha
+                        translationY = enterY
+                        val sc = (1f - 0.07f * p) * enterScale
                         scaleX = sc; scaleY = sc
-                        blurBy(max(p * drawerBlurPx, folderLevel.value * folderBlurPx))
+                        blurBy(max(max(p * drawerBlurPx, folderLevel.value * folderBlurPx), openBlur.value * openBlurPx))
                     }
             ) {
                 HomeScreen(
@@ -539,7 +599,8 @@ fun LauncherRoot(
                     onIconSwipeUp = if (s.iconSwipeUp) { id -> iconSwipe(id) } else null,
                     dockDetach = dockDetach,
                     today = {
-                        TodayPage(state, focusActive, onToggleFocus = { toggleFocus() }, onOpenApp = { launchApp(it, Rect()) })
+                        if (s.leftPage == LeftPage.Google) GoogleFeedPage(feed, onSettings = { showSettings = true })
+                        else TodayPage(state, focusActive, onToggleFocus = { toggleFocus() }, onOpenApp = { launchApp(it, Rect()) })
                     },
                 )
             }
@@ -750,20 +811,37 @@ fun LauncherRoot(
             }
         }
 
-        // ---------- Animação líquida ao abrir app ----------
+        // ---------- Desfoque líquido ao abrir app ----------
+        // A tela inicial desfoca e um véu translúcido (claro ou escuro) cresce do ícone,
+        // com borda suave — sem círculo sólido nem faixas.
         ripple?.let { r ->
             val anim = remember(r) { Animatable(0f) }
             LaunchedEffect(r) {
-                anim.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
-                delay(300)
-                if (ripple === r) ripple = null
+                launch { openBlur.animateTo(1f, tween(300, easing = FastOutSlowInEasing)) }
+                anim.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
+                delay(450)
+                if (ripple === r) {
+                    ripple = null
+                    openBlur.snapTo(0f)
+                }
             }
+            val veil = if (s.openTint == OpenTint.Light) Color(0xFFF4F6FA) else Color(0xFF0A0D13)
+            val a = 0.15f + 0.6f * (s.openDensity / 100f)
             Canvas(Modifier.fillMaxSize()) {
                 val p = anim.value
                 val maxR = hypot(size.width, size.height)
-                val radius = r.startRadius + (maxR - r.startRadius) * p
-                drawCircle(r.color.copy(alpha = 0.92f), radius, r.center)
-                drawCircle(Color.White.copy(alpha = 0.35f * (1f - p)), radius, r.center, style = Stroke(width = 6.dp.toPx() * (1f - p) + 1f))
+                val radius = (r.startRadius + (maxR - r.startRadius) * p).coerceAtLeast(1f)
+                drawCircle(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        0f to veil.copy(alpha = a),
+                        0.7f to veil.copy(alpha = a * 0.9f),
+                        1f to veil.copy(alpha = 0f),
+                        center = r.center,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = r.center,
+                )
             }
         }
 

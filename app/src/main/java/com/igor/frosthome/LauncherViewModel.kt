@@ -259,7 +259,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    fun addWidget(widgetId: Int, w: Int, h: Int) = addToHome(Ids.widget(widgetId), w, h)
+    private val _jumpToPage = MutableSharedFlow<Int>(extraBufferCapacity = 1)
+    /** Página (da tela inicial) para onde a interface deve ir — ex.: onde um widget novo foi colocado. */
+    val jumpToPage = _jumpToPage.asSharedFlow()
+
+    fun addWidget(widgetId: Int, w: Int, h: Int) {
+        addToHome(Ids.widget(widgetId), w, h)
+        _state.value.home.firstOrNull { it.id == Ids.widget(widgetId) }?.let { _jumpToPage.tryEmit(it.page) }
+    }
     fun removeWidget(widgetId: Int) = removeFromHome(Ids.widget(widgetId))
 
     // ================= dock =================

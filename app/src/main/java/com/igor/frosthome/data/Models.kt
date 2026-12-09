@@ -48,9 +48,18 @@ enum class IconShape(val label: String) {
 }
 enum class PageTransition(val label: String) {
     Default("Padrão"), Cube("Cubo"), Carousel("Carrossel"), Depth("Profundidade"), Zoom("Zoom"), Flip("Virar"),
+    Stack("Pilha"), Rotate("Rotação"), Accordion("Sanfona"), Tablet("Tablet"),
 }
 enum class Parallax(val label: String) { Off("Desligado"), Pages("Ao trocar de página"), Tilt("Ao inclinar"), Both("Os dois") }
-enum class OpenAnimation(val label: String) { System("Do sistema"), Liquid("Líquida") }
+enum class OpenAnimation(val label: String) {
+    System("Padrão do sistema"), Scale("Crescer do ícone"), Reveal("Revelar do ícone"), Liquid("Desfoque líquido"),
+}
+/** Cor do véu de desfoque ao abrir app. */
+enum class OpenTint(val label: String) { Light("Claro"), Dark("Escuro")}
+/** Como a tela inicial aparece ao voltar de um app. */
+enum class ReturnAnimation(val label: String) { Settle("Assentar"), Zoom("Aproximar"), Rise("Subir"), None("Nenhuma") }
+/** O que fica à esquerda da primeira página. */
+enum class LeftPage(val label: String) { Today("Página Hoje"), Google("Feed do Google"), None("Nada") }
 /** Transparência dos painéis de vidro. */
 enum class GlassOpacity(val label: String, val factor: Float) { Low("Baixa", 1.7f), Medium("Média", 1f), High("Alta", 0.55f) }
 
@@ -134,6 +143,11 @@ data class Settings(
     val showPageDots: Boolean = true,
     val infinitePages: Boolean = false,
     val todayPage: Boolean = true,
+    val leftPage: LeftPage = LeftPage.Today,
+    val pageIconMotion: Boolean = true,
+    val returnAnimation: ReturnAnimation = ReturnAnimation.Settle,
+    val openTint: OpenTint = OpenTint.Dark,
+    val openDensity: Int = 55, // 0..100: quão denso fica o desfoque ao abrir app
     val userName: String = "",
     val parallax: Parallax = Parallax.Pages,
     // Ícones
