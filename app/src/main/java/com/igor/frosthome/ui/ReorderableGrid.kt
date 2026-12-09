@@ -25,6 +25,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -39,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toOffset
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
@@ -60,6 +66,10 @@ fun ReorderableGrid(
     onDragFinished: () -> Unit,
     onTap: (id: String, bounds: android.graphics.Rect) -> Unit,
     onLongPress: (String) -> Unit,
+    /** Se não for nulo, soltar um item no centro de outro chama [onMerge] (ex.: criar pasta). */
+    canMerge: ((dragged: String, target: String) -> Boolean)? = null,
+    onMerge: (dragged: String, target: String) -> Unit = { _, _ -> },
+    highlightColor: Color = Color.White,
     itemContent: @Composable (id: String, pressed: Boolean, dragging: Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -69,8 +79,19 @@ fun ReorderableGrid(
     val currentOnLong by rememberUpdatedState(onLongPress)
     val currentOnFinished by rememberUpdatedState(onDragFinished)
     val currentReorder by rememberUpdatedState(reorderEnabled)
+    val currentCanMerge by rememberUpdatedState(canMerge)
+    val currentOnMerge by rememberUpdatedState(onMerge)
 
-    val drag = remember(gridState) { DragState(gridState, scope) { f, t -> currentOnMove(f, t) } }
+    val drag = remember(gridState) {
+        DragState(
+            state = gridState,
+            scope = scope,
+            canMerge = { a, b -> currentCanMerge?.invoke(a, b) == true },
+            mergeEnabled = { currentCanMerge != null },
+            onMergeReady = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+            onMove = { f, t -> currentOnMove(f, t) },
+        )
+    }
     var pressedKey by remember { mutableStateOf<Any?>(null) }
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
 
@@ -139,21 +160,34 @@ fun ReorderableGrid(
                     }
                 }
                 pressedKey = null
-                if (canDrag) drag.stop()
-                if (dragging) currentOnFinished() else currentOnLong(key)
+                val mergeTarget = if (canDrag) drag.stop() else null
+                when {
+                    dragging && mergeTarget != null -> currentOnMerge(key, mergeTarget)
+                    dragging -> currentOnFinished()
+                    else -> currentOnLong(key)
+                }
             }
         },
     ) {
         itemsIndexed(items, key = { _, id -> id }) { _, id ->
             val isDragging = drag.draggingKey == id
+            val isMergeTarget = drag.mergeKey == id
+            val mergeReady = drag.mergeReady
             val scale by animateFloatAsState(
                 targetValue = when {
+                    isDragging && mergeReady -> 0.82f
                     isDragging -> 1.12f
+                    isMergeTarget && mergeReady -> 1.22f
+                    isMergeTarget -> 1.1f
                     pressedKey == id -> 0.9f
                     else -> 1f
                 },
-                animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
+                animationSpec = spring(dampingRatio = 0.55f, stiffness = 600f),
                 label = "press",
+            )
+            val ring by animateFloatAsState(
+                if (isMergeTarget) (if (mergeReady) 0.4f else 0.18f) else 0f,
+                animationSpec = spring(stiffness = 600f), label = "ring",
             )
             val itemModifier = if (isDragging) {
                 Modifier
@@ -169,7 +203,19 @@ fun ReorderableGrid(
                     .animateItem()
                     .graphicsLayer { scaleX = scale; scaleY = scale }
             }
-            Box(itemModifier) { itemContent(id, pressedKey == id, isDragging) }
+            Box(
+                itemModifier.drawBehind {
+                    if (ring > 0f) {
+                        val r = size.minDimension * 0.32f
+                        drawRoundRect(
+                            color = highlightColor.copy(alpha = ring),
+                            topLeft = Offset(size.width * 0.06f, -size.height * 0.04f),
+                            size = Size(size.width * 0.88f, size.width * 0.88f),
+                            cornerRadius = CornerRadius(r, r),
+                        )
+                    }
+                }
+            ) { itemContent(id, pressedKey == id, isDragging) }
         }
     }
 }
@@ -177,13 +223,27 @@ fun ReorderableGrid(
 class DragState(
     private val state: LazyGridState,
     private val scope: CoroutineScope,
+    private val canMerge: (String, String) -> Boolean,
+    private val mergeEnabled: () -> Boolean,
+    private val onMergeReady: () -> Unit,
     private val onMove: (Int, Int) -> Unit,
 ) {
     var draggingKey by mutableStateOf<Any?>(null)
         private set
+    /** Item sob o centro do item arrastado (alvo para virar pasta). */
+    var mergeKey by mutableStateOf<Any?>(null)
+        private set
+    /** Ficou parado tempo suficiente em cima: soltar agora junta os dois. */
+    var mergeReady by mutableStateOf(false)
+        private set
+
     private var initialOffset by mutableStateOf(Offset.Zero)
     private var delta by mutableStateOf(Offset.Zero)
     val scrollChannel = Channel<Float>(Channel.CONFLATED)
+
+    private var hoverJob: Job? = null
+    private var hoverKey: Any? = null
+    private var hoverIsMerge = false
 
     private val current: LazyGridItemInfo?
         get() = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == draggingKey }
@@ -200,6 +260,7 @@ class DragState(
         draggingKey = item.key
         initialOffset = item.offset.toOffset()
         delta = Offset.Zero
+        cancelHover()
     }
 
     fun onDrag(d: Offset) {
@@ -212,14 +273,9 @@ class DragState(
                 center.x.toInt() in it.offset.x..(it.offset.x + it.size.width) &&
                 center.y.toInt() in it.offset.y..(it.offset.y + it.size.height)
         }
-        if (target != null) {
-            if (item.index == state.firstVisibleItemIndex || target.index == state.firstVisibleItemIndex) {
-                val i = state.firstVisibleItemIndex
-                val o = state.firstVisibleItemScrollOffset
-                scope.launch { state.scrollToItem(i, o) }
-            }
-            onMove(item.index, target.index)
-        } else {
+
+        if (target == null) {
+            cancelHover()
             val top = start.y
             val bottom = start.y + item.size.height
             val vpStart = state.layoutInfo.viewportStartOffset
@@ -230,12 +286,65 @@ class DragState(
                 else -> 0f
             }
             if (diff != 0f) scrollChannel.trySend(diff * 0.6f)
+            return
+        }
+
+        val merging = mergeEnabled()
+        val tCenter = target.offset.toOffset() + Offset(target.size.width / 2f, target.size.height / 2f)
+        val inMergeZone = merging &&
+            (center - tCenter).getDistance() < target.size.width * 0.32f &&
+            canMerge(item.key as String, target.key as String)
+
+        if (target.key == hoverKey && inMergeZone == hoverIsMerge) return // mesma intenção, já agendada
+        cancelHover()
+        hoverKey = target.key
+        hoverIsMerge = inMergeZone
+        if (inMergeZone) {
+            mergeKey = target.key
+            hoverJob = scope.launch {
+                delay(260)
+                mergeReady = true
+                onMergeReady()
+            }
+        } else if (!merging) {
+            reorderTo(target.key)
+        } else {
+            // Pequena espera para dar tempo de chegar ao centro de outro app (criar pasta)
+            hoverJob = scope.launch {
+                delay(110)
+                reorderTo(target.key)
+            }
         }
     }
 
-    fun stop() {
+    private fun reorderTo(targetKey: Any) {
+        val info = state.layoutInfo.visibleItemsInfo
+        val from = info.firstOrNull { it.key == draggingKey }?.index ?: return
+        val to = info.firstOrNull { it.key == targetKey }?.index ?: return
+        if (from == state.firstVisibleItemIndex || to == state.firstVisibleItemIndex) {
+            val i = state.firstVisibleItemIndex
+            val o = state.firstVisibleItemScrollOffset
+            scope.launch { state.scrollToItem(i, o) }
+        }
+        onMove(from, to)
+        hoverKey = null
+    }
+
+    private fun cancelHover() {
+        hoverJob?.cancel()
+        hoverJob = null
+        hoverKey = null
+        hoverIsMerge = false
+        mergeKey = null
+        mergeReady = false
+    }
+
+    /** Termina o arraste. Retorna o alvo se for para juntar em pasta. */
+    fun stop(): String? {
+        val result = if (mergeReady) mergeKey as? String else null
+        cancelHover()
         draggingKey = null
         delta = Offset.Zero
+        return result
     }
 }
-

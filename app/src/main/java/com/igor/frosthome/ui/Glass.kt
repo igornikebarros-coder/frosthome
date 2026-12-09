@@ -18,7 +18,6 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -33,18 +32,24 @@ import com.igor.frosthome.data.Settings
 import com.igor.frosthome.data.ThemeColors
 import com.igor.frosthome.data.UiStyle
 
-/** Cores e estilo atuais da launcher (Glass ou Sólido, Material You ou cor fixa). */
+/** Cores e estilo atuais da launcher (Glass, Liquid Glass ou Sólido; Material You ou cor fixa). */
 @Immutable
 data class Palette(
-    val glass: Boolean,
+    val style: UiStyle,
     val accent: Color,
     val surface: Color,      // painéis sólidos
     val surfaceHigh: Color,  // painéis sólidos em destaque
-)
+    val liquid: LiquidParams,
+) {
+    val glass get() = style == UiStyle.Glass
+}
 
 val LocalPalette = staticCompositionLocalOf {
-    Palette(true, Color(0xFF7FB2FF), Color(0xFF1B2233), Color(0xFF262F44))
+    Palette(UiStyle.Glass, Color(0xFF7FB2FF), Color(0xFF1B2233), Color(0xFF262F44), LiquidParams(0.6f, 0.35f, 0.7f, 0.1f, 0.25f))
 }
+
+/** Tipo de superfície de um painel. */
+enum class SurfaceKind { Frosted, Liquid, Solid, None }
 
 object Glass {
     val Accent: Color
@@ -88,10 +93,11 @@ fun frostColorScheme(colors: ThemeColors, dark: Boolean): ColorScheme {
 fun FrostTheme(settings: Settings, content: @Composable () -> Unit) {
     val scheme = frostColorScheme(settings.themeColors, dark = true)
     val palette = Palette(
-        glass = settings.uiStyle == UiStyle.Glass,
+        style = settings.uiStyle,
         accent = scheme.primary,
         surface = scheme.surfaceContainer,
         surfaceHigh = scheme.surfaceContainerHigh,
+        liquid = settings.liquidParams(),
     )
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalPalette provides palette, content = content)
@@ -104,39 +110,67 @@ fun SettingsTheme(settings: Settings, content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = frostColorScheme(settings.themeColors, isSystemInDarkTheme()), content = content)
 }
 
-/**
- * Painel no estilo atual.
- * Glass: camada branca translúcida em degradê + borda clara (o desfoque vem da janela, Android 12+).
- * Sólido: cor opaca do tema Material.
- */
+fun Settings.liquidParams() = LiquidParams(
+    refraction = liquidRefraction / 100f,
+    frost = liquidFrost / 100f,
+    highlight = liquidHighlight / 100f,
+    tint = liquidTint / 100f * 0.6f,
+    dispersion = liquidDispersion / 100f,
+)
+
+/** Painel no estilo atual da interface. */
+@Composable
 fun Modifier.glass(
     shape: Shape = Glass.PanelShape,
     strength: Float = 1f,
     borderWidth: Dp = 1.dp,
-): Modifier = composed {
+): Modifier {
+    val kind = when (LocalPalette.current.style) {
+        UiStyle.Glass -> SurfaceKind.Frosted
+        UiStyle.Liquid -> SurfaceKind.Liquid
+        UiStyle.Solid -> SurfaceKind.Solid
+    }
+    return surface(kind, shape, strength, borderWidth)
+}
+
+/** Painel num estilo específico (usado, por exemplo, no dock). */
+@Composable
+fun Modifier.surface(
+    kind: SurfaceKind,
+    shape: Shape = Glass.PanelShape,
+    strength: Float = 1f,
+    borderWidth: Dp = 1.dp,
+): Modifier {
     val p = LocalPalette.current
-    if (p.glass) {
-        clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.22f * strength), Color.White.copy(alpha = 0.10f * strength))
-                )
-            )
-            .border(
-                borderWidth,
-                Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.55f * strength), Color.White.copy(alpha = 0.12f * strength))
-                ),
-                shape,
-            )
-    } else {
-        clip(shape).background(if (strength >= 1.3f) p.surfaceHigh else p.surface)
+    return when (kind) {
+        SurfaceKind.Liquid ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && Backdrop.available) {
+                clip(shape).liquidGlass(shape, p.liquid)
+            } else frosted(shape, strength, borderWidth)
+        SurfaceKind.Frosted -> frosted(shape, strength, borderWidth)
+        SurfaceKind.Solid -> clip(shape).background(if (strength >= 1.3f) p.surfaceHigh else p.surface)
+        SurfaceKind.None -> this
     }
 }
 
+private fun Modifier.frosted(shape: Shape, strength: Float, borderWidth: Dp): Modifier = this
+    .clip(shape)
+    .background(
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.22f * strength), Color.White.copy(alpha = 0.10f * strength))
+        )
+    )
+    .border(
+        borderWidth,
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.55f * strength), Color.White.copy(alpha = 0.12f * strength))
+        ),
+        shape,
+    )
+
 /** Escurecimento extra só no modo Glass, para dar leitura sobre papéis de parede claros. */
-fun Modifier.glassTint(color: Color): Modifier = composed {
-    if (LocalPalette.current.glass) background(color) else this
-}
+@Composable
+fun Modifier.glassTint(color: Color): Modifier =
+    if (LocalPalette.current.glass) this.background(color) else this
 
 val LabelStyle = TextStyle(color = Color.White, shadow = Glass.TextShadow)

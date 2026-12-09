@@ -3,6 +3,7 @@ package com.igor.frosthome.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -52,7 +53,7 @@ fun <T : Any> retain(value: T?): T? {
 
 @Composable
 fun Scrim(visible: Boolean, onDismiss: () -> Unit, alpha: Float = 0.35f) {
-    AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut()) {
+    AnimatedVisibility(visible, enter = fadeIn(tween(180)), exit = fadeOut(tween(150))) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -74,8 +75,8 @@ fun BoxScope.GlassSheet(
     AnimatedVisibility(
         visible,
         modifier = Modifier.align(Alignment.BottomCenter),
-        enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 420f)) { it } + fadeIn(),
-        exit = slideOutVertically(spring(stiffness = 600f)) { it } + fadeOut(),
+        enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = 650f)) { it } + fadeIn(tween(150)),
+        exit = slideOutVertically(spring(stiffness = 900f)) { it } + fadeOut(tween(150)),
     ) {
         Column(
             Modifier
@@ -112,8 +113,8 @@ fun BoxScope.GlassDialog(
     AnimatedVisibility(
         visible,
         modifier = Modifier.align(Alignment.Center),
-        enter = scaleIn(spring(dampingRatio = 0.7f, stiffness = 380f), initialScale = 0.6f) + fadeIn(),
-        exit = scaleOut(spring(stiffness = 700f), targetScale = 0.7f) + fadeOut(),
+        enter = scaleIn(spring(dampingRatio = 0.72f, stiffness = 600f), initialScale = 0.7f) + fadeIn(tween(140)),
+        exit = scaleOut(spring(stiffness = 900f), targetScale = 0.8f) + fadeOut(tween(120)),
     ) {
         Column(
             Modifier

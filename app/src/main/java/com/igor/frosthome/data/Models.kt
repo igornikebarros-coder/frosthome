@@ -67,7 +67,9 @@ data class Folder(
 @Immutable
 data class WidgetEntry(val id: Int, val heightDp: Int = 0, val widthPct: Int = 100)
 
-enum class UiStyle(val label: String) { Glass("Vidro fosco"), Solid("Sólido") }
+enum class UiStyle(val label: String) { Glass("Vidro fosco"), Liquid("Liquid Glass"), Solid("Sólido") }
+enum class DockStyle(val label: String) { Glass("Vidro"), Liquid("Liquid Glass"), Solid("Sólido"), Transparent("Transparente") }
+enum class DockShape(val label: String) { Floating("Flutuante"), Pill("Pílula"), Bar("Barra inteira") }
 enum class BadgeStyle(val label: String) { Number("Número"), Dot("Ponto"), Off("Desligado") }
 enum class IconShape(val label: String) {
     System("Padrão do app"),
@@ -99,6 +101,20 @@ data class Settings(
     val folderWidthPct: Int = 90,
     val folderHeightPct: Int = 60,
     val themeColors: ThemeColors = ThemeColors.MaterialYou,
+    // Liquid Glass (0..100)
+    val liquidRefraction: Int = 60,
+    val liquidFrost: Int = 35,
+    val liquidHighlight: Int = 70,
+    val liquidTint: Int = 15,
+    val liquidDispersion: Int = 25,
+    // Dock
+    val dockEnabled: Boolean = true,
+    val dockStyle: DockStyle = DockStyle.Glass,
+    val dockShape: DockShape = DockShape.Floating,
+    val dockMaxIcons: Int = 5,
+    val dockCorner: Int = 30,
+    val dockLabels: Boolean = false,
+    val dockIconScale: Int = 100,
     val doubleTap: DoubleTapAction = DoubleTapAction.Lock,
     val swipeDown: SwipeDownAction = SwipeDownAction.Notifications,
     val clock24h: Boolean = true,

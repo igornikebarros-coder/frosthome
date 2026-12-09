@@ -1,0 +1,329 @@
+package com.igor.frosthome.ui
+
+import android.annotation.SuppressLint
+import android.app.WallpaperManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** Parâmetros do Liquid Glass, já convertidos de 0..100 para os valores do shader. */
+@Immutable
+data class LiquidParams(
+    val refraction: Float, // 0..1
+    val frost: Float,      // 0..1 (0 = vidro limpo, 1 = fosco)
+    val highlight: Float,  // 0..1
+    val tint: Float,       // 0..0.6
+    val dispersion: Float, // 0..1
+)
+
+/**
+ * O "fundo" que o Liquid Glass refrata: o papel de parede desenhado pela própria launcher.
+ * Fonte: papel de parede do sistema (se houver permissão) ou a imagem escolhida dentro da FrostHome.
+ */
+object Backdrop {
+    private const val OWN_FILE = "frost_wallpaper.jpg"
+
+    var sharp by mutableStateOf<Bitmap?>(null)
+        private set
+    private var blurred: Bitmap? = null
+    private var blurLevel = -1
+    var sharpShader by mutableStateOf<Shader?>(null)
+        private set
+    var blurShader by mutableStateOf<Shader?>(null)
+        private set
+    /** Mapeia o bitmap para a janela (center-crop). */
+    var matrix by mutableStateOf(Matrix())
+        private set
+    private var screenW = 0
+    private var screenH = 0
+
+    /** Mudar este número faz os painéis de vidro se redesenharem (quando algo se move). */
+    val tick = mutableIntStateOf(0)
+    fun bump() { tick.intValue++ }
+
+    /** Muda quando o papel de parede precisa ser lido de novo. */
+    val reloadToken = mutableIntStateOf(0)
+    fun requestReload() {
+        sharp = null; sharpShader = null; blurShader = null
+        reloadToken.intValue++
+    }
+
+    private var listening = false
+
+    val available get() = sharpShader != null
+
+    fun ownFile(context: Context) = File(context.filesDir, OWN_FILE)
+
+    @SuppressLint("MissingPermission")
+    private fun readWallpaper(context: Context): Bitmap? {
+        val maxSide = 1600
+        val sys = runCatching { WallpaperManager.getInstance(context).drawable }.getOrNull()
+        if (sys != null) {
+            val w = sys.intrinsicWidth.coerceAtLeast(1)
+            val h = sys.intrinsicHeight.coerceAtLeast(1)
+            val sc = min(1f, maxSide.toFloat() / max(w, h))
+            return runCatching { sys.toBitmap((w * sc).toInt().coerceAtLeast(1), (h * sc).toInt().coerceAtLeast(1)) }.getOrNull()
+        }
+        val f = ownFile(context)
+        if (f.exists()) return BitmapFactory.decodeFile(f.absolutePath)
+        return null
+    }
+
+    /** Carrega (ou recarrega) o fundo. frost 0..100 define o quanto o fosco desfoca. */
+    suspend fun load(context: Context, width: Int, height: Int, frost: Int, force: Boolean = false) {
+        if (width <= 0 || height <= 0) return
+        startListening(context)
+        val needsBitmap = force || sharp == null
+        val level = (frost / 10f).roundToInt()
+        if (!needsBitmap && level == blurLevel && width == screenW && height == screenH) return
+        withContext(Dispatchers.Default) {
+            val bmp = if (needsBitmap) readWallpaper(context) else sharp
+            if (bmp == null) {
+                sharp = null; sharpShader = null; blurShader = null
+                return@withContext
+            }
+            bmp.prepareToDraw()
+            // Desfoque: reduz a imagem e aplica box blur (rápido e bonito ao ampliar)
+            val small = Bitmap.createScaledBitmap(bmp, (bmp.width / 8).coerceAtLeast(8), (bmp.height / 8).coerceAtLeast(8), true)
+            val blur = boxBlur(small, 1 + level, 3)
+
+            val m = Matrix()
+            val scale = max(width / bmp.width.toFloat(), height / bmp.height.toFloat())
+            m.setScale(scale, scale)
+            m.postTranslate((width - bmp.width * scale) / 2f, (height - bmp.height * scale) / 2f)
+
+            val s1 = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(m) }
+            val mb = Matrix(m).apply { preScale(bmp.width / blur.width.toFloat(), bmp.height / blur.height.toFloat()) }
+            val s2 = BitmapShader(blur, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(mb) }
+
+            sharp = bmp; blurred = blur; blurLevel = level
+            screenW = width; screenH = height
+            matrix = m; sharpShader = s1; blurShader = s2
+            bump()
+        }
+    }
+
+    private fun startListening(context: Context) {
+        if (listening || Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
+        listening = true
+        val app = context.applicationContext
+        runCatching {
+            WallpaperManager.getInstance(app).addOnColorsChangedListener(
+                { _, _ -> requestReload() },
+                Handler(Looper.getMainLooper()),
+            )
+        }
+    }
+
+    /** Usa uma imagem escolhida pelo usuário: salva uma cópia e define como papel de parede do sistema. */
+    suspend fun setFromUri(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            var sample = 1
+            while (max(opts.outWidth, opts.outHeight) / sample > 2600) sample *= 2
+            val bmp = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            } ?: return@runCatching false
+            ownFile(context).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+            runCatching {
+                WallpaperManager.getInstance(context).setBitmap(bmp, null, true, WallpaperManager.FLAG_SYSTEM)
+            }
+            requestReload()
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun boxBlur(src: Bitmap, radius: Int, passes: Int): Bitmap {
+        val w = src.width
+        val h = src.height
+        val a = IntArray(w * h)
+        src.getPixels(a, 0, w, 0, 0, w, h)
+        val b = IntArray(w * h)
+        repeat(passes) {
+            blurLine(a, b, w, h, radius, horizontal = true)
+            blurLine(b, a, w, h, radius, horizontal = false)
+        }
+        return Bitmap.createBitmap(a, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun blurLine(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+        val outer = if (horizontal) h else w
+        val inner = if (horizontal) w else h
+        val div = 2 * r + 1
+        for (o in 0 until outer) {
+            var sr = 0; var sg = 0; var sb = 0
+            fun idx(i: Int): Int {
+                val c = i.coerceIn(0, inner - 1)
+                return if (horizontal) o * w + c else c * w + o
+            }
+            for (i in -r..r) {
+                val p = src[idx(i)]
+                sr += (p shr 16) and 0xFF; sg += (p shr 8) and 0xFF; sb += p and 0xFF
+            }
+            for (i in 0 until inner) {
+                dst[idx(i)] = (0xFF shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                val pOut = src[idx(i - r)]
+                val pIn = src[idx(i + r + 1)]
+                sr += ((pIn shr 16) and 0xFF) - ((pOut shr 16) and 0xFF)
+                sg += ((pIn shr 8) and 0xFF) - ((pOut shr 8) and 0xFF)
+                sb += (pIn and 0xFF) - (pOut and 0xFF)
+            }
+        }
+    }
+}
+
+/** Desenha a parte do papel de parede que fica atrás deste elemento (alinhada com a tela). */
+@Composable
+fun Modifier.backdropWindow(): Modifier {
+    val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val bmp = Backdrop.sharp
+    val m = Backdrop.matrix
+    val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
+    return this
+        .onGloballyPositioned { coords[0] = it }
+        .drawBehind {
+            val b = bmp ?: return@drawBehind
+            Backdrop.tick.intValue
+            val pos = coords[0]?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
+            val local = Matrix(m).apply { postTranslate(-pos.x, -pos.y) }
+            drawContext.canvas.nativeCanvas.drawBitmap(b, local, paint)
+        }
+}
+
+private const val LIQUID_AGSL = """
+uniform shader sharp;
+uniform shader blurred;
+uniform float2 uSize;
+uniform float2 uOrigin;
+uniform float uRadius;
+uniform float uRefraction;
+uniform float uFrost;
+uniform float uHighlight;
+uniform float uDispersion;
+uniform float uTint;
+
+float sdRound(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + float2(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+half4 bg(float2 p) {
+    return mix(sharp.eval(p), blurred.eval(p), half(uFrost));
+}
+
+half4 main(float2 coord) {
+    float2 hs = uSize * 0.5;
+    float2 p = coord - hs;
+    float r = min(uRadius, min(hs.x, hs.y));
+    float d = sdRound(p, hs, r);
+    if (d > 0.5) { return half4(0.0); }
+
+    float e = 1.5;
+    float2 n = float2(
+        sdRound(p + float2(e, 0.0), hs, r) - sdRound(p - float2(e, 0.0), hs, r),
+        sdRound(p + float2(0.0, e), hs, r) - sdRound(p - float2(0.0, e), hs, r));
+    n = n / max(length(n), 0.0001);
+
+    float bevel = max(min(hs.x, hs.y) * 0.55, 6.0);
+    float t = clamp(1.0 + d / bevel, 0.0, 1.0);
+    float bend = t * t * t;
+    float2 off = -n * bend * uRefraction * bevel;
+    float2 base = uOrigin + coord;
+
+    half4 col;
+    if (uDispersion > 0.001) {
+        half4 cr = bg(base + off * (1.0 + uDispersion * 0.4));
+        half4 cg = bg(base + off);
+        half4 cb = bg(base + off * (1.0 - uDispersion * 0.4));
+        col = half4(cr.r, cg.g, cb.b, 1.0);
+    } else {
+        col = bg(base + off);
+    }
+
+    col.rgb = mix(col.rgb, half3(0.0), half(uTint));
+
+    float rim = smoothstep(-3.0, 0.0, d);
+    float l1 = clamp(dot(n, normalize(float2(-0.55, -0.85))), 0.0, 1.0);
+    float l2 = clamp(dot(n, normalize(float2(0.55, 0.85))), 0.0, 1.0);
+    col.rgb += half3(rim * (0.15 + 0.65 * l1 + 0.25 * l2) * uHighlight);
+    col.rgb += half3(bend * 0.07 * uHighlight);
+
+    float aa = clamp(0.5 - d, 0.0, 1.0);
+    return half4(col.rgb, 1.0) * half(aa);
+}
+"""
+
+/** Liquid Glass de verdade (Android 13+): refração nas bordas, fosco, brilho e dispersão. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@Composable
+fun Modifier.liquidGlass(shape: Shape, params: LiquidParams): Modifier {
+    val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val sharp = Backdrop.sharpShader
+    val blur = Backdrop.blurShader
+    return this
+        .onGloballyPositioned { coords[0] = it }
+        .drawWithCache {
+            val shader = RuntimeShader(LIQUID_AGSL)
+            val brush = ShaderBrush(shader)
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val radius = when (outline) {
+                is Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x
+                is Outline.Rectangle -> 0f
+                is Outline.Generic -> min(size.width, size.height) / 2f
+            }
+            val clip = (outline as? Outline.Generic)?.path
+            onDrawBehind {
+                if (sharp == null || blur == null) return@onDrawBehind
+                Backdrop.tick.intValue
+                val pos = coords[0]?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
+                shader.setInputShader("sharp", sharp)
+                shader.setInputShader("blurred", blur)
+                shader.setFloatUniform("uSize", size.width, size.height)
+                shader.setFloatUniform("uOrigin", pos.x, pos.y)
+                shader.setFloatUniform("uRadius", radius)
+                shader.setFloatUniform("uRefraction", params.refraction)
+                shader.setFloatUniform("uFrost", params.frost)
+                shader.setFloatUniform("uHighlight", params.highlight)
+                shader.setFloatUniform("uDispersion", params.dispersion)
+                shader.setFloatUniform("uTint", params.tint)
+                if (clip != null) clipPath(clip) { drawRect(brush) } else drawRect(brush)
+            }
+        }
+}

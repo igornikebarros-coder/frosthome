@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -70,8 +71,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.igor.frosthome.LauncherViewModel
-import com.igor.frosthome.MAX_DOCK
+import com.igor.frosthome.data.DockStyle
 import com.igor.frosthome.data.DoubleTapAction
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.igor.frosthome.data.FolderOpenMode
 import com.igor.frosthome.data.Ids
 import com.igor.frosthome.data.LauncherState
@@ -127,6 +130,28 @@ fun LauncherRoot(
     val settings by rememberUpdatedState(state.settings)
     val drawerOpen by remember { derivedStateOf { drawer.isOpen } }
     val glass = state.settings.uiStyle == UiStyle.Glass
+    val liquid = state.settings.uiStyle == UiStyle.Liquid || state.settings.dockStyle == DockStyle.Liquid
+    val homeEnter = remember { Animatable(1f) }
+
+    // Ao voltar para a tela inicial: os ícones "assentam" com uma mola rápida
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        scope.launch {
+            homeEnter.snapTo(0f)
+            homeEnter.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 420f))
+        }
+    }
+
+    // Liquid Glass: carrega o papel de parede para poder refratar
+    val needsBackdrop = Backdrop.sharp == null
+    val reloadToken = Backdrop.reloadToken.intValue
+    LaunchedEffect(liquid, rootSize, state.settings.liquidFrost, needsBackdrop, reloadToken) {
+        if (liquid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Backdrop.load(context, rootSize.width, rootSize.height, state.settings.liquidFrost)
+        }
+    }
+    LaunchedEffect(liquid) {
+        if (liquid) snapshotFlow { drawer.progress + homeEnter.value }.collect { Backdrop.bump() }
+    }
 
     // Só muda quando apps/pastas/contadores mudam → reordenar não redesenha todos os ícones
     val env = remember(state.apps, state.folders, badges, state.settings.badgeStyle) {
@@ -193,6 +218,11 @@ fun LauncherRoot(
                 drawer.heightPx = it.height.toFloat().coerceAtLeast(1f)
             }
     ) {
+        // Liquid Glass: a launcher desenha o próprio papel de parede (para os painéis refratarem)
+        if (liquid && Backdrop.available) {
+            Box(Modifier.fillMaxSize().backdropWindow())
+        }
+
         // Escurecimento suave atrás da gaveta / pastas
         Box(
             Modifier
@@ -246,8 +276,9 @@ fun LauncherRoot(
                     .fillMaxSize()
                     .graphicsLayer {
                         val p = drawer.progress
-                        alpha = 1f - p
-                        val sc = 1f - 0.07f * p
+                        val e = homeEnter.value
+                        alpha = (1f - p) * (0.5f + 0.5f * e)
+                        val sc = (1f - 0.07f * p) * (1.05f - 0.05f * e)
                         scaleX = sc; scaleY = sc
                     }
             ) {
@@ -300,6 +331,14 @@ fun LauncherRoot(
                 onOpen = ::open,
                 onItemMenu = { id -> sheet = Sheet.ItemMenu(id, Where.Drawer) },
                 onOpenSettings = { showSettings = true },
+                onMergeToFolder = { dragged, target ->
+                    val fid = vm.mergeInDrawer(dragged, target)
+                    // Pasta nova: abre na hora para dar nome
+                    if (fid != null && Ids.isApp(target)) {
+                        folderOrigin = null
+                        openFolder = fid
+                    }
+                },
             )
         }
 
@@ -385,7 +424,7 @@ fun LauncherRoot(
                     selection = null
                     sheet = null
                 }
-                Sheet.Widgets -> WidgetPickerContent(remember { widgets.providers() }) { info ->
+                Sheet.Widgets -> WidgetPickerContent(widgets) { info ->
                     sheet = null
                     onAddWidget(info)
                 }
@@ -450,7 +489,7 @@ private fun ItemMenuContent(
     fun act(block: () -> Unit) { block(); onClose() }
     val inHome = id in state.home
     val inDock = id in state.dock
-    val dockFull = state.dock.size >= MAX_DOCK
+    val dockFull = state.dock.size >= state.settings.dockMaxIcons
 
     when (sh.where) {
         Where.Drawer -> {

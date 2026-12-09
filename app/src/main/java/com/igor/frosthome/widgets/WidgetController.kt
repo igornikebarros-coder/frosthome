@@ -24,9 +24,11 @@ class WidgetController(private val context: Context) {
     fun providers(): List<AppWidgetProviderInfo> {
         val profiles = runCatching { context.getSystemService(LauncherApps::class.java).profiles }.getOrNull()
             ?: listOf(Process.myUserHandle())
-        return profiles.flatMap { user ->
+        val all = profiles.flatMap { user ->
             runCatching { manager.getInstalledProvidersForProfile(user) }.getOrNull() ?: emptyList()
-        }.ifEmpty { runCatching { manager.installedProviders }.getOrDefault(emptyList()) }
+        } + runCatching { manager.installedProviders }.getOrDefault(emptyList())
+        // Remove repetidos (mesmo provedor no mesmo perfil)
+        return all.distinctBy { it.provider.flattenToString() + "#" + it.profile.hashCode() }
     }
 
     fun info(id: Int): AppWidgetProviderInfo? = runCatching { manager.getAppWidgetInfo(id) }.getOrNull()

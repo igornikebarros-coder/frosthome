@@ -5,6 +5,17 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.Brush
+import com.igor.frosthome.data.DockShape
+import com.igor.frosthome.data.DockStyle
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -163,7 +174,12 @@ private fun MainPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> 
         }.getOrDefault(s.iconPack)
     }
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemScrollOffset + listState.firstVisibleItemIndex * 100000 }
+            .collect { Backdrop.bump() }
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
         item { TopBar("Ajustes", onBack) }
 
         // ---------- Aparência ----------
@@ -190,6 +206,88 @@ private fun MainPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> 
                 s.blur, enabled = s.uiStyle == UiStyle.Glass,
             ) { b -> vm.updateSettings { it.copy(blur = b) } }
         }
+
+        // ---------- Liquid Glass ----------
+        if (s.uiStyle == UiStyle.Liquid || s.dockStyle == DockStyle.Liquid) {
+            item { Section("Liquid Glass") }
+            item { LiquidPreview() }
+            item { BackdropStatus() }
+            item {
+                ChoiceRow("Predefinições", null) {
+                    FilterChip(selected = false, label = { Text("Limpo") }, onClick = {
+                        vm.updateSettings { it.copy(liquidRefraction = 75, liquidFrost = 0, liquidHighlight = 85, liquidTint = 5, liquidDispersion = 35) }
+                    })
+                    FilterChip(selected = false, label = { Text("Equilibrado") }, onClick = {
+                        vm.updateSettings { it.copy(liquidRefraction = 60, liquidFrost = 35, liquidHighlight = 70, liquidTint = 15, liquidDispersion = 25) }
+                    })
+                    FilterChip(selected = false, label = { Text("Fosco") }, onClick = {
+                        vm.updateSettings { it.copy(liquidRefraction = 45, liquidFrost = 90, liquidHighlight = 60, liquidTint = 20, liquidDispersion = 10) }
+                    })
+                }
+            }
+            item {
+                SliderRow("Refração", "${s.liquidRefraction}%", s.liquidRefraction.toFloat(), 0f..100f) { v ->
+                    vm.updateSettings { it.copy(liquidRefraction = v.roundToInt()) }
+                }
+            }
+            item {
+                SliderRow("Fosco", if (s.liquidFrost == 0) "Vidro limpo" else "${s.liquidFrost}%", s.liquidFrost.toFloat(), 0f..100f) { v ->
+                    vm.updateSettings { it.copy(liquidFrost = v.roundToInt()) }
+                }
+            }
+            item {
+                SliderRow("Brilho da borda", "${s.liquidHighlight}%", s.liquidHighlight.toFloat(), 0f..100f) { v ->
+                    vm.updateSettings { it.copy(liquidHighlight = v.roundToInt()) }
+                }
+            }
+            item {
+                SliderRow("Escurecimento", "${s.liquidTint}%", s.liquidTint.toFloat(), 0f..100f) { v ->
+                    vm.updateSettings { it.copy(liquidTint = v.roundToInt()) }
+                }
+            }
+            item {
+                SliderRow("Dispersão de cor (arco-íris na borda)", "${s.liquidDispersion}%", s.liquidDispersion.toFloat(), 0f..100f) { v ->
+                    vm.updateSettings { it.copy(liquidDispersion = v.roundToInt()) }
+                }
+            }
+        }
+
+        // ---------- Dock ----------
+        item { Section("Dock") }
+        item { DockPreview(state) }
+        item { SwitchRow("Mostrar dock", null, s.dockEnabled) { b -> vm.updateSettings { it.copy(dockEnabled = b) } } }
+        item {
+            ChoiceRow("Estilo do dock", null) {
+                DockStyle.entries.forEach { d ->
+                    FilterChip(selected = s.dockStyle == d, onClick = { vm.updateSettings { it.copy(dockStyle = d) } }, label = { Text(d.label) })
+                }
+            }
+        }
+        item {
+            ChoiceRow("Formato do dock", null) {
+                DockShape.entries.forEach { d ->
+                    FilterChip(selected = s.dockShape == d, onClick = { vm.updateSettings { it.copy(dockShape = d) } }, label = { Text(d.label) })
+                }
+            }
+        }
+        item {
+            ChoiceRow("Máximo de apps no dock", null) {
+                (4..7).forEach { n ->
+                    FilterChip(selected = s.dockMaxIcons == n, onClick = { vm.updateSettings { it.copy(dockMaxIcons = n) } }, label = { Text("$n") })
+                }
+            }
+        }
+        item {
+            SliderRow("Arredondamento", "${s.dockCorner} dp", s.dockCorner.toFloat(), 0f..44f) { v ->
+                vm.updateSettings { it.copy(dockCorner = v.roundToInt()) }
+            }
+        }
+        item {
+            SliderRow("Tamanho dos ícones do dock", "${s.dockIconScale}%", s.dockIconScale.toFloat(), 70f..130f) { v ->
+                vm.updateSettings { it.copy(dockIconScale = v.roundToInt()) }
+            }
+        }
+        item { SwitchRow("Nomes dos apps no dock", null, s.dockLabels) { b -> vm.updateSettings { it.copy(dockLabels = b) } } }
 
         // ---------- Ícones ----------
         item { Section("Ícones") }
@@ -597,5 +695,124 @@ private fun ColorSwatch(c: ThemeColors, selected: Boolean, onClick: () -> Unit) 
             if (selected) Icon(Icons.Filled.Check, null, tint = Color.Black)
         }
         Text(c.label, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+@Composable
+private fun PreviewBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    Box(
+        modifier
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .then(
+                if (Backdrop.available) Modifier.backdropWindow()
+                else Modifier.background(
+                    Brush.linearGradient(listOf(Color(0xFF3A6FF7), Color(0xFFB84FE0), Color(0xFFF7B733)))
+                )
+            ),
+        content = content,
+    )
+}
+
+@Composable
+private fun LiquidPreview() {
+    PreviewBackground(Modifier.height(170.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Box(Modifier.size(88.dp).surface(SurfaceKind.Liquid, CircleShape))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(width = 150.dp, height = 72.dp).surface(SurfaceKind.Liquid, RoundedCornerShape(26.dp)),
+            ) { Text("Liquid Glass", color = Color.White, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
+@Composable
+private fun BackdropStatus() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { Backdrop.setFromUri(context, uri) }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (!Backdrop.available) Backdrop.requestReload() }
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+        val msg = when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ->
+                "O Liquid Glass precisa de Android 13 ou mais novo. Neste aparelho ele usa o vidro fosco."
+            Backdrop.available -> "Papel de parede detectado: os painéis estão refratando o fundo."
+            else -> "Para refratar, a FrostHome precisa enxergar o papel de parede. Escolha o papel de parede por aqui " +
+                "(ele também vira o papel de parede do sistema) ou permita a leitura do atual."
+        }
+        Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) { Text("Escolher papel de parede") }
+                if (!Backdrop.available) {
+                    OutlinedButton(onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    Uri.parse("package:${context.packageName}"),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }) { Text("Ler o atual") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockPreview(state: LauncherState) {
+    val s = state.settings
+    val kind = when (s.dockStyle) {
+        DockStyle.Glass -> SurfaceKind.Frosted
+        DockStyle.Liquid -> SurfaceKind.Liquid
+        DockStyle.Solid -> SurfaceKind.Solid
+        DockStyle.Transparent -> SurfaceKind.None
+    }
+    val corner = (s.dockCorner * 0.75f).dp
+    val shape = when (s.dockShape) {
+        DockShape.Floating -> RoundedCornerShape(corner)
+        DockShape.Pill -> RoundedCornerShape(50)
+        DockShape.Bar -> RoundedCornerShape(topStart = corner, topEnd = corner)
+    }
+    val icons = (state.dock.mapNotNull { id -> state.apps[id.removePrefix("a:")] } +
+        state.apps.values.take(7)).distinct().take(s.dockMaxIcons)
+    val iconSize = (40f * s.dockIconScale / 100f).dp
+    PreviewBackground(Modifier.height(130.dp)) {
+        if (s.dockEnabled) {
+            val mod = when (s.dockShape) {
+                DockShape.Bar -> Modifier.fillMaxWidth()
+                DockShape.Pill -> Modifier.padding(bottom = 12.dp)
+                DockShape.Floating -> Modifier.padding(12.dp).fillMaxWidth()
+            }
+            Row(
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .then(mod)
+                    .surface(kind, shape)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                icons.forEach { app ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 4.dp)) {
+                        Image(app.icon, null, Modifier.size(iconSize))
+                        if (s.dockLabels) Text(app.label, color = Color.White, fontSize = 9.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
     }
 }

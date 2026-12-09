@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-const val MAX_DOCK = 5
+const val MAX_DOCK = 7
 
 class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = AppRepository(app)
@@ -105,7 +105,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             folders = folders,
             drawer = kept + newFolders + newApps,
             home = s.home.filter(::validPlaced).distinct(),
-            dock = s.dock.filter(::validPlaced).distinct().take(MAX_DOCK),
+            dock = s.dock.filter(::validPlaced).distinct().take(s.settings.dockMaxIcons.coerceAtMost(MAX_DOCK)),
         )
     }
 
@@ -140,7 +140,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun addToHome(id: String) = mutate { s -> if (id in s.home) s else s.copy(home = s.home + id) }
     fun removeFromHome(id: String) = mutate { s -> s.copy(home = s.home - id) }
     fun addToDock(id: String) = mutate { s ->
-        if (id in s.dock || s.dock.size >= MAX_DOCK) s else s.copy(dock = s.dock + id, home = s.home - id)
+        if (id in s.dock || s.dock.size >= s.settings.dockMaxIcons) s else s.copy(dock = s.dock + id, home = s.home - id)
     }
     fun removeFromDock(id: String) = mutate { s -> s.copy(dock = s.dock - id) }
     fun dockToHome(id: String) = mutate { s -> s.copy(dock = s.dock - id, home = if (id in s.home) s.home else s.home + id) }
@@ -148,7 +148,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- pastas ----------
 
     /** Cria uma pasta com os apps escolhidos. Ela ocupa o lugar do primeiro app na gaveta, e os apps saem da lista. */
-    fun createFolder(appKeys: List<String>, name: String, shape: FolderShape? = null, style: FolderStyle? = null): String {
+    fun createFolder(
+        appKeys: List<String>,
+        name: String,
+        shape: FolderShape? = null,
+        style: FolderStyle? = null,
+        anchor: String? = null,
+    ): String {
         val id = UUID.randomUUID().toString().take(8)
         mutate { s ->
             val keys = appKeys.distinct()
@@ -161,12 +167,24 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 style = style ?: s.settings.defaultFolderStyle,
                 apps = keys,
             )
-            val firstIndex = s.drawer.indexOfFirst { Ids.isApp(it) && Ids.raw(it) in keys }
+            val firstIndex = anchor?.let { s.drawer.indexOf(Ids.app(it)) }?.takeIf { it >= 0 }
+                ?: s.drawer.indexOfFirst { Ids.isApp(it) && Ids.raw(it) in keys }
             val drawer = s.drawer.toMutableList()
             drawer.add(if (firstIndex >= 0) firstIndex else drawer.size, Ids.folder(id))
             reconcile(s.copy(folders = cleaned + (id to folder), drawer = drawer))
         }
         return id
+    }
+
+    /** App arrastado e solto em cima de outro item da gaveta → cria/usa pasta. Retorna o id da pasta. */
+    fun mergeInDrawer(draggedId: String, targetId: String): String? {
+        if (!Ids.isApp(draggedId) || draggedId == targetId) return null
+        val dragged = Ids.raw(draggedId)
+        return when {
+            Ids.isFolder(targetId) -> Ids.raw(targetId).also { addToFolder(it, listOf(dragged)) }
+            Ids.isApp(targetId) -> createFolder(listOf(Ids.raw(targetId), dragged), "Pasta", anchor = Ids.raw(targetId))
+            else -> null
+        }
     }
 
     fun addToFolder(folderId: String, appKeys: List<String>) = mutate { s ->
@@ -221,7 +239,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateSettings(change: (Settings) -> Settings) {
         val before = _state.value.settings
-        mutate { s -> s.copy(settings = change(s.settings)) }
+        mutate { s -> reconcile(s.copy(settings = change(s.settings))) }
         if (before.iconKey() != _state.value.settings.iconKey()) refresh()
     }
 

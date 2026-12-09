@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.igor.frosthome.LauncherViewModel
+import com.igor.frosthome.data.DockShape
+import com.igor.frosthome.data.DockStyle
 import com.igor.frosthome.data.LauncherState
 import com.igor.frosthome.data.WidgetEntry
 import com.igor.frosthome.system.SystemActions
@@ -93,7 +95,6 @@ fun HomeScreen(
         Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .navigationBarsPadding()
     ) {
         if (s.showClock) Clock(s.clock24h) else Spacer(Modifier.height(24.dp))
 
@@ -147,13 +148,51 @@ fun HomeScreen(
         Spacer(Modifier.height(12.dp))
 
         // Dock
+        if (s.dockEnabled) {
+            Dock(state, env, vm, onOpen, onItemMenu)
+        } else {
+            Spacer(Modifier.navigationBarsPadding())
+        }
+    }
+}
+
+@Composable
+private fun Dock(
+    state: LauncherState,
+    env: TileEnv,
+    vm: LauncherViewModel,
+    onOpen: (String, Rect) -> Unit,
+    onItemMenu: (id: String, inDock: Boolean) -> Unit,
+) {
+    val s = state.settings
+    val corner = s.dockCorner.dp
+    val shape = when (s.dockShape) {
+        DockShape.Floating -> RoundedCornerShape(corner)
+        DockShape.Pill -> RoundedCornerShape(50)
+        DockShape.Bar -> RoundedCornerShape(topStart = corner, topEnd = corner)
+    }
+    val kind = when (s.dockStyle) {
+        DockStyle.Glass -> SurfaceKind.Frosted
+        DockStyle.Liquid -> SurfaceKind.Liquid
+        DockStyle.Solid -> SurfaceKind.Solid
+        DockStyle.Transparent -> SurfaceKind.None
+    }
+    val iconSize = (s.iconSizeDp * s.dockIconScale / 100f).dp
+    val cellH = iconSize + (if (s.dockLabels) 24.dp else 6.dp)
+    val count = state.dock.size.coerceAtLeast(1)
+
+    val outer = when (s.dockShape) {
+        DockShape.Bar -> Modifier.fillMaxWidth()
+        DockShape.Pill -> Modifier.navigationBarsPadding().padding(bottom = 12.dp)
+        DockShape.Floating -> Modifier.navigationBarsPadding().padding(horizontal = 14.dp).padding(bottom = 10.dp).fillMaxWidth()
+    }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(
-            Modifier
-                .padding(horizontal = 14.dp)
-                .padding(bottom = 10.dp)
-                .fillMaxWidth()
-                .glass(RoundedCornerShape(30.dp))
-                .padding(vertical = 12.dp, horizontal = 6.dp),
+            outer
+                .animateContentSize(spring(stiffness = 600f))
+                .surface(kind, shape)
+                .then(if (s.dockShape == DockShape.Bar) Modifier.navigationBarsPadding() else Modifier)
+                .padding(vertical = 12.dp, horizontal = if (s.dockShape == DockShape.Pill) 14.dp else 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (state.dock.isEmpty()) {
@@ -163,18 +202,21 @@ fun HomeScreen(
                     modifier = Modifier.padding(8.dp),
                 )
             } else {
+                val gridMod = if (s.dockShape == DockShape.Pill) {
+                    Modifier.width((iconSize + 22.dp) * count).height(cellH)
+                } else Modifier.fillMaxWidth().height(cellH)
                 ReorderableGrid(
                     items = state.dock,
-                    columns = state.dock.size.coerceAtLeast(1),
+                    columns = count,
                     gridState = rememberLazyGridState(),
                     scrollEnabled = false,
-                    modifier = Modifier.fillMaxWidth().height(s.iconSizeDp.dp + 6.dp),
+                    modifier = gridMod,
                     onMove = vm::moveDock,
                     onDragFinished = vm::commit,
                     onTap = onOpen,
                     onLongPress = { onItemMenu(it, true) },
                 ) { id, _, _ ->
-                    ItemTile(id, env, s.iconSizeDp.dp, showLabel = false)
+                    ItemTile(id, env, iconSize, showLabel = s.dockLabels)
                 }
             }
         }

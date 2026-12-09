@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntSize
@@ -338,9 +339,10 @@ fun BoxScope.FolderHost(
             LaunchedEffect(visible) {
                 anim.animateTo(
                     if (visible) 1f else 0f,
-                    if (visible) spring(dampingRatio = 0.76f, stiffness = 380f) else spring(dampingRatio = 1f, stiffness = 650f),
+                    if (visible) spring(dampingRatio = 0.78f, stiffness = 560f) else spring(dampingRatio = 1f, stiffness = 900f),
                 )
             }
+            LaunchedEffect(anim) { snapshotFlow { anim.value }.collect { Backdrop.bump() } }
             BackHandler(visible) { onDismiss() }
             Scrim(visible, onDismiss, alpha = 0.25f)
             val shown by remember { derivedStateOf { anim.value > 0.001f } }

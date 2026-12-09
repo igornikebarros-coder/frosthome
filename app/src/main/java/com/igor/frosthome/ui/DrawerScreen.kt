@@ -39,7 +39,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +82,7 @@ fun DrawerScreen(
     onOpen: (String, Rect) -> Unit,
     onItemMenu: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onMergeToFolder: (dragged: String, target: String) -> Unit,
 ) {
     val s = state.settings
     val searching = query.isNotBlank()
@@ -211,11 +214,26 @@ fun DrawerScreen(
             .fillMaxWidth()
             .nestedScroll(drawer.nestedScroll)
             .padding(horizontal = 10.dp)
-            .graphicsLayer {
-                val p = drawer.progress
-                alpha = (p * p).coerceIn(0f, 1f)
-                translationY = (1f - p) * 120f
+            .graphicsLayer { alpha = (drawer.progress * 1.4f).coerceIn(0f, 1f) }
+
+        val drawerGrid = rememberLazyGridState()
+        LaunchedEffect(drawerGrid) {
+            snapshotFlow { drawerGrid.firstVisibleItemScrollOffset + drawerGrid.firstVisibleItemIndex * 100000 }
+                .collect { Backdrop.bump() }
+        }
+        val indexOf = remember(state.drawer) { state.drawer.withIndex().associate { it.value to it.index } }
+        val cols = s.drawerColumns
+        // Entrada em cascata: cada linha chega um pouquinho depois da anterior
+        val stagger: (Int) -> Modifier = { index ->
+            Modifier.graphicsLayer {
+                val row = ((index - drawerGrid.firstVisibleItemIndex) / cols).coerceIn(0, 8)
+                val d = row * 0.055f
+                val local = ((drawer.progress - d) / (1f - d)).coerceIn(0f, 1f)
+                val e = 1f - (1f - local) * (1f - local) * (1f - local)
+                translationY = (1f - e) * (36f + row * 18f)
+                alpha = e
             }
+        }
 
         val onTap: (String, Rect) -> Unit = { id, bounds ->
             if (selection != null && Ids.isApp(id)) onToggleSelect(id) else onOpen(id, bounds)
@@ -228,7 +246,7 @@ fun DrawerScreen(
             ReorderableGrid(
                 items = state.drawer,
                 columns = s.drawerColumns,
-                gridState = rememberLazyGridState(),
+                gridState = drawerGrid,
                 reorderEnabled = selection == null,
                 modifier = gridModifier,
                 verticalSpacing = 18.dp,
@@ -236,12 +254,18 @@ fun DrawerScreen(
                 onDragFinished = vm::commit,
                 onTap = onTap,
                 onLongPress = onLong,
+                // Arraste um app e segure em cima de outro (ou de uma pasta) para juntar
+                canMerge = { dragged, target -> Ids.isApp(dragged) && dragged != target },
+                onMerge = onMergeToFolder,
+                highlightColor = Glass.Accent,
             ) { id, _, _ ->
-                ItemTile(
-                    id, env, s.iconSizeDp.dp, s.showLabels,
-                    selected = selection?.contains(id) == true,
-                    selectionMode = selection != null,
-                )
+                Box(stagger(indexOf[id] ?: 0)) {
+                    ItemTile(
+                        id, env, s.iconSizeDp.dp, s.showLabels,
+                        selected = selection?.contains(id) == true,
+                        selectionMode = selection != null,
+                    )
+                }
             }
         } else {
             if (results.isEmpty()) {

@@ -70,6 +70,18 @@ class Store(context: Context) {
                 put("folderWidthPct", st.folderWidthPct)
                 put("folderHeightPct", st.folderHeightPct)
                 put("themeColors", st.themeColors.name)
+                put("liquidRefraction", st.liquidRefraction)
+                put("liquidFrost", st.liquidFrost)
+                put("liquidHighlight", st.liquidHighlight)
+                put("liquidTint", st.liquidTint)
+                put("liquidDispersion", st.liquidDispersion)
+                put("dockMaxIcons", st.dockMaxIcons)
+                put("dockCorner", st.dockCorner)
+                put("dockIconScale", st.dockIconScale)
+                put("dockEnabled", st.dockEnabled)
+                put("dockLabels", st.dockLabels)
+                put("dockStyle", st.dockStyle.name)
+                put("dockShape", st.dockShape.name)
                 put("doubleTap", st.doubleTap.name)
                 put("swipeDown", st.swipeDown.name)
                 put("clock24h", st.clock24h)
@@ -130,6 +142,18 @@ class Store(context: Context) {
             folderWidthPct = o.optInt("folderWidthPct", d.folderWidthPct),
             folderHeightPct = o.optInt("folderHeightPct", d.folderHeightPct),
             themeColors = enumOr(o.optString("themeColors"), d.themeColors),
+            liquidRefraction = o.optInt("liquidRefraction", d.liquidRefraction),
+            liquidFrost = o.optInt("liquidFrost", d.liquidFrost),
+            liquidHighlight = o.optInt("liquidHighlight", d.liquidHighlight),
+            liquidTint = o.optInt("liquidTint", d.liquidTint),
+            liquidDispersion = o.optInt("liquidDispersion", d.liquidDispersion),
+            dockMaxIcons = o.optInt("dockMaxIcons", d.dockMaxIcons),
+            dockCorner = o.optInt("dockCorner", d.dockCorner),
+            dockIconScale = o.optInt("dockIconScale", d.dockIconScale),
+            dockEnabled = o.optBoolean("dockEnabled", d.dockEnabled),
+            dockLabels = o.optBoolean("dockLabels", d.dockLabels),
+            dockStyle = enumOr(o.optString("dockStyle"), d.dockStyle),
+            dockShape = enumOr(o.optString("dockShape"), d.dockShape),
             doubleTap = enumOr(o.optString("doubleTap"), d.doubleTap),
             swipeDown = enumOr(o.optString("swipeDown"), d.swipeDown),
             clock24h = o.optBoolean("clock24h", d.clock24h),

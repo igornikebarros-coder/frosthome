@@ -1,3 +1,13 @@
+# FrostHome 3.0
+
+## Novidades da 3.0
+- **Liquid Glass** (Android 13+): refração real nas bordas, fosco ajustável (de vidro limpo a totalmente fosco), brilho da borda, escurecimento e dispersão de cor. Predefinições Limpo / Equilibrado / Fosco.
+  - Para refratar, a launcher precisa do papel de parede: escolha a imagem em Ajustes → Liquid Glass → "Escolher papel de parede" (também vira o papel de parede do sistema) ou permita "Ler o atual".
+- **Pastas arrastando**: na gaveta, segure um app, arraste e pare em cima de outro app (ou de uma pasta). Quando ele destacar, solte.
+- **Dock personalizável**: Vidro, Liquid Glass, Sólido ou Transparente; Flutuante, Pílula ou Barra inteira; 4 a 7 apps, arredondamento, tamanho dos ícones e nomes.
+- **Widgets**: agora lista todos os provedores do aparelho (inclui apps sem ícone e perfil de trabalho), carrega em segundo plano e as prévias têm cache.
+- **Mais rápida**: molas mais firmes, entrada em cascata na gaveta, ícones assentando ao voltar para a tela inicial.
+
 # FrostHome 2.0
 
 Launcher Android em Kotlin + Jetpack Compose, com estilo **Vidro fosco** ou **Sólido** (você escolhe).

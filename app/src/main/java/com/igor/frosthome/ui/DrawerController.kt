@@ -49,7 +49,7 @@ class DrawerController(private val scope: CoroutineScope) {
                 initialValue = progress,
                 targetValue = target,
                 initialVelocity = velocity,
-                animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = 650f),
             ) { v, _ -> progress = v.coerceIn(0f, 1f) }
         }
     }
