@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -127,8 +129,6 @@ import kotlin.math.roundToInt
 private enum class Where { Drawer, Home, Dock, Folder }
 
 private sealed interface Sheet {
-    data class ItemMenu(val id: String, val where: Where, val folderId: String? = null) : Sheet
-    data class WidgetMenu(val item: HomeItem) : Sheet
     data object HomeMenu : Sheet
     data class PickFolder(val appKeys: List<String>) : Sheet
     data object Widgets : Sheet
@@ -136,6 +136,13 @@ private sealed interface Sheet {
     data class TabEditor(val tab: DrawerTab?) : Sheet
     data class IconEditor(val appKey: String) : Sheet
     data class FocusPrompt(val appKey: String, val bounds: Rect) : Sheet
+}
+
+/** Card pequeno colado ao ícone/widget. */
+private sealed interface Popup {
+    val bounds: Rect
+    data class Item(val id: String, val where: Where, override val bounds: Rect, val folderId: String? = null) : Popup
+    data class Widget(val item: HomeItem, override val bounds: Rect) : Popup
 }
 
 private class Ripple(val center: Offset, val color: Color, val startRadius: Float)
@@ -182,6 +189,8 @@ fun LauncherRoot(
     var showSettings by remember { mutableStateOf(false) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
     var ripple by remember { mutableStateOf<Ripple?>(null) }
+    var popup by remember { mutableStateOf<Popup?>(null) }
+    var cameFromApp by remember { mutableStateOf(false) }
 
     val s = state.settings
     val settings by rememberUpdatedState(s)
@@ -218,16 +227,34 @@ fun LauncherRoot(
 
     // ---------- páginas ----------
     val todayOffset = if (s.todayPage) 1 else 0
-    val pagerState = rememberPagerState(initialPage = todayOffset) { curState.pageCount + todayOffset }
-    LaunchedEffect(pagerState, todayOffset) {
-        snapshotFlow { pagerState.currentPage }.collect { vm.currentPage = (it - todayOffset).coerceAtLeast(0) }
+    val totalPages = state.pageCount + todayOffset
+    val pageMap = remember(s.infinitePages, totalPages) { PageMap(s.infinitePages && totalPages > 1, totalPages) }
+    val curMap by rememberUpdatedState(pageMap)
+    // Ligar/desligar a tela infinita recria o pager já na primeira página da tela inicial
+    val pagerState = androidx.compose.runtime.key(pageMap.infinite) {
+        rememberPagerState(initialPage = pageMap.start(todayOffset)) { curMap.count }
+    }
+    val lastReal = remember { intArrayOf(todayOffset) }
+    LaunchedEffect(pagerState, pageMap) {
+        // Página adicionada/removida no modo infinito: continua na mesma página real
+        if (pageMap.infinite && pageMap.real(pagerState.currentPage) != lastReal[0].coerceIn(0, totalPages - 1)) {
+            pagerState.scrollToPage(pageMap.start(lastReal[0].coerceIn(0, totalPages - 1)))
+        }
+        snapshotFlow { pagerState.currentPage }.collect {
+            val r = curMap.real(it)
+            lastReal[0] = r
+            vm.currentPage = (r - todayOffset).coerceAtLeast(0)
+        }
     }
     val curToday by rememberUpdatedState(todayOffset)
-    fun homePage() = (pagerState.currentPage - curToday).coerceAtLeast(0)
+    fun homePage() = (curMap.real(pagerState.currentPage) - curToday).coerceAtLeast(0)
+    fun goToReal(real: Int) = scope.launch { pagerState.animateScrollToPage(curMap.nearest(pagerState.currentPage, real)) }
 
     // ---------- ações ----------
     fun launchApp(app: AppInfo, bounds: Rect) {
         vm.recordLaunch(app.key)
+        cameFromApp = true
+        popup = null
         if (settings.openAnimation == OpenAnimation.Liquid && !bounds.isEmpty) {
             ripple = Ripple(Offset(bounds.exactCenterX(), bounds.exactCenterY()), Color(app.color), bounds.width() / 2.5f)
         }
@@ -265,7 +292,7 @@ fun LauncherRoot(
             code == "lock" -> SystemActions.lockScreen(context)
             code == "recents" -> SystemActions.recents(context)
             code == "screenshot" -> SystemActions.screenshot(context)
-            code == "today" -> if (curToday == 1) scope.launch { pagerState.animateScrollToPage(0) }
+            code == "today" -> if (curToday == 1) goToReal(0)
             code == "settings" -> showSettings = true
             code == "focus" -> toggleFocus()
         }
@@ -274,15 +301,15 @@ fun LauncherRoot(
     fun iconSwipe(id: String) {
         when {
             Ids.isFolder(id) -> state.folders[Ids.raw(id)]?.apps?.firstOrNull()?.let { k -> state.apps[k]?.let { launchApp(it, Rect()) } }
-            Ids.isApp(id) -> sheet = Sheet.ItemMenu(id, Where.Home)
+            Ids.isApp(id) -> popup = Popup.Item(id, Where.Home, Rect())
         }
     }
 
     fun closeAll() {
-        sheet = null; openFolder = null; newFolder = null; selection = null
+        sheet = null; openFolder = null; newFolder = null; selection = null; popup = null
         resizingId = null; showSettings = false; drag.clear()
         drawer.close()
-        scope.launch { if (pagerState.currentPage != todayOffset) pagerState.animateScrollToPage(todayOffset) }
+        if (curMap.real(pagerState.currentPage) != curToday) goToReal(curToday)
     }
 
     // ---------- arrastar e soltar ----------
@@ -332,9 +359,17 @@ fun LauncherRoot(
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         ripple = null
-        scope.launch {
-            homeEnter.snapTo(0f)
-            homeEnter.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 420f))
+        popup = null
+        // Ao desbloquear a tela não há animação: a tela inicial aparece na hora.
+        // A "acomodada" dos ícones só acontece quando você volta de um app.
+        if (cameFromApp) {
+            cameFromApp = false
+            scope.launch {
+                homeEnter.snapTo(0.6f)
+                homeEnter.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 700f))
+            }
+        } else {
+            scope.launch { homeEnter.snapTo(1f) }
         }
     }
 
@@ -476,12 +511,13 @@ fun LauncherRoot(
                     widgets = widgets,
                     drag = drag,
                     pagerState = pagerState,
+                    pageMap = pageMap,
                     todayOffset = todayOffset,
                     resizingId = resizingId,
                     onDoneResize = { resizingId = null; vm.commit() },
                     onOpen = ::open,
-                    onItemMenu = { id, inDock -> sheet = Sheet.ItemMenu(id, if (inDock) Where.Dock else Where.Home) },
-                    onWidgetMenu = { item -> sheet = Sheet.WidgetMenu(item) },
+                    onItemMenu = { id, inDock, b -> popup = Popup.Item(id, if (inDock) Where.Dock else Where.Home, b) },
+                    onWidgetMenu = { item, b -> popup = Popup.Widget(item, b) },
                     onSearch = { perform("search") },
                     onDrop = { drop() },
                     onIconSwipeUp = if (s.iconSwipeUp) { id -> iconSwipe(id) } else null,
@@ -527,7 +563,7 @@ fun LauncherRoot(
                     if (keys.isNotEmpty()) sheet = Sheet.PickFolder(keys)
                 },
                 onOpen = ::open,
-                onItemMenu = { id -> sheet = Sheet.ItemMenu(id, Where.Drawer) },
+                onItemMenu = { id, b -> popup = Popup.Item(id, Where.Drawer, b) },
                 onOpenSettings = { showSettings = true },
                 onMergeToFolder = { dragged, target ->
                     val fid = vm.mergeInDrawer(dragged, target)
@@ -561,7 +597,7 @@ fun LauncherRoot(
                     vm = vm,
                     maxGridHeight = maxGrid,
                     onOpen = ::open,
-                    onItemMenu = { id -> sheet = Sheet.ItemMenu(id, Where.Folder, shownFolder.id) },
+                    onItemMenu = { id, b -> popup = Popup.Item(id, Where.Folder, b, shownFolder.id) },
                     onDissolve = { vm.dissolveFolder(shownFolder.id); openFolder = null },
                 )
             }
@@ -571,45 +607,14 @@ fun LauncherRoot(
         val shownSheet = retain(sheet)
         GlassSheet(visible = sheet != null, onDismiss = { sheet = null }) {
             when (val sh = shownSheet) {
-                is Sheet.ItemMenu -> ItemMenuContent(
-                    sh, state, vm,
-                    onClose = { sheet = null },
-                    onOpenFolder = { folderOrigin = null; openFolder = it },
-                    onNewFolder = { newFolder = it },
-                    onPickFolder = { sheet = Sheet.PickFolder(it) },
-                    onSelect = { id -> selection = setOf(id) },
-                    onEditIcon = { key -> sheet = Sheet.IconEditor(key) },
-                    onLaunch = { app -> sheet = null; launchApp(app, Rect()) },
-                )
-                is Sheet.WidgetMenu -> {
-                    val item = sh.item
-                    val wid = if (Ids.isWidget(item.id)) Ids.widgetId(item.id) else -1
-                    val label = remember(item.id) {
-                        when (item.id) {
-                            Ids.CLOCK -> "Relógio"
-                            Ids.SEARCH -> "Busca"
-                            else -> widgets.info(wid)?.let { runCatching { it.loadLabel(context.packageManager) }.getOrNull() } ?: "Widget"
-                        }
-                    }
-                    SheetTitle(label)
-                    ActionRow(Icons.Filled.Edit, "Redimensionar") { resizingId = item.id; sheet = null }
-                    if (wid >= 0 && widgets.canReconfigure(wid)) {
-                        ActionRow(Icons.Filled.Settings, "Configurar widget") { sheet = null; onReconfigureWidget(wid) }
-                    }
-                    ActionRow(Icons.Filled.Delete, "Remover", danger = true) {
-                        sheet = null
-                        if (resizingId == item.id) resizingId = null
-                        if (wid >= 0) { widgets.delete(wid); vm.removeWidget(wid) } else vm.removeFromHome(item.id)
-                    }
-                }
                 Sheet.HomeMenu -> {
                     SheetTitle("Tela inicial")
                     ActionRow(Icons.Filled.Add, "Adicionar widget") { sheet = Sheet.Widgets }
                     ActionRow(Icons.Filled.Home, "Adicionar página") {
                         vm.addPage(); sheet = null
-                        scope.launch { delay(120); pagerState.animateScrollToPage(curState.pageCount - 1 + todayOffset) }
+                        scope.launch { delay(120); goToReal(curState.pageCount - 1 + curToday) }
                     }
-                    if (state.pageCount > 1 && pagerState.currentPage >= todayOffset) {
+                    if (state.pageCount > 1 && pageMap.real(pagerState.currentPage) >= todayOffset) {
                         ActionRow(Icons.Filled.Delete, "Remover esta página", danger = true) { vm.removePage(homePage()); sheet = null }
                     }
                     ActionRow(Icons.Filled.Face, "Papel de parede") { sheet = null; SystemActions.pickWallpaper(context) }
@@ -636,6 +641,55 @@ fun LauncherRoot(
                         },
                         onCancel = { sheet = null },
                     )
+                }
+                null -> Unit
+            }
+        }
+
+        // ---------- Card pequeno do ícone / widget ----------
+        val shownPopup = retain(popup)
+        AnchoredPopup(
+            visible = popup != null,
+            anchor = shownPopup?.bounds ?: Rect(),
+            onDismiss = { popup = null },
+            overAnchor = shownPopup is Popup.Widget,
+            width = if (shownPopup is Popup.Widget) 200.dp else 236.dp,
+        ) {
+            when (val pp = shownPopup) {
+                is Popup.Item -> ItemPopupContent(
+                    pp, state, vm,
+                    onClose = { popup = null },
+                    onOpenFolder = { folderOrigin = null; openFolder = it },
+                    onNewFolder = { newFolder = it },
+                    onPickFolder = { popup = null; sheet = Sheet.PickFolder(it) },
+                    onSelect = { id -> selection = setOf(id) },
+                    onEditIcon = { key -> popup = null; sheet = Sheet.IconEditor(key) },
+                    onLaunch = { app -> launchApp(app, pp.bounds) },
+                )
+                is Popup.Widget -> {
+                    val item = pp.item
+                    val wid = if (Ids.isWidget(item.id)) Ids.widgetId(item.id) else -1
+                    val label = remember(item.id) {
+                        when (item.id) {
+                            Ids.CLOCK -> "Relógio"
+                            Ids.SEARCH -> "Busca"
+                            else -> widgets.info(wid)?.let { runCatching { it.loadLabel(context.packageManager) }.getOrNull() } ?: "Widget"
+                        }
+                    }
+                    Text(
+                        label, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                    PopupRow(Icons.Filled.Edit, "Redimensionar") { resizingId = item.id; popup = null }
+                    if (wid >= 0 && widgets.canReconfigure(wid)) {
+                        PopupRow(Icons.Filled.Settings, "Configurar") { popup = null; onReconfigureWidget(wid) }
+                    }
+                    PopupRow(Icons.Filled.Delete, "Remover", danger = true) {
+                        popup = null
+                        if (resizingId == item.id) resizingId = null
+                        if (wid >= 0) { widgets.delete(wid); vm.removeWidget(wid) } else vm.removeFromHome(item.id)
+                    }
                 }
                 null -> Unit
             }
@@ -707,9 +761,10 @@ fun LauncherRoot(
     }
 }
 
+/** Card compacto do ícone: notificações, atalhos do app, ações rápidas e a lista de opções. */
 @Composable
-private fun ItemMenuContent(
-    sh: Sheet.ItemMenu,
+private fun ItemPopupContent(
+    pp: Popup.Item,
     state: LauncherState,
     vm: LauncherViewModel,
     onClose: () -> Unit,
@@ -721,7 +776,7 @@ private fun ItemMenuContent(
     onLaunch: (AppInfo) -> Unit,
 ) {
     val context = LocalContext.current
-    val id = sh.id
+    val id = pp.id
     val isFolder = Ids.isFolder(id)
     val app = if (isFolder) null else state.apps[Ids.raw(id)]
     val folder = if (isFolder) state.folders[Ids.raw(id)] else null
@@ -730,87 +785,85 @@ private fun ItemMenuContent(
     val shortcuts by produceState<List<AppShortcut>>(emptyList(), app?.key) {
         value = if (app != null) withContext(Dispatchers.IO) { Shortcuts.forApp(context, app) } else emptyList()
     }
-
-    // Cabeçalho
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp)) {
-        if (app != null) Image(app.icon, null, Modifier.size(40.dp))
-        if (folder != null) FolderIcon(folder, state.apps, 40.dp)
-        Spacer(Modifier.width(14.dp))
-        Text(app?.label ?: folder?.name ?: "", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-    }
-
     fun act(block: () -> Unit) { block(); onClose() }
 
-    // Prévia das notificações do app
-    if (app != null) {
-        val notes = recent.filter { it.packageName == app.packageName }.take(3)
-        notes.forEach { n ->
-            Column(
-                Modifier
-                    .padding(horizontal = 16.dp, vertical = 3.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .clickable { if (!NotificationHub.open(context, n)) onLaunch(app); onClose() }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Text(n.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (n.text.isNotEmpty()) Text(n.text, color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        // Atalhos do app (ex.: "Nova conversa")
-        shortcuts.forEach { sc ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clickable { Shortcuts.start(context, sc); onClose() }.padding(horizontal = 22.dp, vertical = 11.dp),
-            ) {
-                if (sc.icon != null) Image(sc.icon, null, Modifier.size(24.dp)) else Spacer(Modifier.size(24.dp))
-                Spacer(Modifier.width(16.dp))
-                Text(sc.label, color = Color.White, fontSize = 16.sp)
-            }
-        }
-        if (notes.isNotEmpty() || shortcuts.isNotEmpty()) {
-            Box(Modifier.padding(horizontal = 22.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
-        }
-    }
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        Text(
+            app?.label ?: folder?.name ?: "", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
 
-    val onHome = state.home.any { it.id == id }
-    val inDock = id in state.dock
-    val dockFull = state.dock.size >= state.settings.dockMaxIcons
-
-    when (sh.where) {
-        Where.Drawer -> {
-            if (folder != null) ActionRow(Icons.Filled.Edit, "Abrir pasta") { act { onOpenFolder(folder.id) } }
-            if (!onHome) ActionRow(Icons.Filled.Home, "Adicionar à tela inicial") { act { vm.addToHome(id) } }
-            if (!inDock && !dockFull) ActionRow(Icons.Filled.Star, "Adicionar ao dock") { act { vm.addToDock(id) } }
-            if (app != null) {
-                ActionRow(Icons.Filled.Add, "Criar pasta com este app") { act { onNewFolder(listOf(app.key)) } }
-                if (state.folders.isNotEmpty()) ActionRow(Icons.Filled.Create, "Mover para uma pasta") { onPickFolder(listOf(app.key)) }
-                ActionRow(Icons.Filled.Check, "Selecionar vários") { act { onSelect(id) } }
+        if (app != null) {
+            // Ações rápidas em ícones
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly) {
+                PopupIconButton(Icons.Filled.Favorite, "Editar") { onEditIcon(app.key) }
+                PopupIconButton(Icons.Filled.Info, "Info") { act { SystemActions.appInfo(context, app) } }
+                PopupIconButton(Icons.Filled.Lock, "Ocultar") { act { vm.hideApps(listOf(app.key)) } }
+                PopupIconButton(Icons.Filled.Delete, "Remover", danger = true) { act { SystemActions.uninstall(context, app) } }
             }
-            if (folder != null) ActionRow(Icons.Filled.ExitToApp, "Desfazer pasta", danger = true) { act { vm.dissolveFolder(folder.id) } }
+
+            // Notificações do app (até 2)
+            recent.filter { it.packageName == app.packageName }.take(2).forEach { n ->
+                Column(
+                    Modifier
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable { if (!NotificationHub.open(context, n)) onLaunch(app); onClose() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(n.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (n.text.isNotEmpty()) Text(n.text, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            // Atalhos do app
+            shortcuts.take(4).forEach { sc ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clickable { Shortcuts.start(context, sc, pp.bounds); onClose() }.padding(horizontal = 16.dp, vertical = 9.dp),
+                ) {
+                    if (sc.icon != null) Image(sc.icon, null, Modifier.size(20.dp)) else Spacer(Modifier.size(20.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(sc.label, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
         }
-        Where.Home -> {
-            if (folder != null) ActionRow(Icons.Filled.Edit, "Abrir pasta") { act { onOpenFolder(folder.id) } }
-            ActionRow(Icons.Filled.Close, "Remover da tela inicial") { act { vm.removeFromHome(id) } }
-            if (!dockFull && !inDock) ActionRow(Icons.Filled.Star, "Mover para o dock") { act { vm.addToDock(id) } }
+
+        val onHome = state.home.any { it.id == id }
+        val inDock = id in state.dock
+        val dockFull = state.dock.size >= state.settings.dockMaxIcons
+        when (pp.where) {
+            Where.Drawer -> {
+                if (folder != null) PopupRow(Icons.Filled.Edit, "Abrir pasta") { act { onOpenFolder(folder.id) } }
+                if (!onHome) PopupRow(Icons.Filled.Home, "Adicionar à tela inicial") { act { vm.addToHome(id) } }
+                if (!inDock && !dockFull) PopupRow(Icons.Filled.Star, "Adicionar ao dock") { act { vm.addToDock(id) } }
+                if (app != null) {
+                    PopupRow(Icons.Filled.Add, "Criar pasta") { act { onNewFolder(listOf(app.key)) } }
+                    if (state.folders.isNotEmpty()) PopupRow(Icons.Filled.Create, "Mover para pasta") { onPickFolder(listOf(app.key)) }
+                    PopupRow(Icons.Filled.Check, "Selecionar vários") { act { onSelect(id) } }
+                }
+                if (folder != null) PopupRow(Icons.Filled.ExitToApp, "Desfazer pasta", danger = true) { act { vm.dissolveFolder(folder.id) } }
+            }
+            Where.Home -> {
+                if (folder != null) PopupRow(Icons.Filled.Edit, "Abrir pasta") { act { onOpenFolder(folder.id) } }
+                if (!dockFull && !inDock) PopupRow(Icons.Filled.Star, "Mover para o dock") { act { vm.addToDock(id) } }
+                PopupRow(Icons.Filled.Close, "Tirar da tela inicial") { act { vm.removeFromHome(id) } }
+            }
+            Where.Dock -> {
+                if (folder != null) PopupRow(Icons.Filled.Edit, "Abrir pasta") { act { onOpenFolder(folder.id) } }
+                PopupRow(Icons.Filled.Home, "Mover para a tela inicial") { act { vm.dockToHome(id) } }
+                PopupRow(Icons.Filled.Close, "Tirar do dock") { act { vm.removeFromDock(id) } }
+            }
+            Where.Folder -> {
+                val fid = pp.folderId
+                if (fid != null && app != null) PopupRow(Icons.Filled.ExitToApp, "Tirar da pasta") { act { vm.removeFromFolder(fid, app.key) } }
+                if (!onHome) PopupRow(Icons.Filled.Home, "Adicionar à tela inicial") { act { vm.addToHome(id) } }
+                if (!inDock && !dockFull) PopupRow(Icons.Filled.Star, "Adicionar ao dock") { act { vm.addToDock(id) } }
+            }
         }
-        Where.Dock -> {
-            if (folder != null) ActionRow(Icons.Filled.Edit, "Abrir pasta") { act { onOpenFolder(folder.id) } }
-            ActionRow(Icons.Filled.Close, "Remover do dock") { act { vm.removeFromDock(id) } }
-            ActionRow(Icons.Filled.Home, "Mover para a tela inicial") { act { vm.dockToHome(id) } }
-        }
-        Where.Folder -> {
-            val fid = sh.folderId
-            if (fid != null && app != null) ActionRow(Icons.Filled.ExitToApp, "Tirar da pasta") { act { vm.removeFromFolder(fid, app.key) } }
-            if (!onHome) ActionRow(Icons.Filled.Home, "Adicionar à tela inicial") { act { vm.addToHome(id) } }
-            if (!inDock && !dockFull) ActionRow(Icons.Filled.Star, "Adicionar ao dock") { act { vm.addToDock(id) } }
-        }
-    }
-    if (app != null) {
-        ActionRow(Icons.Filled.Favorite, "Editar ícone e nome") { onEditIcon(app.key) }
-        ActionRow(Icons.Filled.Lock, "Ocultar app") { act { vm.hideApps(listOf(app.key)) } }
-        ActionRow(Icons.Filled.Info, "Informações do app") { act { SystemActions.appInfo(context, app) } }
-        ActionRow(Icons.Filled.Delete, "Desinstalar", danger = true) { act { SystemActions.uninstall(context, app) } }
     }
 }

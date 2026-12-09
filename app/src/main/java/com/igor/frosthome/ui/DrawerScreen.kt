@@ -151,7 +151,7 @@ fun DrawerScreen(
     onNewFolderFromSelection: () -> Unit,
     onMoveSelectionToFolder: () -> Unit,
     onOpen: (String, Rect) -> Unit,
-    onItemMenu: (String) -> Unit,
+    onItemMenu: (String, Rect) -> Unit,
     onOpenSettings: () -> Unit,
     onMergeToFolder: (dragged: String, target: String) -> Unit,
     onHiddenApps: () -> Unit,
@@ -363,8 +363,8 @@ fun DrawerScreen(
         val onTap: (String, Rect) -> Unit = { id, bounds ->
             if (selection != null && Ids.isApp(id)) onToggleSelect(id) else onOpen(id, bounds)
         }
-        val onLong: (String) -> Unit = { id ->
-            if (selection != null) { if (Ids.isApp(id)) onToggleSelect(id) } else onItemMenu(id)
+        val onLong: (String, Rect) -> Unit = { id, b ->
+            if (selection != null) { if (Ids.isApp(id)) onToggleSelect(id) } else onItemMenu(id, b)
         }
 
         // Sugestões (mais usados/recentes)
@@ -382,7 +382,7 @@ fun DrawerScreen(
                                 .weight(1f)
                                 .onGloballyPositioned { c -> c.boundsInWindow().let { rect[0] = Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) } }
                                 .clip(RoundedCornerShape(16.dp))
-                                .combinedClickable(onClick = { onTap(id, rect[0]) }, onLongClick = { onLong(id) })
+                                .combinedClickable(onClick = { onTap(id, rect[0]) }, onLongClick = { onLong(id, rect[0]) })
                                 .padding(vertical = 6.dp),
                         ) { ItemTile(id, env, s.iconSizeDp.dp, s.showLabels) }
                     }
@@ -479,7 +479,7 @@ private fun SearchResults(
     query: String,
     focusActive: Boolean,
     onTap: (String, Rect) -> Unit,
-    onLong: (String) -> Unit,
+    onLong: (String, Rect) -> Unit,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
@@ -517,7 +517,7 @@ private fun SearchResults(
                                 .weight(1f)
                                 .onGloballyPositioned { c -> c.boundsInWindow().let { rect[0] = Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) } }
                                 .clip(RoundedCornerShape(16.dp))
-                                .combinedClickable(onClick = { onTap(id, rect[0]) }, onLongClick = { onLong(id) })
+                                .combinedClickable(onClick = { onTap(id, rect[0]) }, onLongClick = { onLong(id, rect[0]) })
                                 .padding(vertical = 4.dp),
                         ) { ItemTile(id, env, s.iconSizeDp.dp, s.showLabels) }
                     }

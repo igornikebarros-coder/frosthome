@@ -67,7 +67,7 @@ fun ReorderableGrid(
     onMove: (from: Int, to: Int) -> Unit,
     onDragFinished: () -> Unit,
     onTap: (id: String, bounds: android.graphics.Rect) -> Unit,
-    onLongPress: (String) -> Unit,
+    onLongPress: (id: String, bounds: android.graphics.Rect) -> Unit,
     /** Se não for nulo, soltar um item no centro de outro chama [onMerge] (ex.: criar pasta). */
     canMerge: ((dragged: String, target: String) -> Boolean)? = null,
     onMerge: (dragged: String, target: String) -> Unit = { _, _ -> },
@@ -216,7 +216,11 @@ fun ReorderableGrid(
                     dragging && mergeTarget != null -> currentOnMerge(key, mergeTarget)
                     dragging && canDrag -> currentOnFinished()
                     dragging -> Unit
-                    else -> currentOnLong(key)
+                    else -> {
+                        val o = coords[0]?.takeIf { it.isAttached }
+                            ?.localToWindow(Offset(hit.offset.x.toFloat(), hit.offset.y.toFloat())) ?: Offset.Zero
+                        currentOnLong(key, android.graphics.Rect(o.x.toInt(), o.y.toInt(), (o.x + hit.size.width).toInt(), (o.y + hit.size.height).toInt()))
+                    }
                 }
             }
         },

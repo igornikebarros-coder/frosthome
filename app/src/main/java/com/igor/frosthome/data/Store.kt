@@ -213,6 +213,10 @@ class Store(context: Context) {
         put("uiStyle", st.uiStyle.name)
         put("themeColors", st.themeColors.name)
         put("blur", st.blur)
+        put("glassOpacity", st.glassOpacity.name)
+        put("infinitePages", st.infinitePages)
+        put("dockPadding", st.dockPadding)
+        put("dockMargin", st.dockMargin)
         put("drawerColumns", st.drawerColumns)
         put("homeColumns", st.homeColumns)
         put("homeRows", st.homeRows)
@@ -279,6 +283,10 @@ class Store(context: Context) {
             uiStyle = enumOr(o.optString("uiStyle"), d.uiStyle),
             themeColors = enumOr(o.optString("themeColors"), d.themeColors),
             blur = o.optBoolean("blur", d.blur),
+            glassOpacity = enumOr(o.optString("glassOpacity"), d.glassOpacity),
+            infinitePages = o.optBoolean("infinitePages", d.infinitePages),
+            dockPadding = o.optInt("dockPadding", d.dockPadding),
+            dockMargin = o.optInt("dockMargin", d.dockMargin),
             drawerColumns = o.optInt("drawerColumns", d.drawerColumns),
             homeColumns = o.optInt("homeColumns", d.homeColumns),
             homeRows = o.optInt("homeRows", d.homeRows),

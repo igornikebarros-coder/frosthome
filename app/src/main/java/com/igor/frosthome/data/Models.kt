@@ -51,6 +51,8 @@ enum class PageTransition(val label: String) {
 }
 enum class Parallax(val label: String) { Off("Desligado"), Pages("Ao trocar de página"), Tilt("Ao inclinar"), Both("Os dois") }
 enum class OpenAnimation(val label: String) { System("Do sistema"), Liquid("Líquida") }
+/** Transparência dos painéis de vidro. */
+enum class GlassOpacity(val label: String, val factor: Float) { Low("Baixa", 1.7f), Medium("Média", 1f), High("Alta", 0.55f) }
 
 /** Gestos configuráveis e a ação padrão de cada um. */
 enum class Gesture(val label: String, val default: String) {
@@ -118,6 +120,7 @@ data class Settings(
     val uiStyle: UiStyle = UiStyle.Glass,
     val themeColors: ThemeColors = ThemeColors.MaterialYou,
     val blur: Boolean = true,
+    val glassOpacity: GlassOpacity = GlassOpacity.Medium,
     // Grade
     val drawerColumns: Int = 4,
     val homeColumns: Int = 4,
@@ -127,6 +130,7 @@ data class Settings(
     // Páginas
     val pageTransition: PageTransition = PageTransition.Default,
     val showPageDots: Boolean = true,
+    val infinitePages: Boolean = false,
     val todayPage: Boolean = true,
     val userName: String = "",
     val parallax: Parallax = Parallax.Pages,
@@ -167,6 +171,8 @@ data class Settings(
     val dockCorner: Int = 30,
     val dockLabels: Boolean = false,
     val dockIconScale: Int = 100,
+    val dockPadding: Int = 12, // altura (espaço em cima/embaixo dos ícones)
+    val dockMargin: Int = 14,  // largura (distância das bordas da tela)
     // Gestos: nome do Gesture → código da ação
     val gestures: Map<String, String> = Gesture.entries.associate { it.name to it.default },
     // Modo foco

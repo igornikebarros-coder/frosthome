@@ -1,3 +1,13 @@
+# FrostHome 4.1
+
+## Novidades da 4.1
+- Desbloqueio mais rápido: sem animação extra ao desbloquear, janela não translúcida e o fundo do Liquid Glass não pisca mais ao trocar do papel de parede de bloqueio.
+- Segurar um ícone abre um card pequeno colado a ele (ações rápidas, notificações, atalhos e opções).
+- Segurar um widget abre o card em cima do próprio widget (Redimensionar, Configurar, Remover).
+- Tela infinita (da última página para a primeira).
+- Dock: altura e largura ajustáveis.
+- Transparência do vidro: Baixa, Média ou Alta.
+
 # FrostHome 4.0
 
 ## Novidades da 4.0

@@ -90,8 +90,11 @@ object Backdrop {
 
     /** Muda quando o papel de parede precisa ser lido de novo. */
     val reloadToken = mutableIntStateOf(0)
+    private var pendingReload = false
+
+    /** Relê o papel de parede, mas mantém o atual na tela até o novo estar pronto (sem piscar). */
     fun requestReload() {
-        sharp = null; sharpShader = null; blurShader = null
+        pendingReload = true
         reloadToken.intValue++
     }
 
@@ -120,7 +123,8 @@ object Backdrop {
     suspend fun load(context: Context, width: Int, height: Int, frost: Int, force: Boolean = false) {
         if (width <= 0 || height <= 0) return
         startListening(context)
-        val needsBitmap = force || sharp == null
+        val needsBitmap = force || pendingReload || sharp == null
+        pendingReload = false
         val level = (frost / 10f).roundToInt()
         if (!needsBitmap && level == blurLevel && width == screenW && height == screenH) return
         withContext(Dispatchers.Default) {
@@ -174,7 +178,10 @@ object Backdrop {
         val app = context.applicationContext
         runCatching {
             WallpaperManager.getInstance(app).addOnColorsChangedListener(
-                { _, _ -> requestReload() },
+                { _, which ->
+                    // Só o papel de parede da tela inicial importa; ignorar o da tela de bloqueio
+                    if (which and WallpaperManager.FLAG_SYSTEM != 0) requestReload()
+                },
                 Handler(Looper.getMainLooper()),
             )
         }

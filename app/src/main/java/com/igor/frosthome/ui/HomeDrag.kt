@@ -96,3 +96,25 @@ class HomeDragState {
         item = null; target = null; mergeTarget = null; edge = 0; overDock = false; snapshot = null
     }
 }
+
+/**
+ * Tela infinita: o pager tem muitas páginas "virtuais" e cada uma aponta para uma página real
+ * (da última volta para a primeira e vice-versa).
+ */
+@Stable
+class PageMap(val infinite: Boolean, val total: Int) {
+    val count get() = if (infinite) VIRTUAL else total
+    fun real(v: Int): Int = if (infinite) Math.floorMod(v, total) else v
+    fun start(real: Int): Int = if (infinite) VIRTUAL / 2 - Math.floorMod(VIRTUAL / 2, total) + real else real
+
+    /** Página virtual mais próxima da atual que mostra a página real pedida. */
+    fun nearest(current: Int, real: Int): Int {
+        if (!infinite) return real
+        var d = real - real(current)
+        if (d > total / 2) d -= total
+        if (d < -total / 2) d += total
+        return current + d
+    }
+
+    companion object { const val VIRTUAL = 20000 }
+}

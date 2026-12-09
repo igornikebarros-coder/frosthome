@@ -82,7 +82,7 @@ fun ColumnScope.FolderContent(
     vm: LauncherViewModel,
     maxGridHeight: Dp,
     onOpen: (String, Rect) -> Unit,
-    onItemMenu: (String) -> Unit,
+    onItemMenu: (String, Rect) -> Unit,
     onDissolve: () -> Unit,
 ) {
     val st = state.settings

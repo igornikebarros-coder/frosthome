@@ -114,12 +114,13 @@ fun HomeScreen(
     widgets: WidgetController,
     drag: HomeDragState,
     pagerState: PagerState,
+    pageMap: PageMap,
     todayOffset: Int,
     resizingId: String?,
     onDoneResize: () -> Unit,
     onOpen: (String, Rect) -> Unit,
-    onItemMenu: (id: String, inDock: Boolean) -> Unit,
-    onWidgetMenu: (HomeItem) -> Unit,
+    onItemMenu: (id: String, inDock: Boolean, bounds: Rect) -> Unit,
+    onWidgetMenu: (HomeItem, Rect) -> Unit,
     onSearch: () -> Unit,
     onDrop: () -> Unit,
     onIconSwipeUp: ((String) -> Unit)?,
@@ -141,6 +142,7 @@ fun HomeScreen(
     val curCols by rememberUpdatedState(cols)
     val curRows by rememberUpdatedState(rows)
     val curToday by rememberUpdatedState(todayOffset)
+    val curMap by rememberUpdatedState(pageMap)
     val curResizing by rememberUpdatedState(resizingId)
     val curSwipe by rememberUpdatedState(onIconSwipeUp)
     val curOpen by rememberUpdatedState(onOpen)
@@ -155,10 +157,12 @@ fun HomeScreen(
             delay(520)
             if (!drag.active || drag.edge == 0) break
             val target = pagerState.currentPage + drag.edge
-            if (target < todayOffset) break
-            if (target >= state.pageCount + todayOffset) vm.addPage()
+            if (!pageMap.infinite) {
+                if (target < todayOffset) break
+                if (target >= state.pageCount + todayOffset) vm.addPage()
+            } else if (pageMap.real(target) < todayOffset) break // não solta item na página Hoje
             pagerState.animateScrollToPage(target)
-            drag.move(drag.finger, pagerState.currentPage - todayOffset, items, cols, rows, with(density) { 28.dp.toPx() })
+            drag.move(drag.finger, pageMap.real(pagerState.currentPage) - todayOffset, items, cols, rows, with(density) { 28.dp.toPx() })
             delay(350)
         }
     }
@@ -168,7 +172,7 @@ fun HomeScreen(
     val homePages = state.pageCount
     LaunchedEffect(pagerState, homePages, s.parallax, todayOffset) {
         val wm = WallpaperManager.getInstance(context)
-        snapshotFlow { pagerState.currentPage + pagerState.currentPageOffsetFraction }.collect { pos ->
+        snapshotFlow { pageMap.real(pagerState.currentPage) + pagerState.currentPageOffsetFraction }.collect { pos ->
             val homePos = (pos - todayOffset).coerceIn(0f, (homePages - 1).toFloat())
             val x = if (homePages > 1) homePos / (homePages - 1) else 0.5f
             val usePages = s.parallax == Parallax.Pages || s.parallax == Parallax.Both
@@ -186,7 +190,7 @@ fun HomeScreen(
             val w = view.width.toFloat()
             tilt[0] = tx * w * 0.02f
             tilt[1] = ty * w * 0.02f
-            val homePos = (pagerState.currentPage + pagerState.currentPageOffsetFraction - todayOffset).coerceIn(0f, (homePages - 1).toFloat())
+            val homePos = (pageMap.real(pagerState.currentPage) + pagerState.currentPageOffsetFraction - todayOffset).coerceIn(0f, (homePages - 1).toFloat())
             val x = if (homePages > 1) homePos / (homePages - 1) else 0.5f
             val usePages = s.parallax == Parallax.Both
             Backdrop.setParallax((if (usePages) -(x - 0.5f) * w * 0.05f else 0f) + tilt[0], tilt[1])
@@ -203,7 +207,7 @@ fun HomeScreen(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (drag.active || pagerState.isScrollInProgress || curResizing != null) return@awaitEachGesture
-                        val page = pagerState.currentPage - curToday
+                        val page = curMap.real(pagerState.currentPage) - curToday
                         if (page < 0) return@awaitEachGesture
                         val cw = size.width / curCols.toFloat()
                         val ch = size.height / curRows.toFloat()
@@ -276,14 +280,17 @@ fun HomeScreen(
                                 )
                             }
                             if (dragging) {
-                                drag.move(drag.area.topLeft + c.position, pagerState.currentPage - curToday, items, curCols, curRows, 28.dp.toPx())
+                                drag.move(drag.area.topLeft + c.position, curMap.real(pagerState.currentPage) - curToday, items, curCols, curRows, 28.dp.toPx())
                             }
                         }
                         pressedId = null
+                        val l = drag.area.left + item.x * cw
+                        val t = drag.area.top + item.y * ch
+                        val r = Rect(l.toInt(), t.toInt(), (l + item.w * cw).toInt(), (t + item.h * ch).toInt())
                         when {
                             dragging -> curDrop()
-                            isIcon -> curMenu(item.id, false)
-                            else -> curWidgetMenu(item)
+                            isIcon -> curMenu(item.id, false, r)
+                            else -> curWidgetMenu(item, r)
                         }
                     }
                 }
@@ -293,16 +300,17 @@ fun HomeScreen(
                 beyondViewportPageCount = 1,
                 modifier = Modifier.fillMaxSize(),
             ) { p ->
+                val rp = pageMap.real(p)
                 Box(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer { applyTransition(s.pageTransition, pagerState, p) }
                 ) {
-                    if (todayOffset == 1 && p == 0) {
+                    if (todayOffset == 1 && rp == 0) {
                         today()
                     } else {
                         CellGrid(
-                            page = p - todayOffset,
+                            page = rp - todayOffset,
                             state = state,
                             env = env,
                             vm = vm,
@@ -316,7 +324,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
@@ -328,7 +336,7 @@ fun HomeScreen(
         }
 
         if (s.showPageDots && state.pageCount + todayOffset > 1) {
-            PageDots(pagerState, state.pageCount + todayOffset, todayOffset)
+            PageDots(pagerState, pageMap, state.pageCount + todayOffset, todayOffset)
         }
 
         if (s.dockEnabled) {
@@ -561,14 +569,14 @@ private fun SearchWidget() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PageDots(pager: PagerState, total: Int, todayOffset: Int) {
+private fun PageDots(pager: PagerState, map: PageMap, total: Int, todayOffset: Int) {
     Row(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
     ) {
         repeat(total) { i ->
-            val selected = pager.currentPage == i
+            val selected = map.real(pager.currentPage) == i
             val w by animateDpAsState(if (selected) 18.dp else 6.dp, spring(stiffness = 600f), label = "dot")
             Box(
                 Modifier
@@ -589,7 +597,7 @@ private fun Dock(
     vm: LauncherViewModel,
     drag: HomeDragState,
     onOpen: (String, Rect) -> Unit,
-    onItemMenu: (id: String, inDock: Boolean) -> Unit,
+    onItemMenu: (id: String, inDock: Boolean, bounds: Rect) -> Unit,
     onSwipeUp: ((String) -> Unit)?,
     detach: GridDetach,
 ) {
@@ -614,7 +622,7 @@ private fun Dock(
     val outer = when (s.dockShape) {
         DockShape.Bar -> Modifier.fillMaxWidth()
         DockShape.Pill -> Modifier.navigationBarsPadding().padding(bottom = 12.dp)
-        DockShape.Floating -> Modifier.navigationBarsPadding().padding(horizontal = 14.dp).padding(bottom = 10.dp).fillMaxWidth()
+        DockShape.Floating -> Modifier.navigationBarsPadding().padding(horizontal = s.dockMargin.dp).padding(bottom = 10.dp).fillMaxWidth()
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(
@@ -624,7 +632,7 @@ private fun Dock(
                 .animateContentSize(spring(stiffness = 600f))
                 .surface(kind, shape)
                 .then(if (s.dockShape == DockShape.Bar) Modifier.navigationBarsPadding() else Modifier)
-                .padding(vertical = 12.dp, horizontal = if (s.dockShape == DockShape.Pill) 14.dp else 6.dp),
+                .padding(vertical = s.dockPadding.dp, horizontal = if (s.dockShape == DockShape.Pill) 14.dp else 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (state.dock.isEmpty()) {
@@ -646,7 +654,7 @@ private fun Dock(
                     onMove = vm::moveDock,
                     onDragFinished = vm::commit,
                     onTap = onOpen,
-                    onLongPress = { onItemMenu(it, true) },
+                    onLongPress = { id, b -> onItemMenu(id, true, b) },
                     onSwipeUp = onSwipeUp,
                     detach = detach,
                 ) { id, _, _ ->

@@ -41,6 +41,8 @@ data class Palette(
     val surfaceHigh: Color,  // painéis sólidos em destaque
     val liquid: LiquidParams,
     val liquidTouch: Boolean = true,
+    /** Multiplicador de opacidade do vidro (Baixa/Média/Alta transparência). */
+    val glassAlpha: Float = 1f,
 ) {
     val glass get() = style == UiStyle.Glass
 }
@@ -100,6 +102,7 @@ fun FrostTheme(settings: Settings, content: @Composable () -> Unit) {
         surfaceHigh = scheme.surfaceContainerHigh,
         liquid = settings.liquidParams(),
         liquidTouch = settings.liquidTouch,
+        glassAlpha = settings.glassOpacity.factor,
     )
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalPalette provides palette, content = content)
@@ -150,14 +153,18 @@ fun Modifier.surface(
                 // Sem contorno (ex.: gaveta de tela cheia): sem brilho na borda e refração suave
                 if (borderWidth.value <= 0f) clip(shape).liquidGlass(shape, p.liquid.copy(highlight = 0f, refraction = p.liquid.refraction * 0.25f))
                 else clip(shape).liquidGlass(shape, p.liquid, touch = p.liquidTouch)
-            } else frosted(shape, strength, borderWidth)
-        SurfaceKind.Frosted -> frosted(shape, strength, borderWidth)
+                    // Transparência baixa = vidro mais "leitoso"
+                    .then(if (p.glassAlpha > 1f) Modifier.background(Color.White.copy(alpha = 0.10f * (p.glassAlpha - 1f))) else Modifier)
+            } else frosted(shape, strength * p.glassAlpha, borderWidth)
+        SurfaceKind.Frosted -> frosted(shape, strength * p.glassAlpha, borderWidth)
         SurfaceKind.Solid -> clip(shape).background(if (strength >= 1.3f) p.surfaceHigh else p.surface)
         SurfaceKind.None -> this
     }
 }
 
-private fun Modifier.frosted(shape: Shape, strength: Float, borderWidth: Dp): Modifier {
+private fun Modifier.frosted(shape: Shape, strengthIn: Float, borderWidth: Dp): Modifier {
+    // limita para nenhuma cor passar de 100% de opacidade
+    val strength = strengthIn.coerceIn(0f, 1.8f)
     val base = this
         .clip(shape)
         .background(
@@ -178,6 +185,8 @@ private fun Modifier.frosted(shape: Shape, strength: Float, borderWidth: Dp): Mo
 /** Escurecimento extra só no modo Glass, para dar leitura sobre papéis de parede claros. */
 @Composable
 fun Modifier.glassTint(color: Color): Modifier =
-    if (LocalPalette.current.glass) this.background(color) else this
+    LocalPalette.current.let { p ->
+        if (p.glass) this.background(color.copy(alpha = (color.alpha * p.glassAlpha).coerceIn(0f, 1f))) else this
+    }
 
 val LabelStyle = TextStyle(color = Color.White, shadow = Glass.TextShadow)

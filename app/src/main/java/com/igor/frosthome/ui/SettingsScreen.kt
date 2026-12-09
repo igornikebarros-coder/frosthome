@@ -119,6 +119,7 @@ import com.igor.frosthome.data.Folder
 import com.igor.frosthome.data.FolderOpenMode
 import com.igor.frosthome.data.FolderStyle
 import com.igor.frosthome.data.Gesture
+import com.igor.frosthome.data.GlassOpacity
 import com.igor.frosthome.data.IconPackInfo
 import com.igor.frosthome.data.IconPacks
 import com.igor.frosthome.data.IconShape
@@ -385,6 +386,9 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
         SwitchRow("Desfoque do papel de parede", "Android 12+, no estilo Vidro fosco", s.blur, enabled = s.uiStyle == UiStyle.Glass) { b ->
             vm.updateSettings { it.copy(blur = b) }
         }
+        ChoiceRow("Transparência do vidro", "Alta = mais transparente; Baixa = mais leitoso") {
+            GlassOpacity.entries.forEach { o -> Chip(s.glassOpacity == o, o.label) { vm.updateSettings { it.copy(glassOpacity = o) } } }
+        }
     }
     if (s.uiStyle == UiStyle.Liquid || s.dockStyle == DockStyle.Liquid) {
         custom { LiquidPreview() }
@@ -454,6 +458,9 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
             PageTransition.entries.forEach { t -> Chip(s.pageTransition == t, t.label) { vm.updateSettings { it.copy(pageTransition = t) } } }
         }
         SwitchRow("Indicador de páginas", null, s.showPageDots) { b -> vm.updateSettings { it.copy(showPageDots = b) } }
+        SwitchRow("Tela infinita", "Da última página volta direto para a primeira (e vice-versa)", s.infinitePages) { b ->
+            vm.updateSettings { it.copy(infinitePages = b) }
+        }
         NavRow("Adicionar página", "Agora: ${state.pageCount}") { vm.addPage() }
     }
     group("Página Hoje") {
@@ -489,6 +496,13 @@ private fun SectionScope.dock(state: LauncherState, vm: LauncherViewModel) {
         ChoiceRow("Estilo", null) { DockStyle.entries.forEach { d -> Chip(s.dockStyle == d, d.label) { vm.updateSettings { it.copy(dockStyle = d) } } } }
         ChoiceRow("Formato", null) { DockShape.entries.forEach { d -> Chip(s.dockShape == d, d.label) { vm.updateSettings { it.copy(dockShape = d) } } } }
         ChoiceRow("Máximo de apps", null) { (4..7).forEach { n -> Chip(s.dockMaxIcons == n, "$n") { vm.updateSettings { it.copy(dockMaxIcons = n) } } } }
+        SliderRow("Altura do dock", "${s.dockPadding} dp", s.dockPadding.toFloat(), 2f..32f) { v -> vm.updateSettings { it.copy(dockPadding = v.roundToInt()) } }
+        val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.coerceAtLeast(1)
+        SliderRow(
+            "Largura do dock",
+            "${((screenW - 2 * s.dockMargin) * 100 / screenW)}%",
+            (60 - s.dockMargin).toFloat(), 0f..60f,
+        ) { v -> vm.updateSettings { it.copy(dockMargin = 60 - v.roundToInt()) } }
         SliderRow("Arredondamento", "${s.dockCorner} dp", s.dockCorner.toFloat(), 0f..44f) { v -> vm.updateSettings { it.copy(dockCorner = v.roundToInt()) } }
         SliderRow("Tamanho dos ícones", "${s.dockIconScale}%", s.dockIconScale.toFloat(), 70f..130f) { v -> vm.updateSettings { it.copy(dockIconScale = v.roundToInt()) } }
         SwitchRow("Nomes dos apps", null, s.dockLabels) { b -> vm.updateSettings { it.copy(dockLabels = b) } }
@@ -1089,12 +1103,12 @@ private fun DockPreview(state: LauncherState) {
             val mod = when (s.dockShape) {
                 DockShape.Bar -> Modifier.fillMaxWidth()
                 DockShape.Pill -> Modifier.padding(bottom = 12.dp)
-                DockShape.Floating -> Modifier.padding(12.dp).fillMaxWidth()
+                DockShape.Floating -> Modifier.padding(horizontal = (s.dockMargin * 0.8f).dp, vertical = 12.dp).fillMaxWidth()
             }
             Row(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.align(Alignment.BottomCenter).then(mod).surface(kind, shape).padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).then(mod).surface(kind, shape).padding(horizontal = 12.dp, vertical = (s.dockPadding * 0.8f).dp),
             ) {
                 icons.forEach { app ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 4.dp)) {
