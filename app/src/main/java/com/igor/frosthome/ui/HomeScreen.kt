@@ -316,7 +316,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
