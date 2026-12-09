@@ -214,6 +214,8 @@ class Store(context: Context) {
         put("themeColors", st.themeColors.name)
         put("blur", st.blur)
         put("glassOpacity", st.glassOpacity.name)
+        put("drawerBlur", st.drawerBlur)
+        put("folderBlur", st.folderBlur)
         put("infinitePages", st.infinitePages)
         put("dockPadding", st.dockPadding)
         put("dockMargin", st.dockMargin)
@@ -284,6 +286,8 @@ class Store(context: Context) {
             themeColors = enumOr(o.optString("themeColors"), d.themeColors),
             blur = o.optBoolean("blur", d.blur),
             glassOpacity = enumOr(o.optString("glassOpacity"), d.glassOpacity),
+            drawerBlur = o.optInt("drawerBlur", d.drawerBlur),
+            folderBlur = o.optInt("folderBlur", d.folderBlur),
             infinitePages = o.optBoolean("infinitePages", d.infinitePages),
             dockPadding = o.optInt("dockPadding", d.dockPadding),
             dockMargin = o.optInt("dockMargin", d.dockMargin),

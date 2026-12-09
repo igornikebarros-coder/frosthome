@@ -386,6 +386,17 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
         SwitchRow("Desfoque do papel de parede", "Android 12+, no estilo Vidro fosco", s.blur, enabled = s.uiStyle == UiStyle.Glass) { b ->
             vm.updateSettings { it.copy(blur = b) }
         }
+        SliderRow(
+            "Desfoque atrás da gaveta",
+            if (s.drawerBlur == 0) "Desligado" else "${s.drawerBlur}%",
+            s.drawerBlur.toFloat(), 0f..100f,
+        ) { v -> vm.updateSettings { it.copy(drawerBlur = v.roundToInt()) } }
+        SliderRow(
+            "Desfoque ao abrir pasta",
+            if (s.folderBlur == 0) "Desligado" else "${s.folderBlur}%",
+            s.folderBlur.toFloat(), 0f..100f,
+        ) { v -> vm.updateSettings { it.copy(folderBlur = v.roundToInt()) } }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) Hint("O desfoque dos apps precisa de Android 12+. Neste aparelho a tela só escurece.")
         ChoiceRow("Transparência do vidro", "Alta = mais transparente; Baixa = mais leitoso") {
             GlassOpacity.entries.forEach { o -> Chip(s.glassOpacity == o, o.label) { vm.updateSettings { it.copy(glassOpacity = o) } } }
         }

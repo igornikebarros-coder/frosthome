@@ -390,6 +390,19 @@ fun LauncherRoot(
         if (sheet != null || openFolder != null || newFolder != null) 1f else 0f,
         animationSpec = tween(280), label = "overlay",
     )
+    // Desfoque dos apps (Android 12+): atrás da gaveta e atrás de uma pasta aberta
+    val folderLevel = animateFloatAsState(
+        if (openFolder?.let { it in state.folders } == true) 1f else 0f,
+        animationSpec = tween(260), label = "folderBlur",
+    )
+    val drawerBlurPx = with(density) { (s.drawerBlur / 100f * 30f).dp.toPx() }
+    val folderBlurPx = with(density) { (s.folderBlur / 100f * 30f).dp.toPx() }
+    fun androidx.compose.ui.graphics.GraphicsLayerScope.blurBy(radius: Float) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val q = (radius / 2f).roundToInt() * 2f // em passos: mais leve para a GPU
+        renderEffect = if (q >= 2f) androidx.compose.ui.graphics.BlurEffect(q, q, androidx.compose.ui.graphics.TileMode.Decal) else null
+    }
+
     val window = (context as? Activity)?.window
     LaunchedEffect(window, glass, s.blur) {
         if (window == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@LaunchedEffect
@@ -410,12 +423,14 @@ fun LauncherRoot(
                 drawer.heightPx = it.height.toFloat().coerceAtLeast(1f)
             }
     ) {
-        if (liquid && Backdrop.available) Box(Modifier.fillMaxSize().backdropWindow())
+        if (liquid && Backdrop.available) {
+            Box(Modifier.fillMaxSize().graphicsLayer { blurBy(folderLevel.value * folderBlurPx) }.backdropWindow())
+        }
 
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = max(drawer.progress, overlayLevel.value * 0.6f) }
+                .graphicsLayer { alpha = max(drawer.progress, max(overlayLevel.value * 0.6f, folderLevel.value * 0.85f)) }
                 .background(Color.Black.copy(alpha = if (glass) 0.32f else 0.5f))
         )
 
@@ -502,6 +517,7 @@ fun LauncherRoot(
                         alpha = (1f - p) * (0.5f + 0.5f * e)
                         val sc = (1f - 0.07f * p) * (1.05f - 0.05f * e)
                         scaleX = sc; scaleY = sc
+                        blurBy(max(p * drawerBlurPx, folderLevel.value * folderBlurPx))
                     }
             ) {
                 HomeScreen(
@@ -537,6 +553,7 @@ fun LauncherRoot(
                     val p = drawer.progress
                     translationY = (1f - p) * size.height
                     alpha = if (p <= 0.001f) 0f else 1f
+                    blurBy(folderLevel.value * folderBlurPx)
                 }
         ) {
             DrawerScreen(

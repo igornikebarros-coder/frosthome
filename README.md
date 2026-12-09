@@ -1,3 +1,10 @@
+# FrostHome 4.2
+
+## Novidades da 4.2
+- Desfoque dos apps da tela inicial ao abrir a gaveta, com intensidade ajustável (Ajustes → Aparência).
+- Ao abrir uma pasta, tudo atrás desfoca e só a pasta fica nítida (intensidade ajustável).
+- Precisa de Android 12+; em versões anteriores a tela apenas escurece.
+
 # FrostHome 4.1
 
 ## Novidades da 4.1

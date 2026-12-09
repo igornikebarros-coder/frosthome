@@ -121,6 +121,8 @@ data class Settings(
     val themeColors: ThemeColors = ThemeColors.MaterialYou,
     val blur: Boolean = true,
     val glassOpacity: GlassOpacity = GlassOpacity.Medium,
+    val drawerBlur: Int = 60, // 0..100: desfoque da tela inicial atrás da gaveta
+    val folderBlur: Int = 70, // 0..100: desfoque de tudo atrás de uma pasta aberta
     // Grade
     val drawerColumns: Int = 4,
     val homeColumns: Int = 4,
