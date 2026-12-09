@@ -208,7 +208,7 @@ fun DrawerScreen(
     val kind = when (s.uiStyle) {
         UiStyle.Glass -> SurfaceKind.Frosted
         UiStyle.Liquid -> SurfaceKind.Liquid
-        UiStyle.Solid -> SurfaceKind.Solid
+        UiStyle.Blur -> SurfaceKind.Blur
     }
 
     Column(

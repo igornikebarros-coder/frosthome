@@ -203,8 +203,14 @@ fun LauncherRoot(
     val curState by rememberUpdatedState(state)
     val curResizing by rememberUpdatedState(resizingId)
     val drawerOpen by remember { derivedStateOf { drawer.isOpen } }
-    val glass = s.uiStyle == UiStyle.Glass
-    val liquid = s.uiStyle == UiStyle.Liquid || s.dockStyle == DockStyle.Liquid
+    // Desfoque do sistema atrás da gaveta: no Vidro fosco e no estilo Desfoque
+    val glass = s.uiStyle == UiStyle.Glass || s.uiStyle == UiStyle.Blur
+    // Estes estilos precisam que a launcher desenhe o papel de parede (para refratar/desfocar)
+    val liquid = s.uiStyle == UiStyle.Liquid || s.uiStyle == UiStyle.Blur ||
+        s.dockStyle == DockStyle.Liquid || s.dockStyle == DockStyle.Blur
+    val backdropFrost = if (s.uiStyle == UiStyle.Blur || (s.uiStyle != UiStyle.Liquid && s.dockStyle == DockStyle.Blur)) {
+        40 + s.blurDensity * 6 / 10
+    } else s.liquidFrost
     val homeEnter = remember { Animatable(1f) }
 
     // ---------- modo foco ----------
@@ -427,9 +433,9 @@ fun LauncherRoot(
     // Liquid Glass: carrega o papel de parede para refratar
     val needsBackdrop = Backdrop.sharp == null
     val reloadToken = Backdrop.reloadToken.intValue
-    LaunchedEffect(liquid, rootSize, s.liquidFrost, needsBackdrop, reloadToken) {
+    LaunchedEffect(liquid, rootSize, backdropFrost, needsBackdrop, reloadToken) {
         if (liquid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Backdrop.load(context, rootSize.width, rootSize.height, s.liquidFrost)
+            Backdrop.load(context, rootSize.width, rootSize.height, backdropFrost)
         }
     }
     LaunchedEffect(liquid) {

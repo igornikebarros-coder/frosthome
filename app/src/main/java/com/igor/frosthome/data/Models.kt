@@ -39,8 +39,8 @@ enum class ThemeColors(val label: String, val argb: Long) {
     Orange("Laranja", 0xFFFFB77A),
 }
 
-enum class UiStyle(val label: String) { Glass("Vidro fosco"), Liquid("Liquid Glass"), Solid("Sólido") }
-enum class DockStyle(val label: String) { Glass("Vidro"), Liquid("Liquid Glass"), Solid("Sólido"), Transparent("Transparente") }
+enum class UiStyle(val label: String) { Glass("Vidro fosco"), Liquid("Liquid Glass"), Blur("Desfoque") }
+enum class DockStyle(val label: String) { Glass("Vidro"), Liquid("Liquid Glass"), Blur("Desfoque"), Transparent("Transparente") }
 enum class DockShape(val label: String) { Floating("Flutuante"), Pill("Pílula"), Bar("Barra inteira") }
 enum class BadgeStyle(val label: String) { Number("Número"), Dot("Ponto"), Off("Desligado") }
 enum class IconShape(val label: String) {
@@ -130,6 +130,8 @@ data class Settings(
     val themeColors: ThemeColors = ThemeColors.MaterialYou,
     val blur: Boolean = true,
     val glassOpacity: GlassOpacity = GlassOpacity.Medium,
+    val blurTint: OpenTint = OpenTint.Dark, // estilo Desfoque: véu claro ou escuro
+    val blurDensity: Int = 55,              // estilo Desfoque: 0..100
     val drawerBlur: Int = 60, // 0..100: desfoque da tela inicial atrás da gaveta
     val folderBlur: Int = 70, // 0..100: desfoque de tudo atrás de uma pasta aberta
     // Grade

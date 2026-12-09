@@ -332,7 +332,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
@@ -559,13 +559,16 @@ private fun WidgetCell(id: Int, widgets: WidgetController, views: HashMap<Int, V
     AndroidView(
         factory = { ctx ->
             val v = widgets.createView(ctx, id)
+            // Sem espaçamento nem recorte forçados: o widget mantém o próprio formato e fundo
+            // (inclusive transparente, como os da Samsung)
+            v?.setPadding(0, 0, 0, 0)
+            v?.clipToOutline = false
+            v?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
             ref[0] = v
             (v ?: View(ctx)).also { views[id] = it }
         },
         modifier = Modifier
             .fillMaxSize()
-            .padding(6.dp)
-            .clip(RoundedCornerShape(22.dp))
             .onSizeChanged { sz ->
                 val v = ref[0] ?: return@onSizeChanged
                 widgets.applySize(v, (sz.width / density.density).toInt(), (sz.height / density.density).toInt())
@@ -658,7 +661,7 @@ private fun Dock(
     val kind = when (s.dockStyle) {
         DockStyle.Glass -> SurfaceKind.Frosted
         DockStyle.Liquid -> SurfaceKind.Liquid
-        DockStyle.Solid -> SurfaceKind.Solid
+        DockStyle.Blur -> SurfaceKind.Blur
         DockStyle.Transparent -> SurfaceKind.None
     }
     val iconSize = (s.iconSizeDp * s.dockIconScale / 100f).dp

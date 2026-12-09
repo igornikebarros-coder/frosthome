@@ -1,3 +1,10 @@
+# FrostHome 4.6
+
+## Novidades da 4.6
+- Estilo **Sólido substituído por Desfoque**: painéis com o fundo desfocado e véu claro ou escuro, com densidade ajustável (Ajustes → Aparência). Também disponível para o dock.
+- Widgets mantêm o próprio formato e fundo (inclusive transparente, como os da Samsung) — sem recorte quadrado.
+- Pastas: botão "+" para adicionar apps; a lista só mostra apps que ainda não estão em nenhuma pasta.
+
 # FrostHome 4.5
 
 ## Novidades da 4.5

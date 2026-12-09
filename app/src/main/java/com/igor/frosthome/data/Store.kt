@@ -214,6 +214,8 @@ class Store(context: Context) {
         put("themeColors", st.themeColors.name)
         put("blur", st.blur)
         put("glassOpacity", st.glassOpacity.name)
+        put("blurTint", st.blurTint.name)
+        put("blurDensity", st.blurDensity)
         put("drawerBlur", st.drawerBlur)
         put("folderBlur", st.folderBlur)
         put("infinitePages", st.infinitePages)
@@ -287,7 +289,8 @@ class Store(context: Context) {
                 }
             }
         Settings(
-            uiStyle = enumOr(o.optString("uiStyle"), d.uiStyle),
+            // "Sólido" virou "Desfoque"
+            uiStyle = enumOr(o.optString("uiStyle").let { if (it == "Solid") "Blur" else it }, d.uiStyle),
             themeColors = enumOr(o.optString("themeColors"), d.themeColors),
             blur = o.optBoolean("blur", d.blur),
             glassOpacity = enumOr(o.optString("glassOpacity"), d.glassOpacity),
@@ -336,7 +339,9 @@ class Store(context: Context) {
             liquidDispersion = o.optInt("liquidDispersion", d.liquidDispersion),
             liquidTouch = o.optBoolean("liquidTouch", d.liquidTouch),
             dockEnabled = o.optBoolean("dockEnabled", d.dockEnabled),
-            dockStyle = enumOr(o.optString("dockStyle"), d.dockStyle),
+            dockStyle = enumOr(o.optString("dockStyle").let { if (it == "Solid") "Blur" else it }, d.dockStyle),
+            blurTint = enumOr(o.optString("blurTint"), d.blurTint),
+            blurDensity = o.optInt("blurDensity", d.blurDensity),
             dockShape = enumOr(o.optString("dockShape"), d.dockShape),
             dockMaxIcons = o.optInt("dockMaxIcons", d.dockMaxIcons),
             dockCorner = o.optInt("dockCorner", d.dockCorner),

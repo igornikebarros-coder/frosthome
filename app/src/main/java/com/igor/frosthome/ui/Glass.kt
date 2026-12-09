@@ -41,6 +41,9 @@ data class Palette(
     val surfaceHigh: Color,  // painéis sólidos em destaque
     val liquid: LiquidParams,
     val liquidTouch: Boolean = true,
+    /** Estilo Desfoque: véu escuro (true) ou claro, e densidade 0..1. */
+    val blurDark: Boolean = true,
+    val blurDensity: Float = 0.55f,
     /** Multiplicador de opacidade do vidro (Baixa/Média/Alta transparência). */
     val glassAlpha: Float = 1f,
 ) {
@@ -52,7 +55,7 @@ val LocalPalette = staticCompositionLocalOf {
 }
 
 /** Tipo de superfície de um painel. */
-enum class SurfaceKind { Frosted, Liquid, Solid, None }
+enum class SurfaceKind { Frosted, Liquid, Blur, None }
 
 object Glass {
     val Accent: Color
@@ -103,6 +106,8 @@ fun FrostTheme(settings: Settings, content: @Composable () -> Unit) {
         liquid = settings.liquidParams(),
         liquidTouch = settings.liquidTouch,
         glassAlpha = settings.glassOpacity.factor,
+        blurDark = settings.blurTint == com.igor.frosthome.data.OpenTint.Dark,
+        blurDensity = settings.blurDensity / 100f,
     )
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalPalette provides palette, content = content)
@@ -133,7 +138,7 @@ fun Modifier.glass(
     val kind = when (LocalPalette.current.style) {
         UiStyle.Glass -> SurfaceKind.Frosted
         UiStyle.Liquid -> SurfaceKind.Liquid
-        UiStyle.Solid -> SurfaceKind.Solid
+        UiStyle.Blur -> SurfaceKind.Blur
     }
     return surface(kind, shape, strength, borderWidth)
 }
@@ -157,7 +162,17 @@ fun Modifier.surface(
                     .then(if (p.glassAlpha > 1f) Modifier.background(Color.White.copy(alpha = 0.10f * (p.glassAlpha - 1f))) else Modifier)
             } else frosted(shape, strength * p.glassAlpha, borderWidth)
         SurfaceKind.Frosted -> frosted(shape, strength * p.glassAlpha, borderWidth)
-        SurfaceKind.Solid -> clip(shape).background(if (strength >= 1.3f) p.surfaceHigh else p.surface)
+        SurfaceKind.Blur -> {
+            // Desfoque: o que está atrás (papel de parede) desfocado + véu claro ou escuro
+            val veil = if (p.blurDark) Color(0xFF0B0E14) else Color(0xFFF2F4F8)
+            val boost = if (strength >= 1.3f) 1.12f else 1f
+            val maxA = if (p.blurDark) 0.88f else 0.55f // véu claro mais leve para o texto branco continuar legível
+            val a = ((0.16f + 0.6f * p.blurDensity) * boost).coerceIn(0f, maxA)
+            val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && Backdrop.available) {
+                clip(shape).liquidGlass(shape, LiquidParams(refraction = 0f, frost = 1f, highlight = 0f, tint = 0f, dispersion = 0f))
+            } else clip(shape)
+            base.background(veil.copy(alpha = a))
+        }
         SurfaceKind.None -> this
     }
 }

@@ -386,7 +386,16 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
         ) {
             ThemeColors.entries.forEach { c -> ColorSwatch(c, s.themeColors == c) { vm.updateSettings { it.copy(themeColors = c) } } }
         }
-        SwitchRow("Desfoque do papel de parede", "Android 12+, no estilo Vidro fosco", s.blur, enabled = s.uiStyle == UiStyle.Glass) { b ->
+        if (s.uiStyle == UiStyle.Blur || s.dockStyle == DockStyle.Blur) {
+            ChoiceRow("Desfoque: cor do véu", null) {
+                OpenTint.entries.forEach { t -> Chip(s.blurTint == t, if (t == OpenTint.Dark) "Escuro" else "Claro") { vm.updateSettings { it.copy(blurTint = t) } } }
+            }
+            SliderRow("Desfoque: densidade", "${s.blurDensity}%", s.blurDensity.toFloat(), 0f..100f) { v ->
+                vm.updateSettings { it.copy(blurDensity = v.roundToInt()) }
+            }
+            BackdropStatus()
+        }
+        SwitchRow("Desfoque do papel de parede", "Android 12+, nos estilos Vidro fosco e Desfoque", s.blur, enabled = s.uiStyle != UiStyle.Liquid) { b ->
             vm.updateSettings { it.copy(blur = b) }
         }
         SliderRow(
@@ -1110,7 +1119,7 @@ private fun BackdropStatus() {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         val msg = when {
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> "O Liquid Glass precisa de Android 13+. Aqui ele usa o vidro fosco."
-            Backdrop.available -> "Papel de parede detectado: os painéis estão refratando o fundo."
+            Backdrop.available -> "Papel de parede detectado: os painéis já estão usando o fundo (refração/desfoque)."
             else -> "Para refratar, escolha o papel de parede por aqui (ele também vira o do sistema) ou permita a leitura do atual."
         }
         Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1139,7 +1148,7 @@ private fun DockPreview(state: LauncherState) {
     val kind = when (s.dockStyle) {
         DockStyle.Glass -> SurfaceKind.Frosted
         DockStyle.Liquid -> SurfaceKind.Liquid
-        DockStyle.Solid -> SurfaceKind.Solid
+        DockStyle.Blur -> SurfaceKind.Blur
         DockStyle.Transparent -> SurfaceKind.None
     }
     val corner = (s.dockCorner * 0.75f).dp

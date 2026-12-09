@@ -46,6 +46,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -88,6 +89,8 @@ fun ColumnScope.FolderContent(
     val st = state.settings
     var name by remember(folder.id) { mutableStateOf(folder.name) }
     var showLook by remember(folder.id) { mutableStateOf(false) }
+    var adding by remember(folder.id) { mutableStateOf(false) }
+    var picked by remember(folder.id) { mutableStateOf(setOf<String>()) }
 
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         BasicTextField(
@@ -99,13 +102,40 @@ fun ColumnScope.FolderContent(
             modifier = Modifier.weight(1f).padding(vertical = 4.dp),
         )
         Icon(
+            Icons.Filled.Add, "Adicionar apps", tint = Color.White.copy(alpha = if (adding) 1f else 0.75f),
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(50)).clickable { adding = !adding; picked = emptySet() }.padding(7.dp),
+        )
+        Icon(
             Icons.Filled.Edit, "Aparência", tint = Color.White.copy(alpha = if (showLook) 1f else 0.6f),
             modifier = Modifier.size(36.dp).clip(RoundedCornerShape(50)).clickable { showLook = !showLook }.padding(8.dp),
         )
     }
     Spacer(Modifier.height(10.dp))
 
-    ReorderableGrid(
+    if (adding) {
+        // Só aparecem apps que ainda não estão em nenhuma pasta: ao adicionar, eles somem desta
+        // lista (e da gaveta) e passam a ficar só na pasta.
+        val inFolders = state.folders.values.flatMap { it.apps }.toSet()
+        val candidates = state.apps.values.filter { it.key !in inFolders && it.key !in state.hidden }
+        Text(
+            "Escolha os apps para colocar em \"${folder.name}\"",
+            color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp,
+        )
+        if (candidates.isEmpty()) {
+            Text("Todos os apps já estão em alguma pasta.", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp))
+        } else {
+            AppChecklist(candidates, picked, onToggle = { k -> picked = if (k in picked) picked - k else picked + k }, maxHeight = maxGridHeight.value.toInt())
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { adding = false; picked = emptySet() }) { Text("Cancelar", color = Color.White.copy(alpha = 0.8f)) }
+            Spacer(Modifier.width(8.dp))
+            TextButton(
+                onClick = { vm.addToFolder(folder.id, picked.toList()); picked = emptySet(); adding = false },
+                enabled = picked.isNotEmpty(),
+                modifier = Modifier.glass(RoundedCornerShape(50), strength = 1.5f),
+            ) { Text(if (picked.isEmpty()) "Adicionar" else "Adicionar (${picked.size})", color = Color.White, fontWeight = FontWeight.SemiBold) }
+        }
+    } else ReorderableGrid(
         items = folder.apps.map(Ids::app),
         columns = st.folderColumns,
         gridState = rememberLazyGridState(),
@@ -119,7 +149,7 @@ fun ColumnScope.FolderContent(
         ItemTile(id, env, if (st.folderColumns >= 5) 46.dp else 52.dp, showLabel = true)
     }
 
-    if (showLook) {
+    if (showLook && !adding) {
         Spacer(Modifier.height(14.dp))
         Caption("Formato")
         ShapePicker(folder.shape, folder, state.apps) { sh -> vm.updateFolder(folder.id) { it.copy(shape = sh) } }
