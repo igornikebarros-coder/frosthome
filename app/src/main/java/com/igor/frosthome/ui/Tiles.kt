@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +56,8 @@ data class TileEnv(
     val folders: Map<String, Folder>,
     val badges: Map<String, Int>,
     val badgeStyle: BadgeStyle,
+    /** Apps bloqueados pelo modo foco (aparecem apagados com cadeado). */
+    val locked: Set<String> = emptySet(),
 ) {
     fun badgeForApp(app: AppInfo): Int = badges[app.packageName] ?: 0
     fun badgeForFolder(f: Folder): Int =
@@ -82,7 +85,7 @@ fun ItemTile(
         }
     } else {
         val app = env.apps[Ids.raw(id)] ?: return
-        AppTile(app, iconSize, showLabel, selected, selectionMode, env.badgeForApp(app), env.badgeStyle)
+        AppTile(app, iconSize, showLabel, selected, selectionMode, env.badgeForApp(app), env.badgeStyle, app.key in env.locked)
     }
 }
 
@@ -95,8 +98,9 @@ fun AppTile(
     selectionMode: Boolean = false,
     badge: Int = 0,
     badgeStyle: BadgeStyle = BadgeStyle.Off,
+    locked: Boolean = false,
 ) {
-    val dim by animateFloatAsState(if (selectionMode && !selected) 0.55f else 1f, label = "dim")
+    val dim by animateFloatAsState(if ((selectionMode && !selected) || locked) 0.45f else 1f, label = "dim")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = dim },
@@ -116,6 +120,16 @@ fun AppTile(
                 ) {
                     if (selected) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
                 }
+            } else if (locked) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 4.dp, y = 4.dp)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.6f)),
+                ) { Icon(Icons.Filled.Lock, "Bloqueado pelo modo foco", tint = Color.White, modifier = Modifier.size(12.dp)) }
             } else {
                 Badge(badge, badgeStyle, Modifier.align(Alignment.TopEnd))
             }

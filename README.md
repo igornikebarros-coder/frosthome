@@ -1,3 +1,16 @@
+# FrostHome 4.0
+
+## Novidades da 4.0
+- **Tela inicial em páginas com posição livre**: ícones e widgets em qualquer célula; segure e arraste; encoste na borda para trocar/criar página. Transições: Padrão, Cubo, Carrossel, Profundidade, Zoom, Virar.
+- **Arrastar da gaveta (ou do dock) direto para a tela inicial**, e da tela inicial para o dock. Soltar um app sobre outro cria pasta também na tela inicial.
+- **Página Hoje** (à esquerda): clima, agenda, lembretes, notificações recentes, tempo de tela e modo foco.
+- **Gaveta**: abas automáticas e personalizadas, apps ocultos (com digital), sugestões dos mais usados, busca universal (apps, contas, contatos, ajustes do sistema, web, Play Store). Sem contorno nas laterais/topo e com degradê suave no topo da lista.
+- **Ícones**: editar nome/ícone de cada app (pacote de ícones ou imagem da galeria), animação líquida ao abrir, prévia das notificações ao segurar, atalhos do app (Nova conversa etc.), deslizar para cima no ícone (opcional).
+- **Gestos configuráveis**: dois dedos para cima/baixo, pinça, toque duplo, deslizar no dock — cada um com a ação que você quiser (inclusive abrir um app).
+- **Liquid Glass reage ao toque**, **profundidade do papel de parede** (páginas e inclinação), **widgets redimensionáveis por células**.
+- **Backup e temas** (exportar/importar .json), **modo foco** com horário, **tempo de uso** por app.
+- **Ajustes reorganizados** em categorias.
+
 # FrostHome 3.0
 
 ## Novidades da 3.0

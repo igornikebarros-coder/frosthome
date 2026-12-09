@@ -1,16 +1,26 @@
 package com.igor.frosthome.ui
 
+import android.Manifest
+import android.content.pm.ApplicationInfo
 import android.graphics.Rect
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,49 +32,109 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.igor.frosthome.LauncherViewModel
+import com.igor.frosthome.data.Calculator
+import com.igor.frosthome.data.ContactResult
+import com.igor.frosthome.data.Contacts
+import com.igor.frosthome.data.DrawerTab
 import com.igor.frosthome.data.Ids
 import com.igor.frosthome.data.LauncherState
+import com.igor.frosthome.data.SettingsShortcuts
+import com.igor.frosthome.data.UiStyle
+import com.igor.frosthome.data.granted
+import com.igor.frosthome.system.SystemActions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.Normalizer
 
 private fun String.norm(): String =
     Normalizer.normalize(lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
 
+/** Abas automáticas a partir da categoria que o próprio app declara. */
+private val CATEGORY_NAMES = mapOf(
+    ApplicationInfo.CATEGORY_SOCIAL to "Social",
+    ApplicationInfo.CATEGORY_GAME to "Jogos",
+    ApplicationInfo.CATEGORY_PRODUCTIVITY to "Produtividade",
+    ApplicationInfo.CATEGORY_AUDIO to "Música",
+    ApplicationInfo.CATEGORY_VIDEO to "Vídeo",
+    ApplicationInfo.CATEGORY_IMAGE to "Fotos",
+    ApplicationInfo.CATEGORY_NEWS to "Notícias",
+    ApplicationInfo.CATEGORY_MAPS to "Mapas",
+)
+
+private sealed interface Tab {
+    data object All : Tab
+    data class Category(val id: Int, val name: String) : Tab
+    data class Custom(val tab: DrawerTab) : Tab
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DrawerScreen(
     state: LauncherState,
@@ -75,6 +145,7 @@ fun DrawerScreen(
     onQuery: (String) -> Unit,
     focusRequester: FocusRequester,
     selection: Set<String>?,
+    focusActive: Boolean,
     onToggleSelect: (String) -> Unit,
     onCancelSelection: () -> Unit,
     onNewFolderFromSelection: () -> Unit,
@@ -83,25 +154,68 @@ fun DrawerScreen(
     onItemMenu: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onMergeToFolder: (dragged: String, target: String) -> Unit,
+    onHiddenApps: () -> Unit,
+    onEditTab: (DrawerTab?) -> Unit,
+    onToggleFocus: () -> Unit,
+    homeDetach: GridDetach,
 ) {
     val s = state.settings
+    val context = LocalContext.current
+    val density = LocalDensity.current
     val searching = query.isNotBlank()
+    var tab by remember { mutableStateOf<Tab>(Tab.All) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var gridTop by remember { mutableStateOf(0f) }
 
-    val results = remember(query, state.apps) {
-        if (query.isBlank()) emptyList()
-        else {
-            val q = query.norm()
-            state.apps.values
-                .filter { it.label.norm().contains(q) }
-                .sortedWith(compareBy({ !it.label.norm().startsWith(q) }, { it.label.lowercase() }))
-                .map { Ids.app(it.key) }
+    // Abas disponíveis
+    val tabs = remember(state.apps, state.tabs, s.autoTabs, state.hidden) {
+        val visible = state.apps.values.filter { it.key !in state.hidden }
+        val auto = if (s.autoTabs && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            CATEGORY_NAMES.filter { (cat, _) -> visible.count { it.category == cat } >= 2 }.map { (cat, n) -> Tab.Category(cat, n) }
+        } else emptyList()
+        listOf<Tab>(Tab.All) + state.tabs.map { Tab.Custom(it) } + auto
+    }
+    fun tabKey(t: Tab) = when (t) { Tab.All -> "all"; is Tab.Category -> "c${t.id}"; is Tab.Custom -> "t${t.tab.id}" }
+    if (tabs.none { tabKey(it) == tabKey(tab) }) tab = Tab.All
+    val tabItems = remember(tab, state.apps, state.hidden, state.tabs) {
+        val t = tab
+        when (t) {
+            Tab.All -> emptyList()
+            is Tab.Category -> state.apps.values.filter { it.category == t.id && it.key !in state.hidden }
+                .sortedBy { it.label.lowercase() }.map { Ids.app(it.key) }
+            is Tab.Custom -> (state.tabs.firstOrNull { it.id == t.tab.id }?.apps ?: emptyList())
+                .filter { it in state.apps && it !in state.hidden }
+                .sortedBy { state.apps[it]?.label?.lowercase() }.map(Ids::app)
         }
+    }
+    val opened by remember { derivedStateOf { drawer.fullyOpen } }
+    val suggestions = remember(state.apps, state.hidden, opened, focusActive) {
+        vm.launchStats.top(s.drawerColumns) { k ->
+            k in state.apps && k !in state.hidden && !(focusActive && k in s.focusApps)
+        }.map(Ids::app)
+    }
+
+    // Arrastar da gaveta para a tela inicial: ao subir acima da grade
+    val detach = remember(homeDetach) {
+        object : GridDetach {
+            override fun shouldDetach(id: String, window: Offset) = Ids.isIcon(id) && window.y < gridTop - with(density) { 8.dp.toPx() }
+            override fun onDetach(id: String, window: Offset, size: IntSize, grab: Offset) = homeDetach.onDetach(id, window, size, grab)
+            override fun onMove(window: Offset) = homeDetach.onMove(window)
+            override fun onDrop(window: Offset) = homeDetach.onDrop(window)
+        }
+    }
+
+    val kind = when (s.uiStyle) {
+        UiStyle.Glass -> SurfaceKind.Frosted
+        UiStyle.Liquid -> SurfaceKind.Liquid
+        UiStyle.Solid -> SurfaceKind.Solid
     }
 
     Column(
         Modifier
             .fillMaxSize()
-            .glass(RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp), strength = 0.9f)
+            // Sem contorno nas laterais/topo: o painel vai de borda a borda
+            .surface(kind, RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp), strength = 0.9f, borderWidth = 0.dp)
             .glassTint(Color(0x38101828))
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -111,7 +225,7 @@ fun DrawerScreen(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(28.dp)
+                .height(26.dp)
                 .pointerInput(Unit) {
                     val tracker = VelocityTracker()
                     detectVerticalDragGestures(
@@ -127,30 +241,22 @@ fun DrawerScreen(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier
-                    .size(width = 40.dp, height = 4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.55f))
-            )
+            Box(Modifier.size(width = 40.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.55f)))
         }
 
-        // Busca
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        ) {
+        // Busca + menu
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 6.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .weight(1f)
                     .glass(RoundedCornerShape(50), strength = 1.2f)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
             ) {
                 Icon(Icons.Filled.Search, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("Buscar apps", color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp)
+                    if (query.isEmpty()) Text("Buscar apps, contatos, web…", color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp)
                     BasicTextField(
                         value = query,
                         onValueChange = onQuery,
@@ -158,80 +264,99 @@ fun DrawerScreen(
                         textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
                         cursorBrush = SolidColor(Glass.Accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { results.firstOrNull()?.let { onOpen(it, Rect()) } }),
+                        keyboardActions = KeyboardActions(onGo = {
+                            val first = searchApps(state, query, focusActive).firstOrNull()
+                            if (first != null) onOpen(first, Rect()) else SystemActions.webSearch(context, query)
+                        }),
                         modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                     )
                 }
                 if (query.isNotEmpty()) {
                     Icon(
                         Icons.Filled.Close, "Limpar", tint = Color.White,
-                        modifier = Modifier.size(20.dp).clip(RoundedCornerShape(50)).clickable { onQuery("") },
+                        modifier = Modifier.size(22.dp).clip(CircleShape).clickable { onQuery("") },
                     )
                 }
             }
-            IconButton(onClick = vm::sortDrawerAlphabetically) {
-                Icon(Icons.Filled.List, "Ordenar A–Z", tint = Color.White)
-            }
-            IconButton(onClick = onOpenSettings) {
-                Icon(Icons.Filled.Settings, "Ajustes", tint = Color.White)
+            Box {
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "Mais opções", tint = Color.White) }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Ordenar de A a Z") }, leadingIcon = { Icon(Icons.Filled.List, null) },
+                        onClick = { menuOpen = false; vm.sortDrawerAlphabetically() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Nova aba") }, leadingIcon = { Icon(Icons.Filled.Add, null) },
+                        onClick = { menuOpen = false; onEditTab(null) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Apps ocultos") }, leadingIcon = { Icon(Icons.Filled.Lock, null) },
+                        onClick = { menuOpen = false; onHiddenApps() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (focusActive) "Desligar modo foco" else "Ligar modo foco") },
+                        leadingIcon = { Icon(Icons.Filled.Star, null) },
+                        onClick = { menuOpen = false; onToggleFocus() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Ajustes") }, leadingIcon = { Icon(Icons.Filled.Settings, null) },
+                        onClick = { menuOpen = false; onOpenSettings() },
+                    )
+                }
             }
         }
 
-        // Barra de seleção múltipla
-        AnimatedVisibility(
-            selection != null,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
+        // Abas
+        AnimatedVisibility(!searching && tabs.size > 1, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                items(tabs, key = { t -> tabKey(t) }) { t ->
+                    val selected = tabKey(t) == tabKey(tab)
+                    val bg by animateColorAsState(if (selected) Glass.Accent.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f), label = "tab")
+                    val label = when (t) { Tab.All -> "Todos"; is Tab.Category -> t.name; is Tab.Custom -> t.tab.name }
+                    Text(
+                        label, color = Color.White, fontSize = 14.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(bg)
+                            .combinedClickable(
+                                onClick = { tab = t },
+                                onLongClick = { if (t is Tab.Custom) onEditTab(t.tab) },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+                item {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).clickable { onEditTab(null) },
+                    ) { Icon(Icons.Filled.Add, "Nova aba", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                }
+            }
+        }
+
+        // Seleção múltipla
+        AnimatedVisibility(selection != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             val n = selection?.size ?: 0
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
                     .fillMaxWidth()
                     .glass(RoundedCornerShape(22.dp), strength = 1.2f)
                     .padding(horizontal = 8.dp),
             ) {
                 IconButton(onClick = onCancelSelection) { Icon(Icons.Filled.Close, "Cancelar", tint = Color.White) }
                 Text("$n selecionado${if (n == 1) "" else "s"}", color = Color.White, modifier = Modifier.weight(1f))
-                TextButton(onClick = onNewFolderFromSelection, enabled = n > 0) {
-                    Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Pasta", color = Color.White)
-                }
+                TextButton(onClick = onNewFolderFromSelection, enabled = n > 0) { Text("Pasta", color = Color.White) }
                 TextButton(onClick = onMoveSelectionToFolder, enabled = n > 0 && state.folders.isNotEmpty()) {
                     Icon(Icons.Filled.Create, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Mover", color = Color.White)
                 }
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        val gridModifier = Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .nestedScroll(drawer.nestedScroll)
-            .padding(horizontal = 10.dp)
-            .graphicsLayer { alpha = (drawer.progress * 1.4f).coerceIn(0f, 1f) }
-
-        val drawerGrid = rememberLazyGridState()
-        LaunchedEffect(drawerGrid) {
-            snapshotFlow { drawerGrid.firstVisibleItemScrollOffset + drawerGrid.firstVisibleItemIndex * 100000 }
-                .collect { Backdrop.bump() }
-        }
-        val indexOf = remember(state.drawer) { state.drawer.withIndex().associate { it.value to it.index } }
-        val cols = s.drawerColumns
-        // Entrada em cascata: cada linha chega um pouquinho depois da anterior
-        val stagger: (Int) -> Modifier = { index ->
-            Modifier.graphicsLayer {
-                val row = ((index - drawerGrid.firstVisibleItemIndex) / cols).coerceIn(0, 8)
-                val d = row * 0.055f
-                val local = ((drawer.progress - d) / (1f - d)).coerceIn(0f, 1f)
-                val e = 1f - (1f - local) * (1f - local) * (1f - local)
-                translationY = (1f - e) * (36f + row * 18f)
-                alpha = e
             }
         }
 
@@ -242,24 +367,89 @@ fun DrawerScreen(
             if (selection != null) { if (Ids.isApp(id)) onToggleSelect(id) } else onItemMenu(id)
         }
 
-        if (!searching) {
+        // Sugestões (mais usados/recentes)
+        AnimatedVisibility(
+            !searching && tabKey(tab) == "all" && s.showSuggestions && selection == null && suggestions.size >= 2,
+            enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut(),
+        ) {
+            Column(Modifier.padding(horizontal = 10.dp)) {
+                Text("SUGESTÕES", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, letterSpacing = 1.sp, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    suggestions.forEach { id ->
+                        val rect = remember { arrayOf(Rect()) }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .onGloballyPositioned { c -> c.boundsInWindow().let { rect[0] = Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) } }
+                                .clip(RoundedCornerShape(16.dp))
+                                .combinedClickable(onClick = { onTap(id, rect[0]) }, onLongClick = { onLong(id) })
+                                .padding(vertical = 6.dp),
+                        ) { ItemTile(id, env, s.iconSizeDp.dp, s.showLabels) }
+                    }
+                    repeat((s.drawerColumns - suggestions.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
+                }
+                Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+            }
+        }
+
+        // Grade com degradê no topo (os ícones somem suavemente ao rolar)
+        val gridModifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .onGloballyPositioned { gridTop = it.boundsInWindow().top }
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = (drawer.progress * 1.4f).coerceIn(0f, 1f) }
+            .drawWithContent {
+                drawContent()
+                val fade = 22.dp.toPx()
+                drawRect(
+                    Brush.verticalGradient(0f to Color.Transparent, fade / size.height to Color.Black),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            .nestedScroll(drawer.nestedScroll)
+            .padding(horizontal = 10.dp)
+
+        if (searching) {
+            SearchResults(state, env, query, focusActive, onTap, onLong, gridModifier)
+        } else {
+            val drawerGrid = rememberLazyGridState()
+            LaunchedEffect(drawerGrid) {
+                snapshotFlow { drawerGrid.firstVisibleItemScrollOffset + drawerGrid.firstVisibleItemIndex * 100000 }
+                    .collect { Backdrop.bump() }
+            }
+            val isAll = tabKey(tab) == "all"
+            val items = if (isAll) state.drawer else tabItems
+            val indexOf = remember(items) { items.withIndex().associate { it.value to it.index } }
+            val cols = s.drawerColumns
             ReorderableGrid(
-                items = state.drawer,
-                columns = s.drawerColumns,
+                items = items,
+                columns = cols,
                 gridState = drawerGrid,
-                reorderEnabled = selection == null,
+                reorderEnabled = selection == null && isAll,
                 modifier = gridModifier,
                 verticalSpacing = 18.dp,
                 onMove = vm::moveDrawer,
                 onDragFinished = vm::commit,
                 onTap = onTap,
                 onLongPress = onLong,
-                // Arraste um app e segure em cima de outro (ou de uma pasta) para juntar
-                canMerge = { dragged, target -> Ids.isApp(dragged) && dragged != target },
+                canMerge = if (isAll) { d, t -> Ids.isApp(d) && d != t } else null,
                 onMerge = onMergeToFolder,
                 highlightColor = Glass.Accent,
+                detach = if (selection == null) detach else null,
             ) { id, _, _ ->
-                Box(stagger(indexOf[id] ?: 0)) {
+                Box(
+                    Modifier
+                        .padding(top = if ((indexOf[id] ?: 0) < cols) 10.dp else 0.dp)
+                        .graphicsLayer {
+                            // Entrada em cascata ao abrir
+                            val row = (((indexOf[id] ?: 0) - drawerGrid.firstVisibleItemIndex) / cols).coerceIn(0, 8)
+                            val d = row * 0.055f
+                            val local = ((drawer.progress - d) / (1f - d)).coerceIn(0f, 1f)
+                            val e = 1f - (1f - local) * (1f - local) * (1f - local)
+                            translationY = (1f - e) * (36f + row * 18f)
+                            alpha = e
+                        }
+                ) {
                     ItemTile(
                         id, env, s.iconSizeDp.dp, s.showLabels,
                         selected = selection?.contains(id) == true,
@@ -267,28 +457,155 @@ fun DrawerScreen(
                     )
                 }
             }
-        } else {
-            if (results.isEmpty()) {
-                Text(
-                    "Nenhum app encontrado",
-                    color = Color.White.copy(alpha = 0.7f),
-                    modifier = Modifier.padding(24.dp).align(Alignment.CenterHorizontally),
-                )
-            }
-            ReorderableGrid(
-                items = results,
-                columns = s.drawerColumns,
-                gridState = rememberLazyGridState(),
-                reorderEnabled = false,
-                modifier = gridModifier,
-                verticalSpacing = 18.dp,
-                onMove = { _, _ -> },
-                onDragFinished = {},
-                onTap = onTap,
-                onLongPress = onLong,
-            ) { id, _, _ ->
-                ItemTile(id, env, s.iconSizeDp.dp, s.showLabels)
-            }
         }
     }
 }
+
+private fun searchApps(state: LauncherState, query: String, focusActive: Boolean): List<String> {
+    if (query.isBlank()) return emptyList()
+    val q = query.norm()
+    return state.apps.values
+        .filter { it.key !in state.hidden && !(focusActive && it.key in state.settings.focusApps) && it.label.norm().contains(q) }
+        .sortedWith(compareBy({ !it.label.norm().startsWith(q) }, { it.label.lowercase() }))
+        .map { Ids.app(it.key) }
+}
+
+/** Busca universal: apps, calculadora, contatos, ajustes do sistema e web. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SearchResults(
+    state: LauncherState,
+    env: TileEnv,
+    query: String,
+    focusActive: Boolean,
+    onTap: (String, Rect) -> Unit,
+    onLong: (String) -> Unit,
+    modifier: Modifier,
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val s = state.settings
+    val apps = remember(query, state.apps, state.hidden, focusActive) { searchApps(state, query, focusActive) }
+    val calc = remember(query) { if (Calculator.looksLikeMath(query)) Calculator.eval(query) else null }
+    val settingsHits = remember(query) { SettingsShortcuts.search(query) }
+    var permTick by remember { mutableIntStateOf(0) }
+    val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
+    val contacts by produceState<List<ContactResult>>(emptyList(), query, permTick, s.searchContacts) {
+        value = if (s.searchContacts) withContext(Dispatchers.IO) { Contacts.search(context, query) } else emptyList()
+    }
+
+    LazyColumn(modifier, contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)) {
+        if (calc != null) {
+            item {
+                ResultCard(onClick = { clipboard.setText(AnnotatedString(Calculator.format(calc))) }) {
+                    Column {
+                        Text(query, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                        Text("= ${Calculator.format(calc)}", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Light)
+                        Text("Toque para copiar", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        if (apps.isNotEmpty()) {
+            item { SectionLabel("Apps") }
+            items(apps.chunked(s.drawerColumns), key = { it.first() }) { row ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    row.forEach { id ->
+                        val rect = remember { arrayOf(Rect()) }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .onGloballyPositioned { c -> c.boundsInWindow().let { rect[0] = Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) } }
+                                .clip(RoundedCornerShape(16.dp))
+                                .combinedClickable(onClick = { onTap(id, rect[0]) }, onLongClick = { onLong(id) })
+                                .padding(vertical = 4.dp),
+                        ) { ItemTile(id, env, s.iconSizeDp.dp, s.showLabels) }
+                    }
+                    repeat(s.drawerColumns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+        if (s.searchContacts) {
+            if (!context.granted(Manifest.permission.READ_CONTACTS)) {
+                item {
+                    ResultCard(onClick = { askContacts.launch(Manifest.permission.READ_CONTACTS) }) {
+                        ResultRow(Icons.Filled.Person, "Permitir buscar nos contatos", null)
+                    }
+                }
+            } else if (contacts.isNotEmpty()) {
+                item { SectionLabel("Contatos") }
+                items(contacts, key = { "c${it.id}" }) { c ->
+                    ResultCard(onClick = { Contacts.open(context, c.id) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { ResultRow(Icons.Filled.Person, c.name, c.phone) }
+                            if (c.phone != null) {
+                                IconButton(onClick = { Contacts.call(context, c.phone) }) { Icon(Icons.Filled.Call, "Ligar", tint = Color.White) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (settingsHits.isNotEmpty()) {
+            item { SectionLabel("Ajustes do sistema") }
+            items(settingsHits, key = { "s${it.action}" }) { st ->
+                ResultCard(onClick = { SystemActions.openSettingsAction(context, st.action) }) {
+                    ResultRow(Icons.Filled.Settings, st.label, null)
+                }
+            }
+        }
+        if (s.searchWeb) {
+            item { SectionLabel("Internet") }
+            item {
+                ResultCard(onClick = { SystemActions.webSearch(context, query) }) {
+                    ResultRow(Icons.Filled.Search, "Buscar \"$query\" na web", null)
+                }
+            }
+            item {
+                ResultCard(onClick = { SystemActions.playStoreSearch(context, query) }) {
+                    ResultRow(Icons.Filled.ShoppingCart, "Buscar \"$query\" na Play Store", null)
+                }
+            }
+        }
+        if (apps.isEmpty() && calc == null && settingsHits.isEmpty() && !s.searchWeb) {
+            item { Text("Nada encontrado", color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(24.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text.uppercase(), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, letterSpacing = 1.sp,
+        modifier = Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun ResultCard(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.White.copy(alpha = 0.08f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) { content() }
+}
+
+@Composable
+private fun ResultRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String?) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(36.dp).clip(CircleShape).background(Glass.Accent.copy(alpha = 0.3f)),
+        ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(title, color = Color.White, fontSize = 15.sp)
+            if (subtitle != null) Text(subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+        }
+    }
+}
+

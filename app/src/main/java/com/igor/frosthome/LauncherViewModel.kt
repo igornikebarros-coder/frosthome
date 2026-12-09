@@ -4,14 +4,18 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.igor.frosthome.data.AppRepository
+import com.igor.frosthome.data.DrawerTab
 import com.igor.frosthome.data.Folder
 import com.igor.frosthome.data.FolderShape
 import com.igor.frosthome.data.FolderStyle
+import com.igor.frosthome.data.HomeGrid
+import com.igor.frosthome.data.HomeItem
+import com.igor.frosthome.data.IconOverride
 import com.igor.frosthome.data.Ids
+import com.igor.frosthome.data.LaunchStats
 import com.igor.frosthome.data.LauncherState
 import com.igor.frosthome.data.Settings
 import com.igor.frosthome.data.Store
-import com.igor.frosthome.data.WidgetEntry
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,16 +31,20 @@ const val MAX_DOCK = 7
 class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = AppRepository(app)
     private val store = Store(app)
+    val launchStats = LaunchStats(app)
 
     private val _state = MutableStateFlow(LauncherState())
     val state: StateFlow<LauncherState> = _state.asStateFlow()
 
-    /** Disparado quando o botão Home é pressionado com a launcher já aberta. */
     private val _homePressed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val homePressed = _homePressed.asSharedFlow()
     fun onHomePressed() { _homePressed.tryEmit(Unit) }
 
+    /** Página da tela inicial visível agora (onde entram widgets novos). */
+    var currentPage = 0
+
     private var firstRun = false
+    private var loadJob: Job? = null
 
     init {
         val saved = store.load()
@@ -45,71 +53,100 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             drawer = saved.drawer,
             folders = saved.folders,
             home = saved.home,
+            pageCount = saved.pageCount,
             dock = saved.dock,
-            widgets = saved.widgets,
             settings = saved.settings,
+            hidden = saved.hidden,
+            tabs = saved.tabs,
+            overrides = saved.overrides,
         )
         refresh()
         repo.listen { refresh() }
     }
 
-    override fun onCleared() {
-        repo.stop()
-    }
-
-    private var loadJob: Job? = null
+    override fun onCleared() = repo.stop()
 
     fun refresh() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            val apps = repo.loadApps(_state.value.settings)
+            val apps = repo.loadApps(_state.value.settings, _state.value.overrides)
             mutate { reconcile(it.copy(apps = apps, loaded = true)) }
             if (firstRun) {
                 firstRun = false
-                seedDock()
+                seed()
             }
         }
     }
 
-    // ---------- núcleo ----------
+    // ================= núcleo =================
 
     private fun mutate(persist: Boolean = true, block: (LauncherState) -> LauncherState) {
         _state.update(block)
         if (persist && _state.value.loaded) store.save(_state.value)
     }
 
-    /** Mantém tudo consistente: remove apps desinstalados, tira da gaveta apps que estão em pastas, adiciona apps novos. */
+    fun commit() = mutate { it }
+
+    /** Mantém tudo consistente depois de qualquer mudança. */
     private fun reconcile(s: LauncherState): LauncherState {
         if (s.apps.isEmpty()) return s
-        val folders = s.folders.mapValues { (_, f) -> f.copy(apps = f.apps.filter { it in s.apps }.distinct()) }
+        val cols = s.settings.homeColumns
+        val rows = s.settings.homeRows
+        val visible = { key: String -> key in s.apps && key !in s.hidden }
+
+        val folders = s.folders.mapValues { (_, f) -> f.copy(apps = f.apps.filter(visible).distinct()) }
             .filterValues { it.apps.isNotEmpty() }
         val inFolder = folders.values.flatMap { it.apps }.toSet()
 
         fun validTop(id: String) = when {
             Ids.isFolder(id) -> Ids.raw(id) in folders
-            else -> Ids.raw(id).let { it in s.apps && it !in inFolder }
+            Ids.isApp(id) -> Ids.raw(id).let { visible(it) && it !in inFolder }
+            else -> false
         }
-
         val kept = s.drawer.filter(::validTop).distinct()
         val present = kept.toSet()
         val newFolders = folders.keys.map(Ids::folder).filter { it !in present }
         val newApps = s.apps.values.sortedBy { it.label.lowercase() }
             .map { Ids.app(it.key) }
-            .filter { it !in present && Ids.raw(it) !in inFolder }
+            .filter { it !in present && Ids.raw(it) !in inFolder && Ids.raw(it) !in s.hidden }
 
         fun validPlaced(id: String) = when {
             Ids.isFolder(id) -> Ids.raw(id) in folders
-            else -> Ids.raw(id) in s.apps
+            Ids.isApp(id) -> visible(Ids.raw(id))
+            else -> true // widgets e widgets da FrostHome
         }
+
+        // Garante que cada item cabe na grade (se a grade diminuir, reposiciona)
+        var pages = s.pageCount
+        val fixed = mutableListOf<HomeItem>()
+        for (it in s.home.filter { validPlaced(it.id) }.distinctBy { it.id }.sortedBy { it.page }) {
+            val w = it.w.coerceIn(1, cols)
+            val h = it.h.coerceIn(1, rows)
+            val page = it.page.coerceAtLeast(0)
+            val placed = when {
+                HomeGrid.fits(fixed, page, it.x, it.y, w, h, cols, rows) -> it.copy(page = page, w = w, h = h)
+                else -> HomeGrid.nearestFree(fixed, page, it.x, it.y, w, h, cols, rows)?.let { p -> it.copy(page = page, x = p.first, y = p.second, w = w, h = h) }
+                    ?: (0 until pages).firstNotNullOfOrNull { pg ->
+                        HomeGrid.findFree(fixed, pg, w, h, cols, rows)?.let { p -> it.copy(page = pg, x = p.first, y = p.second, w = w, h = h) }
+                    }
+                    ?: it.copy(page = pages++, x = 0, y = 0, w = w, h = h)
+            }
+            fixed += placed
+        }
+        pages = maxOf(pages, (fixed.maxOfOrNull { it.page } ?: 0) + 1)
+
         return s.copy(
             folders = folders,
             drawer = kept + newFolders + newApps,
-            home = s.home.filter(::validPlaced).distinct(),
-            dock = s.dock.filter(::validPlaced).distinct().take(s.settings.dockMaxIcons.coerceAtMost(MAX_DOCK)),
+            home = fixed,
+            pageCount = pages,
+            dock = s.dock.filter { validPlaced(it) && Ids.isIcon(it) }.distinct()
+                .take(s.settings.dockMaxIcons.coerceAtMost(MAX_DOCK)),
+            tabs = s.tabs.map { t -> t.copy(apps = t.apps.filter { it in s.apps }) },
         )
     }
 
-    private fun seedDock() {
+    private fun seed() {
         val wanted = listOf("dialer", "phone", "contacts", "messag", "mms", "chrome", "browser", "camera")
         val picks = mutableListOf<String>()
         val apps = _state.value.apps.values
@@ -117,37 +154,129 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             val hit = apps.firstOrNull { w in it.packageName.lowercase() && Ids.app(it.key) !in picks }
             if (hit != null && picks.size < 4) picks += Ids.app(hit.key)
         }
-        mutate { it.copy(dock = picks) }
+        mutate { s ->
+            val cols = s.settings.homeColumns
+            val home = if (s.home.none { it.id == Ids.SEARCH }) {
+                val pos = HomeGrid.findFree(s.home, 0, cols, 1, cols, s.settings.homeRows)
+                if (pos != null) s.home + HomeItem(Ids.SEARCH, 0, pos.first, pos.second, cols, 1) else s.home
+            } else s.home
+            s.copy(dock = picks, home = home)
+        }
     }
 
-    // ---------- reordenar ----------
+    // ================= gaveta =================
 
     fun moveDrawer(from: Int, to: Int) = mutate(persist = false) { it.copy(drawer = it.drawer.move(from, to)) }
-    fun moveHome(from: Int, to: Int) = mutate(persist = false) { it.copy(home = it.home.move(from, to)) }
+    fun sortDrawerAlphabetically() = mutate { s -> s.copy(drawer = s.drawer.sortedBy { label(s, it).lowercase() }) }
+
+    fun mergeInDrawer(draggedId: String, targetId: String): String? {
+        if (!Ids.isApp(draggedId) || draggedId == targetId) return null
+        val dragged = Ids.raw(draggedId)
+        return when {
+            Ids.isFolder(targetId) -> Ids.raw(targetId).also { addToFolder(it, listOf(dragged)) }
+            Ids.isApp(targetId) -> createFolder(listOf(Ids.raw(targetId), dragged), "Pasta", anchor = Ids.raw(targetId))
+            else -> null
+        }
+    }
+
+    // ================= tela inicial =================
+
+    private fun grid() = _state.value.settings.let { it.homeColumns to it.homeRows }
+
+    /** Coloca na primeira vaga (página atual primeiro). Cria página nova se precisar. */
+    fun addToHome(id: String, w: Int = 1, h: Int = 1) = mutate { s ->
+        if (s.home.any { it.id == id }) return@mutate s
+        val (cols, rows) = s.settings.homeColumns to s.settings.homeRows
+        val ww = w.coerceIn(1, cols)
+        val hh = h.coerceIn(1, rows)
+        val order = listOf(currentPage.coerceIn(0, s.pageCount - 1)) + (0 until s.pageCount).filter { it != currentPage }
+        for (pg in order) {
+            val pos = HomeGrid.findFree(s.home, pg, ww, hh, cols, rows, preferBottom = ww == 1 && hh == 1)
+            if (pos != null) return@mutate s.copy(home = s.home + HomeItem(id, pg, pos.first, pos.second, ww, hh))
+        }
+        s.copy(home = s.home + HomeItem(id, s.pageCount, 0, 0, ww, hh), pageCount = s.pageCount + 1)
+    }
+
+    /** Solta um item numa célula específica (arrastar). Se a vaga estiver ocupada, usa a livre mais próxima. */
+    fun placeOnHome(id: String, page: Int, x: Int, y: Int, w: Int = 1, h: Int = 1) = mutate { s ->
+        val (cols, rows) = s.settings.homeColumns to s.settings.homeRows
+        val existing = s.home.firstOrNull { it.id == id }
+        val ww = (existing?.w ?: w).coerceIn(1, cols)
+        val hh = (existing?.h ?: h).coerceIn(1, rows)
+        val pages = maxOf(s.pageCount, page + 1)
+        val pos = if (HomeGrid.fits(s.home, page, x, y, ww, hh, cols, rows, exclude = id)) x to y
+        else HomeGrid.nearestFree(s.home, page, x, y, ww, hh, cols, rows, exclude = id) ?: return@mutate s
+        val item = HomeItem(id, page, pos.first, pos.second, ww, hh)
+        s.copy(home = s.home.filterNot { it.id == id } + item, dock = s.dock - id, pageCount = pages)
+    }
+
+    fun resizeHome(id: String, w: Int, h: Int, persist: Boolean = true): Boolean {
+        val s = _state.value
+        val (cols, rows) = grid()
+        val it = s.home.firstOrNull { x -> x.id == id } ?: return false
+        if (!HomeGrid.fits(s.home, it.page, it.x, it.y, w, h, cols, rows, exclude = id)) return false
+        mutate(persist) { st -> st.copy(home = st.home.map { if (it.id == id) it.copy(w = w, h = h) else it }) }
+        return true
+    }
+
+    fun removeFromHome(id: String) = mutate { s -> s.copy(home = s.home.filterNot { it.id == id }) }
+
+    /** App da tela inicial solto em cima de outro: vira pasta (ou entra na pasta). */
+    fun homeMerge(draggedId: String, targetId: String): String? {
+        if (!Ids.isApp(draggedId) || draggedId == targetId) return null
+        val s = _state.value
+        val target = s.home.firstOrNull { it.id == targetId } ?: return null
+        val dragged = Ids.raw(draggedId)
+        return when {
+            Ids.isFolder(targetId) -> {
+                val fid = Ids.raw(targetId)
+                addToFolder(fid, listOf(dragged))
+                mutate { st -> st.copy(home = st.home.filterNot { it.id == draggedId }, dock = st.dock - draggedId) }
+                fid
+            }
+            Ids.isApp(targetId) -> {
+                val fid = createFolder(listOf(Ids.raw(targetId), dragged), "Pasta", anchor = Ids.raw(targetId))
+                mutate { st ->
+                    st.copy(
+                        home = st.home.filterNot { it.id == draggedId || it.id == targetId } +
+                            HomeItem(Ids.folder(fid), target.page, target.x, target.y),
+                        dock = st.dock - draggedId,
+                    )
+                }
+                fid
+            }
+            else -> null
+        }
+    }
+
+    fun addPage() = mutate { s -> s.copy(pageCount = s.pageCount + 1) }
+
+    fun removePage(page: Int) = mutate { s ->
+        if (s.pageCount <= 1) return@mutate s
+        s.copy(
+            home = s.home.filter { it.page != page }.map { if (it.page > page) it.copy(page = it.page - 1) else it },
+            pageCount = s.pageCount - 1,
+        )
+    }
+
+    fun addWidget(widgetId: Int, w: Int, h: Int) = addToHome(Ids.widget(widgetId), w, h)
+    fun removeWidget(widgetId: Int) = removeFromHome(Ids.widget(widgetId))
+
+    // ================= dock =================
+
     fun moveDock(from: Int, to: Int) = mutate(persist = false) { it.copy(dock = it.dock.move(from, to)) }
-    fun moveInFolder(folderId: String, from: Int, to: Int) = mutate(persist = false) { s ->
-        val f = s.folders[folderId] ?: return@mutate s
-        s.copy(folders = s.folders + (folderId to f.copy(apps = f.apps.move(from, to))))
-    }
-    fun commit() = mutate { it }
-
-    fun sortDrawerAlphabetically() = mutate { s ->
-        s.copy(drawer = s.drawer.sortedBy { label(s, it).lowercase() })
-    }
-
-    // ---------- tela inicial / dock ----------
-
-    fun addToHome(id: String) = mutate { s -> if (id in s.home) s else s.copy(home = s.home + id) }
-    fun removeFromHome(id: String) = mutate { s -> s.copy(home = s.home - id) }
     fun addToDock(id: String) = mutate { s ->
-        if (id in s.dock || s.dock.size >= s.settings.dockMaxIcons) s else s.copy(dock = s.dock + id, home = s.home - id)
+        if (id in s.dock || s.dock.size >= s.settings.dockMaxIcons) s
+        else s.copy(dock = s.dock + id, home = s.home.filterNot { it.id == id })
     }
     fun removeFromDock(id: String) = mutate { s -> s.copy(dock = s.dock - id) }
-    fun dockToHome(id: String) = mutate { s -> s.copy(dock = s.dock - id, home = if (id in s.home) s.home else s.home + id) }
+    fun dockToHome(id: String) {
+        removeFromDock(id)
+        addToHome(id)
+    }
 
-    // ---------- pastas ----------
+    // ================= pastas =================
 
-    /** Cria uma pasta com os apps escolhidos. Ela ocupa o lugar do primeiro app na gaveta, e os apps saem da lista. */
     fun createFolder(
         appKeys: List<String>,
         name: String,
@@ -158,7 +287,6 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val id = UUID.randomUUID().toString().take(8)
         mutate { s ->
             val keys = appKeys.distinct()
-            // Se o app já estava em outra pasta, sai dela
             val cleaned = s.folders.mapValues { (_, f) -> f.copy(apps = f.apps - keys.toSet()) }
             val folder = Folder(
                 id = id,
@@ -176,27 +304,20 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         return id
     }
 
-    /** App arrastado e solto em cima de outro item da gaveta → cria/usa pasta. Retorna o id da pasta. */
-    fun mergeInDrawer(draggedId: String, targetId: String): String? {
-        if (!Ids.isApp(draggedId) || draggedId == targetId) return null
-        val dragged = Ids.raw(draggedId)
-        return when {
-            Ids.isFolder(targetId) -> Ids.raw(targetId).also { addToFolder(it, listOf(dragged)) }
-            Ids.isApp(targetId) -> createFolder(listOf(Ids.raw(targetId), dragged), "Pasta", anchor = Ids.raw(targetId))
-            else -> null
-        }
-    }
-
     fun addToFolder(folderId: String, appKeys: List<String>) = mutate { s ->
-        val target = s.folders[folderId] ?: return@mutate s
+        if (folderId !in s.folders) return@mutate s
         val keys = appKeys.toSet()
         val cleaned = s.folders.mapValues { (fid, f) ->
             if (fid == folderId) f.copy(apps = (f.apps + appKeys).distinct()) else f.copy(apps = f.apps - keys)
         }
-        target.let { reconcile(s.copy(folders = cleaned)) }
+        reconcile(s.copy(folders = cleaned))
     }
 
-    /** Tira o app da pasta e devolve à gaveta logo depois da pasta. */
+    fun moveInFolder(folderId: String, from: Int, to: Int) = mutate(persist = false) { s ->
+        val f = s.folders[folderId] ?: return@mutate s
+        s.copy(folders = s.folders + (folderId to f.copy(apps = f.apps.move(from, to))))
+    }
+
     fun removeFromFolder(folderId: String, appKey: String) = mutate { s ->
         val f = s.folders[folderId] ?: return@mutate s
         val folders = s.folders + (folderId to f.copy(apps = f.apps - appKey))
@@ -206,7 +327,6 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         reconcile(s.copy(folders = folders, drawer = drawer))
     }
 
-    /** Desfaz a pasta: os apps voltam para a gaveta no lugar dela. */
     fun dissolveFolder(folderId: String) = mutate { s ->
         val f = s.folders[folderId] ?: return@mutate s
         val drawer = s.drawer.toMutableList()
@@ -221,21 +341,30 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         s.copy(folders = s.folders + (folderId to change(f)))
     }
 
-    // ---------- widgets / ajustes ----------
+    // ================= ocultos / abas / ícones =================
 
-    fun addWidget(id: Int) = mutate { s ->
-        if (s.widgets.any { it.id == id }) s else s.copy(widgets = s.widgets + WidgetEntry(id))
+    fun hideApps(keys: Collection<String>) = mutate { s ->
+        val ids = keys.map(Ids::app).toSet()
+        reconcile(s.copy(hidden = s.hidden + keys, home = s.home.filterNot { it.id in ids }, dock = s.dock - ids))
     }
-    fun removeWidget(id: Int) = mutate { s -> s.copy(widgets = s.widgets.filterNot { it.id == id }) }
-    fun resizeWidget(id: Int, heightDp: Int, widthPct: Int, persist: Boolean) = mutate(persist) { s ->
-        s.copy(widgets = s.widgets.map {
-            if (it.id == id) it.copy(heightDp = heightDp, widthPct = widthPct.coerceIn(25, 100)) else it
-        })
+
+    fun unhideApps(keys: Collection<String>) = mutate { s -> reconcile(s.copy(hidden = s.hidden - keys.toSet())) }
+
+    fun saveTab(id: String?, name: String, apps: List<String>) = mutate { s ->
+        val tab = DrawerTab(id ?: UUID.randomUUID().toString().take(8), name.ifBlank { "Aba" }, apps)
+        s.copy(tabs = if (id != null && s.tabs.any { it.id == id }) s.tabs.map { if (it.id == id) tab else it } else s.tabs + tab)
     }
-    fun moveWidget(id: Int, delta: Int) = mutate { s ->
-        val i = s.widgets.indexOfFirst { it.id == id }
-        if (i < 0) s else s.copy(widgets = s.widgets.move(i, (i + delta).coerceIn(0, s.widgets.lastIndex)))
+
+    fun deleteTab(id: String) = mutate { s -> s.copy(tabs = s.tabs.filterNot { it.id == id }) }
+
+    fun setOverride(appKey: String, o: IconOverride?) {
+        mutate { s ->
+            s.copy(overrides = if (o == null || o.isEmpty) s.overrides - appKey else s.overrides + (appKey to o))
+        }
+        refresh()
     }
+
+    // ================= ajustes / backup =================
 
     fun updateSettings(change: (Settings) -> Settings) {
         val before = _state.value.settings
@@ -243,7 +372,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (before.iconKey() != _state.value.settings.iconKey()) refresh()
     }
 
-    // ---------- util ----------
+    fun export(full: Boolean): String = store.export(_state.value, full)
+
+    fun import(json: String): Boolean {
+        val next = store.import(json, _state.value) ?: return false
+        mutate { reconcile(next) }
+        refresh()
+        return true
+    }
+
+    fun recordLaunch(appKey: String) = launchStats.record(appKey)
 
     fun label(s: LauncherState, id: String): String = when {
         Ids.isFolder(id) -> s.folders[Ids.raw(id)]?.name ?: ""

@@ -3,112 +3,167 @@ package com.igor.frosthome.data
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.ceil
 
-/** Guarda o layout em SharedPreferences (JSON simples, sem dependências extras). */
+/** Guarda tudo em SharedPreferences (JSON simples). Também exporta/importa temas e backups. */
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("frosthome", Context.MODE_PRIVATE)
 
     data class Saved(
         val drawer: List<String>,
         val folders: Map<String, Folder>,
-        val home: List<String>,
+        val home: List<HomeItem>,
+        val pageCount: Int,
         val dock: List<String>,
-        val widgets: List<WidgetEntry>,
         val settings: Settings,
+        val hidden: Set<String>,
+        val tabs: List<DrawerTab>,
+        val overrides: Map<String, IconOverride>,
         val firstRun: Boolean,
     )
 
     fun load(): Saved {
         val firstRun = !prefs.contains("drawer")
+        val settingsJson = JSONObject(prefs.getString("settings", "{}") ?: "{}")
+        val settings = settingsFrom(settingsJson)
+        val home: List<HomeItem>
+        val pages: Int
+        if (prefs.contains("homeItems")) {
+            home = homeFrom(JSONArray(prefs.getString("homeItems", "[]") ?: "[]"))
+            pages = prefs.getInt("pageCount", 1)
+        } else {
+            home = migrateHome(settings, settingsJson.optBoolean("showClock", true), firstRun)
+            pages = 1
+        }
         return Saved(
             drawer = strings(prefs.getString("drawer", "[]")),
-            folders = folders(prefs.getString("folders", "[]")),
-            home = strings(prefs.getString("home", "[]")),
+            folders = foldersFrom(JSONArray(prefs.getString("folders", "[]") ?: "[]")),
+            home = home,
+            pageCount = pages.coerceAtLeast(1),
             dock = strings(prefs.getString("dock", "[]")),
-            widgets = widgets(prefs.getString("widgets", "[]")),
-            settings = settings(prefs.getString("settings", "{}")),
+            settings = settings,
+            hidden = strings(prefs.getString("hidden", "[]")).toSet(),
+            tabs = tabsFrom(JSONArray(prefs.getString("tabs", "[]") ?: "[]")),
+            overrides = overridesFrom(JSONObject(prefs.getString("overrides", "{}") ?: "{}")),
             firstRun = firstRun,
         )
+    }
+
+    /** Converte o layout antigo (lista de apps + widgets empilhados) para a grade livre. */
+    private fun migrateHome(s: Settings, showClock: Boolean, firstRun: Boolean): List<HomeItem> {
+        val cols = s.homeColumns
+        val rows = s.homeRows
+        val items = mutableListOf<HomeItem>()
+        if (showClock || firstRun) items += HomeItem(Ids.CLOCK, 0, 0, 0, cols, 2)
+        // widgets antigos
+        runCatching {
+            val a = JSONArray(prefs.getString("widgets", "[]") ?: "[]")
+            for (i in 0 until a.length()) {
+                val v = a.get(i)
+                val (id, hDp) = when (v) {
+                    is JSONObject -> v.getInt("id") to v.optInt("h", 0)
+                    is Number -> v.toInt() to 0
+                    else -> continue
+                }
+                val h = if (hDp > 0) ceil(hDp / 90.0).toInt().coerceIn(1, rows) else 2
+                val pos = HomeGrid.findFree(items, 0, cols, h, cols, rows) ?: continue
+                items += HomeItem(Ids.widget(id), 0, pos.first, pos.second, cols, h)
+            }
+        }
+        // apps antigos: nas linhas de baixo, em ordem de leitura
+        val apps = strings(prefs.getString("home", "[]"))
+        val appRows = ceil(apps.size / cols.toDouble()).toInt()
+        apps.forEachIndexed { i, id ->
+            val x = i % cols
+            val y = rows - appRows + i / cols
+            if (HomeGrid.fits(items, 0, x, y, 1, 1, cols, rows)) items += HomeItem(id, 0, x, y)
+            else HomeGrid.findFree(items, 0, 1, 1, cols, rows, preferBottom = true)?.let { items += HomeItem(id, 0, it.first, it.second) }
+        }
+        return items
     }
 
     fun save(s: LauncherState) {
         prefs.edit()
             .putString("drawer", JSONArray(s.drawer).toString())
-            .putString("home", JSONArray(s.home).toString())
             .putString("dock", JSONArray(s.dock).toString())
-            .putString("widgets", JSONArray().apply {
-                s.widgets.forEach { w -> put(JSONObject().put("id", w.id).put("h", w.heightDp).put("w", w.widthPct)) }
-            }.toString())
-            .putString("folders", JSONArray().apply {
-                s.folders.values.forEach { f ->
-                    put(JSONObject().apply {
-                        put("id", f.id)
-                        put("name", f.name)
-                        put("shape", f.shape.name)
-                        put("style", f.style.name)
-                        put("apps", JSONArray(f.apps))
-                    })
-                }
-            }.toString())
-            .putString("settings", JSONObject().apply {
-                val st = s.settings
-                put("uiStyle", st.uiStyle.name)
-                put("drawerColumns", st.drawerColumns)
-                put("homeColumns", st.homeColumns)
-                put("iconSizeDp", st.iconSizeDp)
-                put("showLabels", st.showLabels)
-                put("blur", st.blur)
-                put("iconPack", st.iconPack)
-                put("iconShape", st.iconShape.name)
-                put("themedIcons", st.themedIcons)
-                put("badgeStyle", st.badgeStyle.name)
-                put("showClock", st.showClock)
-                put("defaultFolderShape", st.defaultFolderShape.name)
-                put("defaultFolderStyle", st.defaultFolderStyle.name)
-                put("folderOpenMode", st.folderOpenMode.name)
-                put("folderColumns", st.folderColumns)
-                put("folderWidthPct", st.folderWidthPct)
-                put("folderHeightPct", st.folderHeightPct)
-                put("themeColors", st.themeColors.name)
-                put("liquidRefraction", st.liquidRefraction)
-                put("liquidFrost", st.liquidFrost)
-                put("liquidHighlight", st.liquidHighlight)
-                put("liquidTint", st.liquidTint)
-                put("liquidDispersion", st.liquidDispersion)
-                put("dockMaxIcons", st.dockMaxIcons)
-                put("dockCorner", st.dockCorner)
-                put("dockIconScale", st.dockIconScale)
-                put("dockEnabled", st.dockEnabled)
-                put("dockLabels", st.dockLabels)
-                put("dockStyle", st.dockStyle.name)
-                put("dockShape", st.dockShape.name)
-                put("doubleTap", st.doubleTap.name)
-                put("swipeDown", st.swipeDown.name)
-                put("clock24h", st.clock24h)
-            }.toString())
+            .putString("homeItems", homeJson(s.home).toString())
+            .putInt("pageCount", s.pageCount)
+            .putString("folders", foldersJson(s.folders).toString())
+            .putString("settings", settingsJson(s.settings).toString())
+            .putString("hidden", JSONArray(s.hidden.toList()).toString())
+            .putString("tabs", tabsJson(s.tabs).toString())
+            .putString("overrides", overridesJson(s.overrides).toString())
             .apply()
     }
+
+    // ---------- exportar / importar ----------
+
+    /** Tema = só o visual. Backup = visual + layout completo (widgets não vão, pois são do aparelho). */
+    fun export(s: LauncherState, fullBackup: Boolean): String {
+        val o = JSONObject()
+        o.put("type", if (fullBackup) "frosthome-backup" else "frosthome-theme")
+        o.put("version", 4)
+        o.put("settings", settingsJson(s.settings))
+        if (fullBackup) {
+            o.put("drawer", JSONArray(s.drawer))
+            o.put("dock", JSONArray(s.dock))
+            o.put("homeItems", homeJson(s.home.filterNot { Ids.isWidget(it.id) }))
+            o.put("pageCount", s.pageCount)
+            o.put("folders", foldersJson(s.folders))
+            o.put("hidden", JSONArray(s.hidden.toList()))
+            o.put("tabs", tabsJson(s.tabs))
+            o.put("overrides", overridesJson(s.overrides.mapValues { it.value.copy(image = null) }))
+        }
+        return o.toString(2)
+    }
+
+    /** Aplica um arquivo exportado sobre o estado atual. Retorna null se o arquivo não for válido. */
+    fun import(json: String, current: LauncherState): LauncherState? = runCatching {
+        val o = JSONObject(json)
+        val type = o.optString("type")
+        if (type != "frosthome-theme" && type != "frosthome-backup") return null
+        val settings = settingsFrom(o.optJSONObject("settings") ?: JSONObject())
+        if (type == "frosthome-theme") return current.copy(settings = settings)
+        val keptWidgets = current.home.filter { Ids.isWidget(it.id) }
+        current.copy(
+            settings = settings,
+            drawer = o.optJSONArray("drawer")?.let { strings(it.toString()) } ?: current.drawer,
+            dock = o.optJSONArray("dock")?.let { strings(it.toString()) } ?: current.dock,
+            home = (o.optJSONArray("homeItems")?.let(::homeFrom) ?: current.home.filterNot { Ids.isWidget(it.id) }) + keptWidgets,
+            pageCount = o.optInt("pageCount", current.pageCount).coerceAtLeast(1),
+            folders = o.optJSONArray("folders")?.let(::foldersFrom) ?: current.folders,
+            hidden = o.optJSONArray("hidden")?.let { strings(it.toString()).toSet() } ?: current.hidden,
+            tabs = o.optJSONArray("tabs")?.let(::tabsFrom) ?: current.tabs,
+            overrides = o.optJSONObject("overrides")?.let(::overridesFrom) ?: current.overrides,
+        )
+    }.getOrNull()
+
+    // ---------- JSON ----------
 
     private fun strings(json: String?): List<String> = runCatching {
         val a = JSONArray(json ?: "[]")
         List(a.length()) { a.getString(it) }
     }.getOrDefault(emptyList())
 
-    /** Aceita o formato antigo (lista de números) e o novo (objetos com altura). */
-    private fun widgets(json: String?): List<WidgetEntry> = runCatching {
-        val a = JSONArray(json ?: "[]")
-        (0 until a.length()).mapNotNull { i ->
-            when (val v = a.get(i)) {
-                is JSONObject -> WidgetEntry(v.getInt("id"), v.optInt("h", 0), v.optInt("w", 100).coerceIn(25, 100))
-                is Number -> WidgetEntry(v.toInt(), 0)
-                else -> null
-            }
-        }
-    }.getOrDefault(emptyList())
+    private fun homeJson(items: List<HomeItem>) = JSONArray().apply {
+        items.forEach { put(JSONObject().put("id", it.id).put("p", it.page).put("x", it.x).put("y", it.y).put("w", it.w).put("h", it.h)) }
+    }
 
-    private fun folders(json: String?): Map<String, Folder> = runCatching {
-        val a = JSONArray(json ?: "[]")
-        (0 until a.length()).map { i ->
+    private fun homeFrom(a: JSONArray): List<HomeItem> = (0 until a.length()).mapNotNull { i ->
+        runCatching {
+            val o = a.getJSONObject(i)
+            HomeItem(o.getString("id"), o.optInt("p", 0), o.optInt("x", 0), o.optInt("y", 0), o.optInt("w", 1).coerceAtLeast(1), o.optInt("h", 1).coerceAtLeast(1))
+        }.getOrNull()
+    }
+
+    private fun foldersJson(f: Map<String, Folder>) = JSONArray().apply {
+        f.values.forEach { x ->
+            put(JSONObject().put("id", x.id).put("name", x.name).put("shape", x.shape.name).put("style", x.style.name).put("apps", JSONArray(x.apps)))
+        }
+    }
+
+    private fun foldersFrom(a: JSONArray): Map<String, Folder> = (0 until a.length()).mapNotNull { i ->
+        runCatching {
             val o = a.getJSONObject(i)
             Folder(
                 id = o.getString("id"),
@@ -117,46 +172,161 @@ class Store(context: Context) {
                 style = enumOr(o.optString("style"), FolderStyle.Grid2),
                 apps = strings(o.optJSONArray("apps")?.toString()),
             )
-        }.associateBy { it.id }
-    }.getOrDefault(emptyMap())
+        }.getOrNull()
+    }.associateBy { it.id }
 
-    private fun settings(json: String?): Settings = runCatching {
-        val o = JSONObject(json ?: "{}")
+    private fun tabsJson(t: List<DrawerTab>) = JSONArray().apply {
+        t.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("apps", JSONArray(it.apps))) }
+    }
+
+    private fun tabsFrom(a: JSONArray): List<DrawerTab> = (0 until a.length()).mapNotNull { i ->
+        runCatching {
+            val o = a.getJSONObject(i)
+            DrawerTab(o.getString("id"), o.optString("name", "Aba"), strings(o.optJSONArray("apps")?.toString()))
+        }.getOrNull()
+    }
+
+    private fun overridesJson(m: Map<String, IconOverride>) = JSONObject().apply {
+        m.forEach { (k, v) ->
+            put(k, JSONObject().apply {
+                v.label?.let { put("label", it) }
+                v.packName?.let { put("pack", it) }
+                v.drawable?.let { put("drawable", it) }
+                v.image?.let { put("image", it) }
+            })
+        }
+    }
+
+    private fun overridesFrom(o: JSONObject): Map<String, IconOverride> = o.keys().asSequence().mapNotNull { k ->
+        runCatching {
+            val v = o.getJSONObject(k)
+            k to IconOverride(
+                label = v.optString("label").ifEmpty { null },
+                packName = v.optString("pack").ifEmpty { null },
+                drawable = v.optString("drawable").ifEmpty { null },
+                image = v.optString("image").ifEmpty { null },
+            )
+        }.getOrNull()
+    }.toMap()
+
+    private fun settingsJson(st: Settings) = JSONObject().apply {
+        put("uiStyle", st.uiStyle.name)
+        put("themeColors", st.themeColors.name)
+        put("blur", st.blur)
+        put("drawerColumns", st.drawerColumns)
+        put("homeColumns", st.homeColumns)
+        put("homeRows", st.homeRows)
+        put("iconSizeDp", st.iconSizeDp)
+        put("showLabels", st.showLabels)
+        put("pageTransition", st.pageTransition.name)
+        put("showPageDots", st.showPageDots)
+        put("todayPage", st.todayPage)
+        put("userName", st.userName)
+        put("parallax", st.parallax.name)
+        put("iconPack", st.iconPack)
+        put("iconShape", st.iconShape.name)
+        put("themedIcons", st.themedIcons)
+        put("badgeStyle", st.badgeStyle.name)
+        put("openAnimation", st.openAnimation.name)
+        put("iconSwipeUp", st.iconSwipeUp)
+        put("autoTabs", st.autoTabs)
+        put("showSuggestions", st.showSuggestions)
+        put("searchContacts", st.searchContacts)
+        put("searchWeb", st.searchWeb)
+        put("protectHidden", st.protectHidden)
+        put("clock24h", st.clock24h)
+        put("defaultFolderShape", st.defaultFolderShape.name)
+        put("defaultFolderStyle", st.defaultFolderStyle.name)
+        put("folderOpenMode", st.folderOpenMode.name)
+        put("folderColumns", st.folderColumns)
+        put("folderWidthPct", st.folderWidthPct)
+        put("folderHeightPct", st.folderHeightPct)
+        put("liquidRefraction", st.liquidRefraction)
+        put("liquidFrost", st.liquidFrost)
+        put("liquidHighlight", st.liquidHighlight)
+        put("liquidTint", st.liquidTint)
+        put("liquidDispersion", st.liquidDispersion)
+        put("liquidTouch", st.liquidTouch)
+        put("dockEnabled", st.dockEnabled)
+        put("dockStyle", st.dockStyle.name)
+        put("dockShape", st.dockShape.name)
+        put("dockMaxIcons", st.dockMaxIcons)
+        put("dockCorner", st.dockCorner)
+        put("dockLabels", st.dockLabels)
+        put("dockIconScale", st.dockIconScale)
+        put("gestures", JSONObject(st.gestures as Map<*, *>))
+        put("focusApps", JSONArray(st.focusApps.toList()))
+        put("focusManual", st.focusManual)
+        put("focusSchedule", st.focusSchedule)
+        put("focusStart", st.focusStart)
+        put("focusEnd", st.focusEnd)
+        put("focusDays", st.focusDays)
+    }
+
+    private fun settingsFrom(o: JSONObject): Settings = runCatching {
         val d = Settings()
+        // Gestos: formato novo, ou converte os ajustes antigos (toque duplo / deslizar para baixo)
+        val gestures = HashMap(d.gestures)
+        o.optJSONObject("gestures")?.let { g -> g.keys().forEach { k -> gestures[k] = g.optString(k, gestures[k] ?: "none") } }
+            ?: run {
+                when (o.optString("doubleTap")) { "None" -> gestures[Gesture.DoubleTap.name] = "none" }
+                when (o.optString("swipeDown")) {
+                    "Search" -> gestures[Gesture.SwipeDown.name] = "search"
+                    "None" -> gestures[Gesture.SwipeDown.name] = "none"
+                }
+            }
         Settings(
             uiStyle = enumOr(o.optString("uiStyle"), d.uiStyle),
+            themeColors = enumOr(o.optString("themeColors"), d.themeColors),
+            blur = o.optBoolean("blur", d.blur),
             drawerColumns = o.optInt("drawerColumns", d.drawerColumns),
             homeColumns = o.optInt("homeColumns", d.homeColumns),
+            homeRows = o.optInt("homeRows", d.homeRows),
             iconSizeDp = o.optInt("iconSizeDp", d.iconSizeDp),
             showLabels = o.optBoolean("showLabels", d.showLabels),
-            blur = o.optBoolean("blur", d.blur),
+            pageTransition = enumOr(o.optString("pageTransition"), d.pageTransition),
+            showPageDots = o.optBoolean("showPageDots", d.showPageDots),
+            todayPage = o.optBoolean("todayPage", d.todayPage),
+            userName = o.optString("userName", d.userName),
+            parallax = enumOr(o.optString("parallax"), d.parallax),
             iconPack = o.optString("iconPack", d.iconPack),
             iconShape = enumOr(o.optString("iconShape"), d.iconShape),
             themedIcons = o.optBoolean("themedIcons", d.themedIcons),
             badgeStyle = enumOr(o.optString("badgeStyle"), d.badgeStyle),
-            showClock = o.optBoolean("showClock", d.showClock),
+            openAnimation = enumOr(o.optString("openAnimation"), d.openAnimation),
+            iconSwipeUp = o.optBoolean("iconSwipeUp", d.iconSwipeUp),
+            autoTabs = o.optBoolean("autoTabs", d.autoTabs),
+            showSuggestions = o.optBoolean("showSuggestions", d.showSuggestions),
+            searchContacts = o.optBoolean("searchContacts", d.searchContacts),
+            searchWeb = o.optBoolean("searchWeb", d.searchWeb),
+            protectHidden = o.optBoolean("protectHidden", d.protectHidden),
+            clock24h = o.optBoolean("clock24h", d.clock24h),
             defaultFolderShape = enumOr(o.optString("defaultFolderShape"), d.defaultFolderShape),
             defaultFolderStyle = enumOr(o.optString("defaultFolderStyle"), d.defaultFolderStyle),
             folderOpenMode = enumOr(o.optString("folderOpenMode"), d.folderOpenMode),
             folderColumns = o.optInt("folderColumns", d.folderColumns),
             folderWidthPct = o.optInt("folderWidthPct", d.folderWidthPct),
             folderHeightPct = o.optInt("folderHeightPct", d.folderHeightPct),
-            themeColors = enumOr(o.optString("themeColors"), d.themeColors),
             liquidRefraction = o.optInt("liquidRefraction", d.liquidRefraction),
             liquidFrost = o.optInt("liquidFrost", d.liquidFrost),
             liquidHighlight = o.optInt("liquidHighlight", d.liquidHighlight),
             liquidTint = o.optInt("liquidTint", d.liquidTint),
             liquidDispersion = o.optInt("liquidDispersion", d.liquidDispersion),
-            dockMaxIcons = o.optInt("dockMaxIcons", d.dockMaxIcons),
-            dockCorner = o.optInt("dockCorner", d.dockCorner),
-            dockIconScale = o.optInt("dockIconScale", d.dockIconScale),
+            liquidTouch = o.optBoolean("liquidTouch", d.liquidTouch),
             dockEnabled = o.optBoolean("dockEnabled", d.dockEnabled),
-            dockLabels = o.optBoolean("dockLabels", d.dockLabels),
             dockStyle = enumOr(o.optString("dockStyle"), d.dockStyle),
             dockShape = enumOr(o.optString("dockShape"), d.dockShape),
-            doubleTap = enumOr(o.optString("doubleTap"), d.doubleTap),
-            swipeDown = enumOr(o.optString("swipeDown"), d.swipeDown),
-            clock24h = o.optBoolean("clock24h", d.clock24h),
+            dockMaxIcons = o.optInt("dockMaxIcons", d.dockMaxIcons),
+            dockCorner = o.optInt("dockCorner", d.dockCorner),
+            dockLabels = o.optBoolean("dockLabels", d.dockLabels),
+            dockIconScale = o.optInt("dockIconScale", d.dockIconScale),
+            gestures = gestures,
+            focusApps = strings(o.optJSONArray("focusApps")?.toString()).toSet(),
+            focusManual = o.optBoolean("focusManual", d.focusManual),
+            focusSchedule = o.optBoolean("focusSchedule", d.focusSchedule),
+            focusStart = o.optInt("focusStart", d.focusStart),
+            focusEnd = o.optInt("focusEnd", d.focusEnd),
+            focusDays = o.optInt("focusDays", d.focusDays),
         )
     }.getOrDefault(Settings())
 

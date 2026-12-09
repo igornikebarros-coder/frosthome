@@ -15,7 +15,13 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -72,6 +78,11 @@ object Backdrop {
         private set
     private var screenW = 0
     private var screenH = 0
+    private var baseMatrix = Matrix()
+    private var blurScaleX = 1f
+    private var blurScaleY = 1f
+    private var parX = 0f
+    private var parY = 0f
 
     /** Mudar este número faz os painéis de vidro se redesenharem (quando algo se move). */
     val tick = mutableIntStateOf(0)
@@ -123,20 +134,38 @@ object Backdrop {
             val small = Bitmap.createScaledBitmap(bmp, (bmp.width / 8).coerceAtLeast(8), (bmp.height / 8).coerceAtLeast(8), true)
             val blur = boxBlur(small, 1 + level, 3)
 
-            val m = Matrix()
-            val scale = max(width / bmp.width.toFloat(), height / bmp.height.toFloat())
-            m.setScale(scale, scale)
-            m.postTranslate((width - bmp.width * scale) / 2f, (height - bmp.height * scale) / 2f)
+            // Center-crop com uma pequena sobra (6%) para o efeito de profundidade poder mexer o fundo
+            val base = Matrix()
+            val scale = max(width / bmp.width.toFloat(), height / bmp.height.toFloat()) * 1.06f
+            base.setScale(scale, scale)
+            base.postTranslate((width - bmp.width * scale) / 2f, (height - bmp.height * scale) / 2f)
 
-            val s1 = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(m) }
-            val mb = Matrix(m).apply { preScale(bmp.width / blur.width.toFloat(), bmp.height / blur.height.toFloat()) }
-            val s2 = BitmapShader(blur, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(mb) }
+            val s1 = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            val s2 = BitmapShader(blur, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
 
             sharp = bmp; blurred = blur; blurLevel = level
             screenW = width; screenH = height
-            matrix = m; sharpShader = s1; blurShader = s2
-            bump()
+            baseMatrix = base
+            blurScaleX = bmp.width / blur.width.toFloat()
+            blurScaleY = bmp.height / blur.height.toFloat()
+            sharpShader = s1; blurShader = s2
+            applyMatrix()
         }
+    }
+
+    private fun applyMatrix() {
+        val m = Matrix(baseMatrix).apply { postTranslate(parX, parY) }
+        (sharpShader as? BitmapShader)?.setLocalMatrix(m)
+        (blurShader as? BitmapShader)?.setLocalMatrix(Matrix(m).apply { preScale(blurScaleX, blurScaleY) })
+        matrix = m
+        bump()
+    }
+
+    /** Desloca o fundo (profundidade ao inclinar o celular ou trocar de página). */
+    fun setParallax(dx: Float, dy: Float) {
+        if (kotlin.math.abs(dx - parX) < 0.4f && kotlin.math.abs(dy - parY) < 0.4f) return
+        parX = dx; parY = dy
+        if (sharpShader != null) applyMatrix()
     }
 
     private fun startListening(context: Context) {
@@ -214,7 +243,6 @@ object Backdrop {
 fun Modifier.backdropWindow(): Modifier {
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val bmp = Backdrop.sharp
-    val m = Backdrop.matrix
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     return this
         .onGloballyPositioned { coords[0] = it }
@@ -222,7 +250,8 @@ fun Modifier.backdropWindow(): Modifier {
             val b = bmp ?: return@drawBehind
             Backdrop.tick.intValue
             val pos = coords[0]?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
-            val local = Matrix(m).apply { postTranslate(-pos.x, -pos.y) }
+            // lido só no desenho: mexer o fundo (profundidade) não recompõe a tela
+            val local = Matrix(Backdrop.matrix).apply { postTranslate(-pos.x, -pos.y) }
             drawContext.canvas.nativeCanvas.drawBitmap(b, local, paint)
         }
 }
@@ -238,6 +267,7 @@ uniform float uFrost;
 uniform float uHighlight;
 uniform float uDispersion;
 uniform float uTint;
+uniform float3 uTouch;
 
 float sdRound(float2 p, float2 b, float r) {
     float2 q = abs(p) - b + float2(r);
@@ -265,6 +295,13 @@ half4 main(float2 coord) {
     float t = clamp(1.0 + d / bevel, 0.0, 1.0);
     float bend = t * t * t;
     float2 off = -n * bend * uRefraction * bevel;
+
+    // Toque: o vidro "afunda" e amplia em volta do dedo (e balança ao soltar)
+    float2 tp = coord - uTouch.xy;
+    float tr = max(min(hs.x, hs.y) * 1.1, 24.0);
+    float tw = exp(-dot(tp, tp) / (tr * tr)) * uTouch.z;
+    off += -tp * tw * 0.35;
+
     float2 base = uOrigin + coord;
 
     half4 col;
@@ -284,6 +321,7 @@ half4 main(float2 coord) {
     float l2 = clamp(dot(n, normalize(float2(0.55, 0.85))), 0.0, 1.0);
     col.rgb += half3(rim * (0.15 + 0.65 * l1 + 0.25 * l2) * uHighlight);
     col.rgb += half3(bend * 0.07 * uHighlight);
+    col.rgb += half3(max(tw, 0.0) * 0.07);
 
     float aa = clamp(0.5 - d, 0.0, 1.0);
     return half4(col.rgb, 1.0) * half(aa);
@@ -293,11 +331,30 @@ half4 main(float2 coord) {
 /** Liquid Glass de verdade (Android 13+): refração nas bordas, fosco, brilho e dispersão. */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
-fun Modifier.liquidGlass(shape: Shape, params: LiquidParams): Modifier {
+fun Modifier.liquidGlass(shape: Shape, params: LiquidParams, touch: Boolean = false): Modifier {
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val sharp = Backdrop.sharpShader
     val blur = Backdrop.blurShader
+    val press = remember { Animatable(0f) }
+    val touchPos = remember { floatArrayOf(-9999f, -9999f) }
+    val scope = rememberCoroutineScope()
+    val touchModifier = if (!touch) Modifier else Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                val ch = ev.changes.firstOrNull() ?: continue
+                if (ch.pressed) {
+                    touchPos[0] = ch.position.x; touchPos[1] = ch.position.y
+                    if (ch.previousPressed.not()) scope.launch { press.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 420f)) }
+                    else Backdrop.bump()
+                } else if (ch.previousPressed) {
+                    scope.launch { press.animateTo(0f, spring(dampingRatio = 0.28f, stiffness = 220f)) }
+                }
+            }
+        }
+    }
     return this
+        .then(touchModifier)
         .onGloballyPositioned { coords[0] = it }
         .drawWithCache {
             val shader = RuntimeShader(LIQUID_AGSL)
@@ -323,6 +380,7 @@ fun Modifier.liquidGlass(shape: Shape, params: LiquidParams): Modifier {
                 shader.setFloatUniform("uHighlight", params.highlight)
                 shader.setFloatUniform("uDispersion", params.dispersion)
                 shader.setFloatUniform("uTint", params.tint)
+                shader.setFloatUniform("uTouch", touchPos[0], touchPos[1], press.value)
                 if (clip != null) clipPath(clip) { drawRect(brush) } else drawRect(brush)
             }
         }

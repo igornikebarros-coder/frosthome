@@ -39,6 +39,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.abs
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toOffset
 import androidx.compose.ui.zIndex
@@ -70,6 +72,10 @@ fun ReorderableGrid(
     canMerge: ((dragged: String, target: String) -> Boolean)? = null,
     onMerge: (dragged: String, target: String) -> Unit = { _, _ -> },
     highlightColor: Color = Color.White,
+    /** Deslizar para cima num ícone (opcional). */
+    onSwipeUp: ((String) -> Unit)? = null,
+    /** Permite arrastar o item para fora da grade (da gaveta para a tela inicial). */
+    detach: GridDetach? = null,
     itemContent: @Composable (id: String, pressed: Boolean, dragging: Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -81,6 +87,8 @@ fun ReorderableGrid(
     val currentReorder by rememberUpdatedState(reorderEnabled)
     val currentCanMerge by rememberUpdatedState(canMerge)
     val currentOnMerge by rememberUpdatedState(onMerge)
+    val currentSwipe by rememberUpdatedState(onSwipeUp)
+    val currentDetach by rememberUpdatedState(detach)
 
     val drag = remember(gridState) {
         DragState(
@@ -114,24 +122,48 @@ fun ReorderableGrid(
                 val key = hit.key as String
                 pressedKey = key
 
-                var cancelled = false
-                var up: PointerInputChange? = null
+                // 0 = toque, 1 = cancelado (rolagem/outro gesto), 2 = deslizou para cima no ícone
+                var outcome = 0
+                val swipeThreshold = 34.dp.toPx()
                 val releasedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                    up = waitForUpOrCancellation()
-                    if (up == null) cancelled = true
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id }
+                        if (ch == null) { outcome = 1; break }
+                        if (!ch.pressed) { outcome = 0; break }
+                        val tot = ch.position - down.position
+                        if (currentSwipe != null && tot.y < 0f && abs(tot.y) > abs(tot.x)) {
+                            ch.consume()
+                            if (-tot.y > swipeThreshold) { outcome = 2; break }
+                        } else if (ch.isConsumed || tot.getDistance() > viewConfiguration.touchSlop) {
+                            outcome = 1; break
+                        }
+                    }
                     true
                 }
                 if (releasedEarly != null) {
                     pressedKey = null
-                    if (!cancelled) {
-                        val origin = coords[0]?.takeIf { it.isAttached }
-                            ?.localToWindow(Offset(hit.offset.x.toFloat(), hit.offset.y.toFloat()))
-                            ?: Offset.Zero
-                        val bounds = android.graphics.Rect(
-                            origin.x.toInt(), origin.y.toInt(),
-                            (origin.x + hit.size.width).toInt(), (origin.y + hit.size.height).toInt(),
-                        )
-                        currentOnTap(key, bounds)
+                    when (outcome) {
+                        0 -> {
+                            val origin = coords[0]?.takeIf { it.isAttached }
+                                ?.localToWindow(Offset(hit.offset.x.toFloat(), hit.offset.y.toFloat()))
+                                ?: Offset.Zero
+                            val bounds = android.graphics.Rect(
+                                origin.x.toInt(), origin.y.toInt(),
+                                (origin.x + hit.size.width).toInt(), (origin.y + hit.size.height).toInt(),
+                            )
+                            currentOnTap(key, bounds)
+                        }
+                        2 -> {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentSwipe?.invoke(key)
+                            // engole o resto do gesto
+                            while (true) {
+                                val e = awaitPointerEvent()
+                                e.changes.forEach { it.consume() }
+                                if (e.changes.none { it.pressed }) break
+                            }
+                        }
                     }
                     return@awaitEachGesture
                 }
@@ -142,6 +174,9 @@ fun ReorderableGrid(
                 if (canDrag) drag.start(hit)
                 var travelled = 0f
                 var dragging = false
+                var detached = false
+                val grab = down.position - Offset(hit.offset.x.toFloat(), hit.offset.y.toFloat())
+                var lastWindow = Offset.Zero
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -151,19 +186,36 @@ fun ReorderableGrid(
                     val delta = change.positionChange()
                     change.consume()
                     travelled += delta.getDistance()
-                    if (canDrag) {
-                        if (!dragging && travelled > viewConfiguration.touchSlop) {
-                            dragging = true
-                            pressedKey = null
-                        }
-                        if (dragging) drag.onDrag(delta)
+                    val win = coords[0]?.takeIf { it.isAttached }?.localToWindow(change.position) ?: change.position
+                    lastWindow = win
+                    val det = currentDetach
+                    if (detached) {
+                        det?.onMove(win)
+                        continue
                     }
+                    if (!dragging && travelled > viewConfiguration.touchSlop) {
+                        dragging = true
+                        pressedKey = null
+                    }
+                    if (dragging && det != null && det.shouldDetach(key, win)) {
+                        // Saiu da gaveta: passa o item para a tela inicial
+                        detached = true
+                        if (canDrag) drag.stop()
+                        det.onDetach(key, win, hit.size, grab)
+                        continue
+                    }
+                    if (canDrag && dragging) drag.onDrag(delta)
                 }
                 pressedKey = null
+                if (detached) {
+                    currentDetach?.onDrop(lastWindow)
+                    return@awaitEachGesture
+                }
                 val mergeTarget = if (canDrag) drag.stop() else null
                 when {
                     dragging && mergeTarget != null -> currentOnMerge(key, mergeTarget)
-                    dragging -> currentOnFinished()
+                    dragging && canDrag -> currentOnFinished()
+                    dragging -> Unit
                     else -> currentOnLong(key)
                 }
             }
@@ -218,6 +270,14 @@ fun ReorderableGrid(
             ) { itemContent(id, pressedKey == id, isDragging) }
         }
     }
+}
+
+/** Arrastar um item para fora da grade (coordenadas da janela). */
+interface GridDetach {
+    fun shouldDetach(id: String, window: Offset): Boolean
+    fun onDetach(id: String, window: Offset, size: IntSize, grab: Offset)
+    fun onMove(window: Offset)
+    fun onDrop(window: Offset)
 }
 
 class DragState(

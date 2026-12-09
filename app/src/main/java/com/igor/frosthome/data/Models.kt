@@ -14,37 +14,22 @@ data class AppInfo(
     val component: ComponentName,
     val user: UserHandle,
     val icon: ImageBitmap,
+    val color: Int,      // cor média do ícone (animação de abrir)
+    val category: Int,   // ApplicationInfo.category (abas automáticas)
 )
 
-/** Formato do contorno da pasta. */
 enum class FolderShape(val label: String) {
-    Circle("Círculo"),
-    Squircle("Squircle"),
-    Square("Quadrado"),
-    Teardrop("Gota"),
-    Hexagon("Hexágono"),
-    Flower("Flor"),
+    Circle("Círculo"), Squircle("Squircle"), Square("Quadrado"), Teardrop("Gota"), Hexagon("Hexágono"), Flower("Flor"),
 }
 
-/** Como os apps aparecem dentro do ícone da pasta. */
 enum class FolderStyle(val label: String) {
-    Grid2("Grade 2×2"),
-    Grid3("Grade 3×3"),
-    Stack("Leque"),
-    Row("Linha"),
-    Featured("Destaque"),
-    Single("Só o 1º app"),
+    Grid2("Grade 2×2"), Grid3("Grade 3×3"), Stack("Leque"), Row("Linha"), Featured("Destaque"), Single("Só o 1º app"),
 }
 
-/** Como a pasta abre. */
 enum class FolderOpenMode(val label: String) {
-    FromIcon("Expandir do ícone"),
-    Popup("Janela central"),
-    Sheet("Painel inferior"),
-    FullScreen("Tela cheia"),
+    FromIcon("Expandir do ícone"), Popup("Janela central"), Sheet("Painel inferior"), FullScreen("Tela cheia"),
 }
 
-/** Origem das cores da interface e dos ícones temáticos. */
 enum class ThemeColors(val label: String, val argb: Long) {
     MaterialYou("Material You", 0xFF7FB2FF),
     Blue("Azul", 0xFF7FB2FF),
@@ -54,59 +39,126 @@ enum class ThemeColors(val label: String, val argb: Long) {
     Orange("Laranja", 0xFFFFB77A),
 }
 
+enum class UiStyle(val label: String) { Glass("Vidro fosco"), Liquid("Liquid Glass"), Solid("Sólido") }
+enum class DockStyle(val label: String) { Glass("Vidro"), Liquid("Liquid Glass"), Solid("Sólido"), Transparent("Transparente") }
+enum class DockShape(val label: String) { Floating("Flutuante"), Pill("Pílula"), Bar("Barra inteira") }
+enum class BadgeStyle(val label: String) { Number("Número"), Dot("Ponto"), Off("Desligado") }
+enum class IconShape(val label: String) {
+    System("Padrão do app"), Circle("Círculo"), Squircle("Squircle"), RoundedSquare("Quadrado arredondado"), Teardrop("Gota"),
+}
+enum class PageTransition(val label: String) {
+    Default("Padrão"), Cube("Cubo"), Carousel("Carrossel"), Depth("Profundidade"), Zoom("Zoom"), Flip("Virar"),
+}
+enum class Parallax(val label: String) { Off("Desligado"), Pages("Ao trocar de página"), Tilt("Ao inclinar"), Both("Os dois") }
+enum class OpenAnimation(val label: String) { System("Do sistema"), Liquid("Líquida") }
+
+/** Gestos configuráveis e a ação padrão de cada um. */
+enum class Gesture(val label: String, val default: String) {
+    SwipeDown("Deslizar para baixo", "notifications"),
+    DoubleTap("Toque duplo", "lock"),
+    TwoUp("Dois dedos para cima", "drawer"),
+    TwoDown("Dois dedos para baixo", "quick_settings"),
+    PinchIn("Pinça (fechar os dedos)", "settings"),
+    PinchOut("Pinça (abrir os dedos)", "none"),
+    DockUp("Deslizar para cima no dock", "drawer"),
+}
+
+/** Ações que um gesto pode fazer. "app:<chave>" abre um app. */
+object Actions {
+    val all = listOf(
+        "none" to "Nada",
+        "drawer" to "Abrir gaveta",
+        "search" to "Abrir busca",
+        "notifications" to "Notificações",
+        "quick_settings" to "Configurações rápidas",
+        "lock" to "Bloquear tela",
+        "recents" to "Apps recentes",
+        "screenshot" to "Captura de tela",
+        "today" to "Página Hoje",
+        "settings" to "Ajustes da launcher",
+        "focus" to "Ligar/desligar modo foco",
+    )
+
+    fun label(code: String, apps: Map<String, AppInfo>): String =
+        if (code.startsWith("app:")) "Abrir ${apps[code.removePrefix("app:")]?.label ?: "app"}"
+        else all.firstOrNull { it.first == code }?.second ?: "Nada"
+}
+
+/** Item na tela inicial, com posição livre na grade. */
+@Immutable
+data class HomeItem(val id: String, val page: Int, val x: Int, val y: Int, val w: Int = 1, val h: Int = 1)
+
 @Immutable
 data class Folder(
     val id: String,
     val name: String,
     val shape: FolderShape,
     val style: FolderStyle,
-    val apps: List<String>, // chaves de apps
+    val apps: List<String>,
 )
 
-/** Widget na tela inicial. heightDp = 0 → altura automática; widthPct = % da largura da tela. */
+/** Aba personalizada na gaveta. */
 @Immutable
-data class WidgetEntry(val id: Int, val heightDp: Int = 0, val widthPct: Int = 100)
+data class DrawerTab(val id: String, val name: String, val apps: List<String>)
 
-enum class UiStyle(val label: String) { Glass("Vidro fosco"), Liquid("Liquid Glass"), Solid("Sólido") }
-enum class DockStyle(val label: String) { Glass("Vidro"), Liquid("Liquid Glass"), Solid("Sólido"), Transparent("Transparente") }
-enum class DockShape(val label: String) { Floating("Flutuante"), Pill("Pílula"), Bar("Barra inteira") }
-enum class BadgeStyle(val label: String) { Number("Número"), Dot("Ponto"), Off("Desligado") }
-enum class IconShape(val label: String) {
-    System("Padrão do app"),
-    Circle("Círculo"),
-    Squircle("Squircle"),
-    RoundedSquare("Quadrado arredondado"),
-    Teardrop("Gota"),
+/** Nome/ícone personalizado de um app. */
+@Immutable
+data class IconOverride(
+    val label: String? = null,
+    val packName: String? = null,
+    val drawable: String? = null,
+    val image: String? = null,
+) {
+    val hasIcon get() = image != null || (packName != null && drawable != null)
+    val isEmpty get() = label == null && !hasIcon
 }
-enum class DoubleTapAction(val label: String) { Lock("Bloquear tela"), None("Nada") }
-enum class SwipeDownAction(val label: String) { Notifications("Notificações"), Search("Abrir busca"), None("Nada") }
 
 @Immutable
 data class Settings(
     val uiStyle: UiStyle = UiStyle.Glass,
+    val themeColors: ThemeColors = ThemeColors.MaterialYou,
+    val blur: Boolean = true,
+    // Grade
     val drawerColumns: Int = 4,
     val homeColumns: Int = 4,
+    val homeRows: Int = 6,
     val iconSizeDp: Int = 54,
     val showLabels: Boolean = true,
-    val blur: Boolean = true,
-    val iconPack: String = "", // pacote do icon pack; vazio = ícones do sistema
+    // Páginas
+    val pageTransition: PageTransition = PageTransition.Default,
+    val showPageDots: Boolean = true,
+    val todayPage: Boolean = true,
+    val userName: String = "",
+    val parallax: Parallax = Parallax.Pages,
+    // Ícones
+    val iconPack: String = "",
     val iconShape: IconShape = IconShape.System,
     val themedIcons: Boolean = false,
     val badgeStyle: BadgeStyle = BadgeStyle.Number,
-    val showClock: Boolean = true,
+    val openAnimation: OpenAnimation = OpenAnimation.Liquid,
+    val iconSwipeUp: Boolean = false,
+    // Gaveta
+    val autoTabs: Boolean = true,
+    val showSuggestions: Boolean = true,
+    val searchContacts: Boolean = false,
+    val searchWeb: Boolean = true,
+    val protectHidden: Boolean = true,
+    // Relógio
+    val clock24h: Boolean = true,
+    // Pastas
     val defaultFolderShape: FolderShape = FolderShape.Squircle,
     val defaultFolderStyle: FolderStyle = FolderStyle.Grid2,
     val folderOpenMode: FolderOpenMode = FolderOpenMode.FromIcon,
     val folderColumns: Int = 4,
     val folderWidthPct: Int = 90,
     val folderHeightPct: Int = 60,
-    val themeColors: ThemeColors = ThemeColors.MaterialYou,
     // Liquid Glass (0..100)
     val liquidRefraction: Int = 60,
     val liquidFrost: Int = 35,
     val liquidHighlight: Int = 70,
     val liquidTint: Int = 15,
     val liquidDispersion: Int = 25,
+    val liquidTouch: Boolean = true,
     // Dock
     val dockEnabled: Boolean = true,
     val dockStyle: DockStyle = DockStyle.Glass,
@@ -115,24 +167,37 @@ data class Settings(
     val dockCorner: Int = 30,
     val dockLabels: Boolean = false,
     val dockIconScale: Int = 100,
-    val doubleTap: DoubleTapAction = DoubleTapAction.Lock,
-    val swipeDown: SwipeDownAction = SwipeDownAction.Notifications,
-    val clock24h: Boolean = true,
+    // Gestos: nome do Gesture → código da ação
+    val gestures: Map<String, String> = Gesture.entries.associate { it.name to it.default },
+    // Modo foco
+    val focusApps: Set<String> = emptySet(),
+    val focusManual: Boolean = false,
+    val focusSchedule: Boolean = false,
+    val focusStart: Int = 22 * 60,
+    val focusEnd: Int = 7 * 60,
+    val focusDays: Int = 0b1111111, // bit 0 = domingo
 ) {
-    /** Muda o visual dos ícones → precisa recarregar. */
     fun iconKey() = listOf(iconPack, iconShape, themedIcons, themeColors)
+    fun gesture(g: Gesture): String = gestures[g.name] ?: g.default
 }
 
 /**
- * IDs de itens usados na gaveta, tela inicial e dock:
- *  "a:<chave do app>"  ou  "f:<id da pasta>"
+ * IDs de itens:
+ *  "a:<app>"  "f:<pasta>"  "w:<widgetId>"  "c:clock" / "c:search" (widgets da FrostHome)
  */
 object Ids {
+    const val CLOCK = "c:clock"
+    const val SEARCH = "c:search"
     fun app(key: String) = "a:$key"
     fun folder(id: String) = "f:$id"
+    fun widget(id: Int) = "w:$id"
     fun isApp(id: String) = id.startsWith("a:")
     fun isFolder(id: String) = id.startsWith("f:")
+    fun isWidget(id: String) = id.startsWith("w:")
+    fun isBuiltin(id: String) = id.startsWith("c:")
+    fun isIcon(id: String) = isApp(id) || isFolder(id)
     fun raw(id: String) = id.substring(2)
+    fun widgetId(id: String) = id.substring(2).toIntOrNull() ?: -1
 }
 
 @Immutable
@@ -141,8 +206,11 @@ data class LauncherState(
     val apps: Map<String, AppInfo> = emptyMap(),
     val drawer: List<String> = emptyList(),
     val folders: Map<String, Folder> = emptyMap(),
-    val home: List<String> = emptyList(),
+    val home: List<HomeItem> = emptyList(),
+    val pageCount: Int = 1,
     val dock: List<String> = emptyList(),
-    val widgets: List<WidgetEntry> = emptyList(),
     val settings: Settings = Settings(),
+    val hidden: Set<String> = emptySet(),
+    val tabs: List<DrawerTab> = emptyList(),
+    val overrides: Map<String, IconOverride> = emptyMap(),
 )

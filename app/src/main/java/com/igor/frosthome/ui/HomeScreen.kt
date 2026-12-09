@@ -1,33 +1,34 @@
 package com.igor.frosthome.ui
 
+import android.app.WallpaperManager
 import android.appwidget.AppWidgetHostView
+import android.content.Context
 import android.graphics.Rect
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.view.View
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.draw.rotate
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,10 +38,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,110 +53,531 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.drawToBitmap
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.igor.frosthome.LauncherViewModel
 import com.igor.frosthome.data.DockShape
 import com.igor.frosthome.data.DockStyle
+import com.igor.frosthome.data.HomeGrid
+import com.igor.frosthome.data.HomeItem
+import com.igor.frosthome.data.Ids
 import com.igor.frosthome.data.LauncherState
-import com.igor.frosthome.data.WidgetEntry
+import com.igor.frosthome.data.PageTransition
+import com.igor.frosthome.data.Parallax
 import com.igor.frosthome.system.SystemActions
 import com.igor.frosthome.widgets.WidgetController
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.absoluteValue
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     state: LauncherState,
     env: TileEnv,
     vm: LauncherViewModel,
     widgets: WidgetController,
-    resizingWidget: Int?,
+    drag: HomeDragState,
+    pagerState: PagerState,
+    todayOffset: Int,
+    resizingId: String?,
     onDoneResize: () -> Unit,
-    onWidgetMenu: (Int) -> Unit,
     onOpen: (String, Rect) -> Unit,
     onItemMenu: (id: String, inDock: Boolean) -> Unit,
+    onWidgetMenu: (HomeItem) -> Unit,
+    onSearch: () -> Unit,
+    onDrop: () -> Unit,
+    onIconSwipeUp: ((String) -> Unit)?,
+    dockDetach: GridDetach,
+    today: @Composable () -> Unit,
 ) {
     val s = state.settings
-    Column(
-        Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-    ) {
-        if (s.showClock) Clock(s.clock24h) else Spacer(Modifier.height(24.dp))
+    val cols = s.homeColumns
+    val rows = s.homeRows
+    val context = LocalContext.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val widgetViews = remember { HashMap<Int, View>() }
+    var pressedId by remember { mutableStateOf<String?>(null) }
 
-        // Widgets: largura em % → dois ou mais podem ficar lado a lado
-        var rowWidthPx by remember { mutableIntStateOf(0) }
-        FlowRow(
-            modifier = Modifier
+    val items by rememberUpdatedState(state.home)
+    val curCols by rememberUpdatedState(cols)
+    val curRows by rememberUpdatedState(rows)
+    val curToday by rememberUpdatedState(todayOffset)
+    val curResizing by rememberUpdatedState(resizingId)
+    val curSwipe by rememberUpdatedState(onIconSwipeUp)
+    val curOpen by rememberUpdatedState(onOpen)
+    val curMenu by rememberUpdatedState(onItemMenu)
+    val curWidgetMenu by rememberUpdatedState(onWidgetMenu)
+    val curDrop by rememberUpdatedState(onDrop)
+    val curSearch by rememberUpdatedState(onSearch)
+
+    // Encostar o item arrastado na borda troca de página (e cria uma nova no fim)
+    LaunchedEffect(drag.edge, drag.active) {
+        while (drag.active && drag.edge != 0) {
+            delay(520)
+            if (!drag.active || drag.edge == 0) break
+            val target = pagerState.currentPage + drag.edge
+            if (target < todayOffset) break
+            if (target >= state.pageCount + todayOffset) vm.addPage()
+            pagerState.animateScrollToPage(target)
+            drag.move(drag.finger, pagerState.currentPage - todayOffset, items, cols, rows, with(density) { 28.dp.toPx() })
+            delay(350)
+        }
+    }
+
+    // Profundidade: papel de parede do sistema acompanha as páginas + fundo do Liquid Glass
+    val tilt = remember { floatArrayOf(0f, 0f) }
+    val homePages = state.pageCount
+    LaunchedEffect(pagerState, homePages, s.parallax, todayOffset) {
+        val wm = WallpaperManager.getInstance(context)
+        snapshotFlow { pagerState.currentPage + pagerState.currentPageOffsetFraction }.collect { pos ->
+            val homePos = (pos - todayOffset).coerceIn(0f, (homePages - 1).toFloat())
+            val x = if (homePages > 1) homePos / (homePages - 1) else 0.5f
+            val usePages = s.parallax == Parallax.Pages || s.parallax == Parallax.Both
+            runCatching {
+                wm.setWallpaperOffsetSteps(if (homePages > 1) 1f / (homePages - 1) else 1f, 1f)
+                wm.setWallpaperOffsets(view.windowToken, if (usePages) x else 0.5f, 0.5f)
+            }
+            val w = view.width.toFloat()
+            val pageShift = if (usePages) -(x - 0.5f) * w * 0.05f else 0f
+            Backdrop.setParallax(pageShift + tilt[0], tilt[1])
+        }
+    }
+    if (s.parallax == Parallax.Tilt || s.parallax == Parallax.Both) {
+        TiltEffect { tx, ty ->
+            val w = view.width.toFloat()
+            tilt[0] = tx * w * 0.02f
+            tilt[1] = ty * w * 0.02f
+            val homePos = (pagerState.currentPage + pagerState.currentPageOffsetFraction - todayOffset).coerceIn(0f, (homePages - 1).toFloat())
+            val x = if (homePages > 1) homePos / (homePages - 1) else 0.5f
+            val usePages = s.parallax == Parallax.Both
+            Backdrop.setParallax((if (usePages) -(x - 0.5f) * w * 0.05f else 0f) + tilt[0], tilt[1])
+        }
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Box(
+            Modifier
+                .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp)
-                .onSizeChanged { rowWidthPx = it.width }
-                .animateContentSize(spring(stiffness = 500f)),
-            horizontalArrangement = Arrangement.Center,
+                .onGloballyPositioned { drag.area = it.boundsInWindow() }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (drag.active || pagerState.isScrollInProgress || curResizing != null) return@awaitEachGesture
+                        val page = pagerState.currentPage - curToday
+                        if (page < 0) return@awaitEachGesture
+                        val cw = size.width / curCols.toFloat()
+                        val ch = size.height / curRows.toFloat()
+                        val item = HomeGrid.itemAt(items, page, (down.position.x / cw).toInt(), (down.position.y / ch).toInt())
+                            ?: return@awaitEachGesture
+                        val isIcon = Ids.isIcon(item.id)
+                        if (isIcon) down.consume()
+                        pressedId = item.id
+
+                        var outcome = 0
+                        val th = 34.dp.toPx()
+                        val early = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val c = ev.changes.firstOrNull { it.id == down.id }
+                                if (c == null) { outcome = 1; break }
+                                if (!c.pressed) { outcome = 0; break }
+                                val tot = c.position - down.position
+                                if (isIcon && curSwipe != null && tot.y < 0f && abs(tot.y) > abs(tot.x)) {
+                                    c.consume()
+                                    if (-tot.y > th) { outcome = 2; break }
+                                } else if ((isIcon && c.isConsumed) || tot.getDistance() > viewConfiguration.touchSlop) {
+                                    outcome = 1; break
+                                }
+                            }
+                            true
+                        }
+                        if (early != null) {
+                            pressedId = null
+                            if (outcome == 0) {
+                                when {
+                                    isIcon -> {
+                                        val l = drag.area.left + item.x * cw
+                                        val t = drag.area.top + item.y * ch
+                                        curOpen(item.id, Rect(l.toInt(), t.toInt(), (l + cw).toInt(), (t + ch).toInt()))
+                                    }
+                                    item.id == Ids.CLOCK -> SystemActions.openAlarms(context)
+                                    item.id == Ids.SEARCH -> curSearch()
+                                }
+                            } else if (outcome == 2) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                curSwipe?.invoke(item.id)
+                                while (true) {
+                                    val e = awaitPointerEvent()
+                                    e.changes.forEach { it.consume() }
+                                    if (e.changes.none { it.pressed }) break
+                                }
+                            }
+                            return@awaitEachGesture
+                        }
+
+                        // Segurou: menu, ou arrastar se mover
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        val grab = down.position - Offset(item.x * cw, item.y * ch)
+                        var dragging = false
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!c.pressed) { c.consume(); break }
+                            c.consume()
+                            if (!dragging && (c.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                dragging = true
+                                pressedId = null
+                                val snap = if (Ids.isWidget(item.id)) {
+                                    runCatching { widgetViews[Ids.widgetId(item.id)]?.drawToBitmap()?.asImageBitmap() }.getOrNull()
+                                } else null
+                                drag.start(
+                                    item, DragSource.Home, drag.area.topLeft + c.position, grab,
+                                    IntSize((item.w * cw).toInt(), (item.h * ch).toInt()), snap,
+                                )
+                            }
+                            if (dragging) {
+                                drag.move(drag.area.topLeft + c.position, pagerState.currentPage - curToday, items, curCols, curRows, 28.dp.toPx())
+                            }
+                        }
+                        pressedId = null
+                        when {
+                            dragging -> curDrop()
+                            isIcon -> curMenu(item.id, false)
+                            else -> curWidgetMenu(item)
+                        }
+                    }
+                }
         ) {
-            state.widgets.forEach { entry ->
-                key(entry.id) {
-                    WidgetSlot(
-                        entry = entry,
-                        widgets = widgets,
-                        rowWidthPx = rowWidthPx,
-                        resizing = resizingWidget == entry.id,
-                        onLongPress = { onWidgetMenu(entry.id) },
-                        onResize = { h, w, done -> vm.resizeWidget(entry.id, h, w, persist = done) },
-                        onDoneResize = onDoneResize,
-                    )
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                modifier = Modifier.fillMaxSize(),
+            ) { p ->
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { applyTransition(s.pageTransition, pagerState, p) }
+                ) {
+                    if (todayOffset == 1 && p == 0) {
+                        today()
+                    } else {
+                        CellGrid(
+                            page = p - todayOffset,
+                            state = state,
+                            env = env,
+                            vm = vm,
+                            widgets = widgets,
+                            widgetViews = widgetViews,
+                            drag = drag,
+                            pressedId = pressedId,
+                            resizingId = resizingId,
+                        )
+                    }
+                }
+            }
+            // Concluir redimensionamento
+            AnimatedVisibility(
+                resizingId != null,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
+            ) {
+                TextButton(onClick = onDoneResize, modifier = Modifier.glass(RoundedCornerShape(50))) {
+                    Text("Concluir", color = Color.White)
                 }
             }
         }
 
-        Spacer(Modifier.weight(1f))
-
-        // Apps da tela inicial
-        val rows = ((state.home.size + s.homeColumns - 1) / s.homeColumns).coerceAtLeast(1)
-        val rowHeight = s.iconSizeDp.dp + (if (s.showLabels) 24.dp else 4.dp) + 14.dp
-        ReorderableGrid(
-            items = state.home,
-            columns = s.homeColumns,
-            gridState = rememberLazyGridState(),
-            scrollEnabled = false,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(rowHeight * rows)
-                .padding(horizontal = 12.dp),
-            onMove = vm::moveHome,
-            onDragFinished = vm::commit,
-            onTap = onOpen,
-            onLongPress = { onItemMenu(it, false) },
-        ) { id, _, _ ->
-            ItemTile(id, env, s.iconSizeDp.dp, s.showLabels)
+        if (s.showPageDots && state.pageCount + todayOffset > 1) {
+            PageDots(pagerState, state.pageCount + todayOffset, todayOffset)
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        // Dock
         if (s.dockEnabled) {
-            Dock(state, env, vm, onOpen, onItemMenu)
+            Dock(state, env, vm, drag, onOpen, onItemMenu, onIconSwipeUp, dockDetach)
         } else {
             Spacer(Modifier.navigationBarsPadding())
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private fun androidx.compose.ui.graphics.GraphicsLayerScope.applyTransition(t: PageTransition, pager: PagerState, page: Int) {
+    val off = ((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
+    val a = off.absoluteValue
+    when (t) {
+        PageTransition.Default -> Unit
+        PageTransition.Cube -> {
+            cameraDistance = 12f * density
+            transformOrigin = TransformOrigin(if (off < 0f) 0f else 1f, 0.5f)
+            rotationY = -90f * off
+        }
+        PageTransition.Carousel -> {
+            val sc = 1f - 0.14f * a
+            scaleX = sc; scaleY = sc
+            alpha = 1f - 0.45f * a
+        }
+        PageTransition.Depth -> if (off > 0f) {
+            translationX = size.width * off
+            val sc = 1f - 0.25f * off
+            scaleX = sc; scaleY = sc
+            alpha = 1f - off
+        }
+        PageTransition.Zoom -> {
+            val sc = 1f - 0.22f * a
+            scaleX = sc; scaleY = sc
+            alpha = 1f - 0.6f * a
+        }
+        PageTransition.Flip -> {
+            cameraDistance = 14f * density
+            translationX = size.width * off
+            rotationY = 180f * off
+            alpha = if (a > 0.5f) 0f else 1f
+        }
+    }
+}
+
+/** Uma página da grade livre. */
+@Composable
+private fun CellGrid(
+    page: Int,
+    state: LauncherState,
+    env: TileEnv,
+    vm: LauncherViewModel,
+    widgets: WidgetController,
+    widgetViews: HashMap<Int, View>,
+    drag: HomeDragState,
+    pressedId: String?,
+    resizingId: String?,
+) {
+    val s = state.settings
+    val cols = s.homeColumns
+    val rows = s.homeRows
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val cw = maxWidth / cols
+        val ch = maxHeight / rows
+
+        // Onde o item vai cair
+        val t = drag.target
+        if (t != null && t.page == page) {
+            val tx by animateDpAsState(cw * t.x, spring(stiffness = 900f), label = "tx")
+            val ty by animateDpAsState(ch * t.y, spring(stiffness = 900f), label = "ty")
+            Box(
+                Modifier
+                    .offset(tx, ty)
+                    .size(cw * t.w, ch * t.h)
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .border(2.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+            )
+        }
+
+        state.home.forEach { item ->
+            if (item.page != page) return@forEach
+            key(item.id) {
+                val x by animateDpAsState(cw * item.x, spring(dampingRatio = 0.8f, stiffness = 500f), label = "x")
+                val y by animateDpAsState(ch * item.y, spring(dampingRatio = 0.8f, stiffness = 500f), label = "y")
+                val hidden = drag.item?.id == item.id
+                val merge = drag.mergeTarget == item.id
+                val scale by animateFloatAsState(
+                    when { merge -> 1.18f; pressedId == item.id -> 0.9f; else -> 1f },
+                    spring(dampingRatio = 0.55f, stiffness = 600f), label = "s",
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .offset(x, y)
+                        .size(cw * item.w, ch * item.h)
+                        .graphicsLayer { alpha = if (hidden) 0f else 1f; scaleX = scale; scaleY = scale },
+                ) {
+                    when {
+                        Ids.isIcon(item.id) -> Box(contentAlignment = Alignment.Center) {
+                            if (merge) {
+                                Box(
+                                    Modifier
+                                        .size(s.iconSizeDp.dp + 18.dp)
+                                        .clip(RoundedCornerShape(30))
+                                        .background(Glass.Accent.copy(alpha = 0.35f))
+                                )
+                            }
+                            ItemTile(item.id, env, s.iconSizeDp.dp, s.showLabels)
+                        }
+                        item.id == Ids.CLOCK -> ClockWidget(s.clock24h, ch * item.h)
+                        item.id == Ids.SEARCH -> SearchWidget()
+                        Ids.isWidget(item.id) -> WidgetCell(Ids.widgetId(item.id), widgets, widgetViews)
+                    }
+                    if (resizingId == item.id) {
+                        ResizeFrame(item, cw, ch, cols, rows) { w, h, done -> vm.resizeHome(item.id, w, h, persist = done) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResizeFrame(item: HomeItem, cw: Dp, ch: Dp, cols: Int, rows: Int, onResize: (Int, Int, Boolean) -> Unit) {
+    val density = LocalDensity.current
+    val accent = Glass.Accent
+    val curItem by rememberUpdatedState(item)
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(3.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(accent.copy(alpha = 0.12f))
+                .border(2.dp, accent, RoundedCornerShape(22.dp))
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(accent)
+                .border(2.dp, Color.White, CircleShape)
+                .pointerInput(item.id) {
+                    val cwPx = with(density) { cw.toPx() }
+                    val chPx = with(density) { ch.toPx() }
+                    var acc = Offset.Zero
+                    var startW = 1
+                    var startH = 1
+                    detectDragGestures(
+                        onDragStart = { acc = Offset.Zero; startW = curItem.w; startH = curItem.h },
+                        onDrag = { change, d ->
+                            change.consume()
+                            acc += d
+                            val w = ((startW * cwPx + acc.x) / cwPx).roundToInt().coerceIn(1, cols - curItem.x)
+                            val h = ((startH * chPx + acc.y) / chPx).roundToInt().coerceIn(1, rows - curItem.y)
+                            if (w != curItem.w || h != curItem.h) onResize(w, h, false)
+                        },
+                        onDragEnd = { onResize(curItem.w, curItem.h, true) },
+                    )
+                },
+        )
+    }
+}
+
+@Composable
+private fun WidgetCell(id: Int, widgets: WidgetController, views: HashMap<Int, View>) {
+    val density = LocalDensity.current
+    val ref = remember { arrayOfNulls<AppWidgetHostView>(1) }
+    AndroidView(
+        factory = { ctx ->
+            val v = widgets.createView(ctx, id)
+            ref[0] = v
+            (v ?: View(ctx)).also { views[id] = it }
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(6.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .onSizeChanged { sz ->
+                val v = ref[0] ?: return@onSizeChanged
+                widgets.applySize(v, (sz.width / density.density).toInt(), (sz.height / density.density).toInt())
+            },
+    )
+}
+
+@Composable
+fun ClockWidget(is24h: Boolean, height: Dp) {
+    var now by remember { mutableStateOf(Date()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = Date()
+            delay(1000L - System.currentTimeMillis() % 1000L)
+        }
+    }
+    val locale = remember { Locale("pt", "BR") }
+    val time = SimpleDateFormat(if (is24h) "HH:mm" else "h:mm", locale).format(now)
+    val date = SimpleDateFormat("EEEE, d 'de' MMMM", locale).format(now).replaceFirstChar { it.uppercase() }
+    val big = (height.value * 0.42f).coerceIn(36f, 92f)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(time, style = LabelStyle, fontSize = big.sp, fontWeight = FontWeight.Thin, letterSpacing = (-2).sp)
+        Text(
+            date, style = LabelStyle, fontSize = 15.sp,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .glass(RoundedCornerShape(50), strength = 0.8f)
+                .padding(horizontal = 14.dp, vertical = 5.dp),
+        )
+    }
+}
+
+@Composable
+private fun SearchWidget() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(horizontal = 10.dp)
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(50), strength = 1.1f)
+            .padding(horizontal = 18.dp, vertical = 13.dp),
+    ) {
+        Icon(Icons.Filled.Search, null, tint = Color.White)
+        Spacer(Modifier.width(12.dp))
+        Text("Buscar apps, contatos, web…", color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PageDots(pager: PagerState, total: Int, todayOffset: Int) {
+    Row(
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+    ) {
+        repeat(total) { i ->
+            val selected = pager.currentPage == i
+            val w by animateDpAsState(if (selected) 18.dp else 6.dp, spring(stiffness = 600f), label = "dot")
+            Box(
+                Modifier
+                    .padding(horizontal = 3.dp)
+                    .size(width = w, height = 6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = if (selected) 0.95f else 0.45f))
+                    .then(if (todayOffset == 1 && i == 0 && !selected) Modifier.border(1.dp, Color.White, CircleShape) else Modifier)
+            )
         }
     }
 }
@@ -161,8 +587,11 @@ private fun Dock(
     state: LauncherState,
     env: TileEnv,
     vm: LauncherViewModel,
+    drag: HomeDragState,
     onOpen: (String, Rect) -> Unit,
     onItemMenu: (id: String, inDock: Boolean) -> Unit,
+    onSwipeUp: ((String) -> Unit)?,
+    detach: GridDetach,
 ) {
     val s = state.settings
     val corner = s.dockCorner.dp
@@ -180,6 +609,7 @@ private fun Dock(
     val iconSize = (s.iconSizeDp * s.dockIconScale / 100f).dp
     val cellH = iconSize + (if (s.dockLabels) 24.dp else 6.dp)
     val count = state.dock.size.coerceAtLeast(1)
+    val highlight by animateFloatAsState(if (drag.overDock) 1.06f else 1f, spring(stiffness = 600f), label = "dockHi")
 
     val outer = when (s.dockShape) {
         DockShape.Bar -> Modifier.fillMaxWidth()
@@ -189,6 +619,8 @@ private fun Dock(
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(
             outer
+                .onGloballyPositioned { drag.dockArea = it.boundsInWindow() }
+                .graphicsLayer { scaleX = highlight; scaleY = highlight }
                 .animateContentSize(spring(stiffness = 600f))
                 .surface(kind, shape)
                 .then(if (s.dockShape == DockShape.Bar) Modifier.navigationBarsPadding() else Modifier)
@@ -197,7 +629,7 @@ private fun Dock(
         ) {
             if (state.dock.isEmpty()) {
                 Text(
-                    "Pressione um app na gaveta → \"Adicionar ao dock\"",
+                    "Arraste apps para cá",
                     color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp,
                     modifier = Modifier.padding(8.dp),
                 )
@@ -215,6 +647,8 @@ private fun Dock(
                     onDragFinished = vm::commit,
                     onTap = onOpen,
                     onLongPress = { onItemMenu(it, true) },
+                    onSwipeUp = onSwipeUp,
+                    detach = detach,
                 ) { id, _, _ ->
                     ItemTile(id, env, iconSize, showLabel = s.dockLabels)
                 }
@@ -223,156 +657,26 @@ private fun Dock(
     }
 }
 
+/** Lê a inclinação do celular (só enquanto a launcher está aberta). */
 @Composable
-private fun Clock(is24h: Boolean) {
+private fun TiltEffect(onTilt: (Float, Float) -> Unit) {
     val context = LocalContext.current
-    var now by remember { mutableStateOf(Date()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = Date()
-            delay(1000L - System.currentTimeMillis() % 1000L)
-        }
-    }
-    val locale = remember { Locale("pt", "BR") }
-    val time = SimpleDateFormat(if (is24h) "HH:mm" else "h:mm", locale).format(now)
-    val date = SimpleDateFormat("EEEE, d 'de' MMMM", locale).format(now)
-        .replaceFirstChar { it.uppercase() }
-
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 36.dp, bottom = 16.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { SystemActions.openAlarms(context) },
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(time, style = LabelStyle, fontSize = 76.sp, fontWeight = FontWeight.Thin, letterSpacing = (-2).sp)
-        Text(
-            date, style = LabelStyle, fontSize = 15.sp,
-            modifier = Modifier
-                .padding(top = 4.dp)
-                .glass(RoundedCornerShape(50), strength = 0.8f)
-                .padding(horizontal = 14.dp, vertical = 5.dp),
-        )
-    }
-}
-
-@Composable
-private fun WidgetSlot(
-    entry: WidgetEntry,
-    widgets: WidgetController,
-    rowWidthPx: Int,
-    resizing: Boolean,
-    onLongPress: () -> Unit,
-    onResize: (heightDp: Int, widthPct: Int, done: Boolean) -> Unit,
-    onDoneResize: () -> Unit,
-) {
-    val info = remember(entry.id) { widgets.info(entry.id) } ?: return
-    val density = LocalDensity.current
-    val defaultH = with(density) { info.minHeight.toDp() }.value.coerceIn(60f, 320f)
-    var heightDp by remember(entry.id) { mutableFloatStateOf(if (entry.heightDp > 0) entry.heightDp.toFloat() else defaultH) }
-    var widthPct by remember(entry.id) { mutableFloatStateOf(entry.widthPct.toFloat()) }
-    var dragging by remember { mutableStateOf(false) }
-    LaunchedEffect(entry.heightDp, entry.widthPct) {
-        if (!dragging) {
-            if (entry.heightDp > 0) heightDp = entry.heightDp.toFloat()
-            widthPct = entry.widthPct.toFloat()
-        }
-    }
-    val currentLongPress by rememberUpdatedState(onLongPress)
-    val viewRef = remember { arrayOfNulls<AppWidgetHostView>(1) }
-    val accent = Glass.Accent
-
-    val slotModifier = if (rowWidthPx > 0) {
-        Modifier.width(with(density) { (rowWidthPx * widthPct / 100f).toDp() })
-    } else Modifier.fillMaxWidth()
-
-    Column(slotModifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-        ) {
-            AndroidView(
-                factory = { ctx ->
-                    val v = widgets.createView(ctx, entry.id) { currentLongPress() }
-                    viewRef[0] = v
-                    v ?: android.view.View(ctx)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(heightDp.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .onSizeChanged { sz ->
-                        val v = viewRef[0] ?: return@onSizeChanged
-                        widgets.applySize(v, (sz.width / density.density).toInt(), (sz.height / density.density).toInt())
-                    },
-            )
-            if (resizing) {
-                // Moldura + bloqueia toques no widget enquanto redimensiona
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(accent.copy(alpha = 0.12f))
-                        .border(2.dp, accent, RoundedCornerShape(24.dp))
-                        .pointerInput(Unit) { detectTapGestures { } }
-                )
-                // Alça no canto: arraste para mudar largura e altura
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .offset(x = 6.dp, y = 6.dp)
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(accent)
-                        .border(2.dp, Color.White, CircleShape)
-                        .pointerInput(entry.id, rowWidthPx) {
-                            detectDragGestures(
-                                onDragStart = { dragging = true },
-                                onDrag = { change, d ->
-                                    change.consume()
-                                    heightDp = (heightDp + d.y / density.density).coerceIn(48f, 640f)
-                                    if (rowWidthPx > 0) {
-                                        widthPct = (widthPct + d.x / rowWidthPx * 100f).coerceIn(25f, 100f)
-                                    }
-                                    onResize(heightDp.roundToInt(), widthPct.roundToInt(), false)
-                                },
-                                onDragEnd = {
-                                    dragging = false
-                                    widthPct = snapPct(widthPct)
-                                    onResize(heightDp.roundToInt(), widthPct.roundToInt(), true)
-                                },
-                                onDragCancel = {
-                                    dragging = false
-                                    onResize(heightDp.roundToInt(), widthPct.roundToInt(), true)
-                                },
-                            )
-                        },
-                ) { Icon(Icons.Filled.KeyboardArrowDown, "Arrastar para redimensionar", tint = Color.Black, modifier = Modifier.rotate(-45f)) }
+    val cb by rememberUpdatedState(onTilt)
+    LifecycleResumeEffect(Unit) {
+        val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val sensor = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val smooth = floatArrayOf(0f, 0f)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(e: SensorEvent) {
+                val tx = (-e.values[0] / 9.81f).coerceIn(-1f, 1f)
+                val ty = ((e.values[1] - 6.5f) / 9.81f).coerceIn(-1f, 1f)
+                smooth[0] += (tx - smooth[0]) * 0.12f
+                smooth[1] += (ty - smooth[1]) * 0.12f
+                cb(smooth[0], smooth[1])
             }
+            override fun onAccuracyChanged(s: Sensor?, a: Int) = Unit
         }
-        AnimatedVisibility(resizing, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
-                Text(
-                    "${widthPct.roundToInt()}% × ${heightDp.roundToInt()}dp",
-                    style = LabelStyle, fontSize = 12.sp,
-                    modifier = Modifier.padding(end = 10.dp),
-                )
-                TextButton(onClick = onDoneResize, modifier = Modifier.glass(RoundedCornerShape(50))) {
-                    Text("Concluir", color = Color.White)
-                }
-            }
-        }
+        if (sensor != null) sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        onPauseOrDispose { sm.unregisterListener(listener) }
     }
-}
-
-/** Gruda em 25/33/50/66/75/100% quando perto, senão arredonda de 5 em 5. */
-private fun snapPct(v: Float): Float {
-    val magnets = listOf(25f, 33.3f, 50f, 66.6f, 75f, 100f)
-    magnets.firstOrNull { abs(it - v) < 4f }?.let { return it }
-    return ((v / 5f).roundToInt() * 5f).coerceIn(25f, 100f)
 }

@@ -33,7 +33,7 @@ class WidgetController(private val context: Context) {
 
     fun info(id: Int): AppWidgetProviderInfo? = runCatching { manager.getAppWidgetInfo(id) }.getOrNull()
 
-    fun createView(context: Context, id: Int, onLongPress: () -> Unit): AppWidgetHostView? {
+    fun createView(context: Context, id: Int, onLongPress: (() -> Unit)? = null): AppWidgetHostView? {
         val info = info(id) ?: return null
         return runCatching {
             host.createView(context, id, info).also { v -> (v as? FrostWidgetHostView)?.onLongPress = onLongPress }
@@ -61,6 +61,18 @@ class WidgetController(private val context: Context) {
 
     fun canReconfigure(id: Int): Boolean = info(id)?.configure != null
 
+    /** Tamanho inicial do widget em células da grade. */
+    fun defaultSpan(info: AppWidgetProviderInfo, cols: Int, rows: Int): Pair<Int, Int> {
+        val dm = context.resources.displayMetrics
+        val (c, r) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && info.targetCellWidth > 0) {
+            info.targetCellWidth to info.targetCellHeight
+        } else {
+            (((info.minWidth / dm.density) + 30) / 74).toInt().coerceAtLeast(1) to
+                (((info.minHeight / dm.density) + 30) / 74).toInt().coerceAtLeast(1)
+        }
+        return c.coerceIn(1, cols) to r.coerceIn(1, rows)
+    }
+
     fun delete(id: Int) {
         runCatching { host.deleteAppWidgetId(id) }
     }
@@ -87,6 +99,7 @@ class FrostWidgetHostView(context: Context) : AppWidgetHostView(context) {
     private var longPressed = false
 
     private val longPressRunnable = Runnable {
+        if (onLongPress == null) return@Runnable
         if (parent != null && isAttachedToWindow) {
             longPressed = true
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)

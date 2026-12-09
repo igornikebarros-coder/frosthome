@@ -40,6 +40,7 @@ data class Palette(
     val surface: Color,      // painéis sólidos
     val surfaceHigh: Color,  // painéis sólidos em destaque
     val liquid: LiquidParams,
+    val liquidTouch: Boolean = true,
 ) {
     val glass get() = style == UiStyle.Glass
 }
@@ -98,6 +99,7 @@ fun FrostTheme(settings: Settings, content: @Composable () -> Unit) {
         surface = scheme.surfaceContainer,
         surfaceHigh = scheme.surfaceContainerHigh,
         liquid = settings.liquidParams(),
+        liquidTouch = settings.liquidTouch,
     )
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalPalette provides palette, content = content)
@@ -145,7 +147,9 @@ fun Modifier.surface(
     return when (kind) {
         SurfaceKind.Liquid ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && Backdrop.available) {
-                clip(shape).liquidGlass(shape, p.liquid)
+                // Sem contorno (ex.: gaveta de tela cheia): sem brilho na borda e refração suave
+                if (borderWidth.value <= 0f) clip(shape).liquidGlass(shape, p.liquid.copy(highlight = 0f, refraction = p.liquid.refraction * 0.25f))
+                else clip(shape).liquidGlass(shape, p.liquid, touch = p.liquidTouch)
             } else frosted(shape, strength, borderWidth)
         SurfaceKind.Frosted -> frosted(shape, strength, borderWidth)
         SurfaceKind.Solid -> clip(shape).background(if (strength >= 1.3f) p.surfaceHigh else p.surface)
@@ -153,20 +157,23 @@ fun Modifier.surface(
     }
 }
 
-private fun Modifier.frosted(shape: Shape, strength: Float, borderWidth: Dp): Modifier = this
-    .clip(shape)
-    .background(
-        Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.22f * strength), Color.White.copy(alpha = 0.10f * strength))
+private fun Modifier.frosted(shape: Shape, strength: Float, borderWidth: Dp): Modifier {
+    val base = this
+        .clip(shape)
+        .background(
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.22f * strength), Color.White.copy(alpha = 0.10f * strength))
+            )
         )
-    )
-    .border(
+    // borderWidth 0 = sem contorno (atenção: 0.dp no Compose desenharia uma linha fina)
+    return if (borderWidth.value <= 0f) base else base.border(
         borderWidth,
         Brush.verticalGradient(
             listOf(Color.White.copy(alpha = 0.55f * strength), Color.White.copy(alpha = 0.12f * strength))
         ),
         shape,
     )
+}
 
 /** Escurecimento extra só no modo Glass, para dar leitura sobre papéis de parede claros. */
 @Composable

@@ -1,6 +1,7 @@
 package com.igor.frosthome.system
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -17,8 +18,42 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Uma notificação ativa, para a prévia no ícone e a página Hoje. */
+data class RecentNotification(
+    val key: String,
+    val packageName: String,
+    val title: String,
+    val text: String,
+    val time: Long,
+    val intent: PendingIntent?,
+)
+
 /** Estado das notificações compartilhado entre o serviço e a interface. */
 object NotificationHub {
+    private val _recent = MutableStateFlow<List<RecentNotification>>(emptyList())
+    /** Notificações ativas, mais novas primeiro. */
+    val recent: StateFlow<List<RecentNotification>> = _recent.asStateFlow()
+    internal fun publishRecent(list: List<RecentNotification>) { _recent.value = list }
+
+    /** Abre a notificação (como tocar nela na barra). */
+    fun open(context: Context, n: RecentNotification): Boolean {
+        val pi = n.intent ?: return false
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= 34) {
+                val opts = android.app.ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                pi.send(context, 0, null, null, null, null, opts.toBundle())
+            } else {
+                pi.send()
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun dismiss(n: RecentNotification) {
+        runCatching { NotificationCounter.instance?.cancelNotification(n.key) }
+    }
+
     private val _counts = MutableStateFlow<Map<String, Int>>(emptyMap())
     /** Notificações ativas por pacote (para os contadores nos ícones). */
     val counts: StateFlow<Map<String, Int>> = _counts.asStateFlow()
@@ -87,15 +122,24 @@ class NotificationStats(context: Context) {
 
 /** Serviço que o Android chama a cada notificação (precisa da permissão "Acesso a notificações"). */
 class NotificationCounter : NotificationListenerService() {
+    companion object {
+        @Volatile
+        var instance: NotificationCounter? = null
+            private set
+    }
+
     private val stats by lazy { NotificationStats(applicationContext) }
     private var activeKeys = emptySet<String>()
 
     override fun onListenerConnected() {
+        instance = this
         recompute()
     }
 
     override fun onListenerDisconnected() {
+        instance = null
         NotificationHub.publish(emptyMap())
+        NotificationHub.publishRecent(emptyList())
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -122,13 +166,24 @@ class NotificationCounter : NotificationListenerService() {
         val active = runCatching { activeNotifications }.getOrNull() ?: return
         val counts = HashMap<String, Int>()
         val keys = HashSet<String>()
+        val recent = ArrayList<RecentNotification>()
         for (sbn in active) {
             if (!countable(sbn)) continue
             keys += sbn.key
             val n = sbn.notification.number.coerceAtLeast(1)
             counts[sbn.packageName] = (counts[sbn.packageName] ?: 0) + n
+            val ex = sbn.notification.extras
+            recent += RecentNotification(
+                key = sbn.key,
+                packageName = sbn.packageName,
+                title = ex?.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "",
+                text = (ex?.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex?.getCharSequence(Notification.EXTRA_TEXT))?.toString() ?: "",
+                time = sbn.postTime,
+                intent = sbn.notification.contentIntent,
+            )
         }
         activeKeys = keys
         NotificationHub.publish(counts)
+        NotificationHub.publishRecent(recent.sortedByDescending { it.time }.take(60))
     }
 }

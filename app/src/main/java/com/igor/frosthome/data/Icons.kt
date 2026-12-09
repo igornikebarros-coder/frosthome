@@ -131,6 +131,28 @@ class IconPack(context: Context, val packageName: String) {
         return pkg to cls
     }
 
+    /** Todos os ícones do pacote (para escolher um ícone manualmente). */
+    fun allDrawables(): List<String> {
+        val names = LinkedHashSet<String>()
+        runCatching {
+            val id = res.getIdentifier("drawable", "xml", packageName)
+            val p: XmlPullParser? = if (id != 0) res.getXml(id) else runCatching {
+                XmlPullParserFactory.newInstance().newPullParser().apply { setInput(res.assets.open("drawable.xml"), "utf-8") }
+            }.getOrNull()
+            if (p != null) {
+                var ev = p.eventType
+                while (ev != XmlPullParser.END_DOCUMENT) {
+                    if (ev == XmlPullParser.START_TAG && p.name == "item") p.getAttributeValue(null, "drawable")?.let { names += it }
+                    ev = p.next()
+                }
+            }
+        }
+        if (names.isEmpty()) names += byComponent.values
+        return names.toList()
+    }
+
+    fun drawableByName(name: String): Drawable? = drawable(name)
+
     private fun drawable(name: String): Drawable? {
         val id = res.getIdentifier(name, "drawable", packageName)
         if (id == 0) return null
@@ -189,13 +211,39 @@ class IconRenderer(private val context: Context, settings: Settings) {
         }
     }
 
-    fun render(cn: ComponentName, systemIcon: Drawable, user: UserHandle): ImageBitmap {
-        val base: Bitmap = pack?.iconFor(cn)?.toBitmap(size, size) ?: renderSystem(cn, systemIcon)
+    class Result(val image: ImageBitmap, val color: Int)
+
+    private val otherPacks = HashMap<String, IconPack?>()
+
+    fun render(cn: ComponentName, systemIcon: Drawable, user: UserHandle, override: IconOverride? = null): Result {
+        val base: Bitmap = overrideBitmap(override)
+            ?: pack?.iconFor(cn)?.toBitmap(size, size)
+            ?: renderSystem(cn, systemIcon)
         val badged = if (user != Process.myUserHandle()) {
             context.packageManager.getUserBadgedIcon(BitmapDrawable(context.resources, base), user).toBitmap(size, size)
         } else base
         badged.prepareToDraw()
-        return badged.asImageBitmap()
+        val avg = Bitmap.createScaledBitmap(badged, 1, 1, true).getPixel(0, 0) or (0xFF shl 24)
+        return Result(badged.asImageBitmap(), avg)
+    }
+
+    /** Ícone escolhido pelo usuário: imagem própria ou um ícone de algum pacote. */
+    private fun overrideBitmap(o: IconOverride?): Bitmap? {
+        if (o == null || !o.hasIcon) return null
+        o.image?.let { path ->
+            val bmp = runCatching { android.graphics.BitmapFactory.decodeFile(path) }.getOrNull() ?: return@let
+            val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val c = Canvas(out)
+            if (shape != IconShape.System) c.clipPath(shapePath(shape)) else c.clipPath(shapePath(IconShape.Squircle))
+            c.drawBitmap(bmp, null, Rect(0, 0, size, size), Paint(Paint.FILTER_BITMAP_FLAG))
+            return out
+        }
+        val pkg = o.packName ?: return null
+        val name = o.drawable ?: return null
+        val p = synchronized(otherPacks) {
+            otherPacks.getOrPut(pkg) { if (pkg == pack?.packageName) pack else runCatching { IconPack(context, pkg) }.getOrNull() }
+        }
+        return p?.drawableByName(name)?.toBitmap(size, size)
     }
 
     private fun renderSystem(cn: ComponentName, d: Drawable): Bitmap {

@@ -56,6 +56,73 @@ object SystemActions {
         }
     }
 
+    private fun global(action: Int): Boolean = GestureService.instance?.performGlobalAction(action) == true
+
+    @SuppressLint("WrongConstant")
+    fun quickSettings(context: Context) {
+        if (global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)) return
+        runCatching {
+            val sbm = context.getSystemService("statusbar")
+            Class.forName("android.app.StatusBarManager").getMethod("expandSettingsPanel").invoke(sbm)
+        }
+    }
+
+    fun recents(context: Context) {
+        if (!global(AccessibilityService.GLOBAL_ACTION_RECENTS)) needAccessibility(context, "abrir os recentes")
+    }
+
+    fun screenshot(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !global(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)) {
+            needAccessibility(context, "tirar capturas de tela")
+        }
+    }
+
+    private fun needAccessibility(context: Context, what: String) {
+        Toast.makeText(context, "Ative \"FrostHome gestos\" em Acessibilidade para $what", Toast.LENGTH_LONG).show()
+        openAccessibilitySettings(context)
+    }
+
+    /** Pede digital/rosto/senha do aparelho. Em Android 8 (sem BiometricPrompt) libera direto. */
+    fun authenticate(activity: android.app.Activity, title: String, onSuccess: () -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) { onSuccess(); return }
+        runCatching {
+            val builder = android.hardware.biometrics.BiometricPrompt.Builder(activity)
+                .setTitle(title)
+                .setSubtitle("Confirme que é você")
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> builder.setAllowedAuthenticators(
+                    android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                        android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> @Suppress("DEPRECATION") builder.setDeviceCredentialAllowed(true)
+                else -> builder.setNegativeButton("Cancelar", activity.mainExecutor) { _, _ -> }
+            }
+            builder.build().authenticate(
+                android.os.CancellationSignal(),
+                activity.mainExecutor,
+                object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
+                        onSuccess()
+                    }
+                },
+            )
+        }.onFailure { onSuccess() }
+    }
+
+    fun webSearch(context: Context, q: String) {
+        val ok = runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, q).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.isSuccess
+        if (!ok) start(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q))))
+    }
+
+    fun playStoreSearch(context: Context, q: String) =
+        start(context, Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(q) + "&c=apps")))
+
+    fun openSettingsAction(context: Context, action: String) = start(context, Intent(action))
+
     fun lockScreen(context: Context) {
         val service = GestureService.instance
         if (service != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -76,7 +143,7 @@ object SystemActions {
     fun pickWallpaper(context: Context) =
         start(context, Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Papel de parede"))
 
-    private fun start(context: Context, intent: Intent) {
+    fun start(context: Context, intent: Intent) {
         runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 }

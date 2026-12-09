@@ -93,6 +93,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Coloca o widget na página atual, com o tamanho inicial que ele pede (em células). */
+    private fun placeWidget(id: Int, info: AppWidgetProviderInfo?) {
+        val st = vm.state.value.settings
+        val (w, h) = info?.let { widgets.defaultSpan(it, st.homeColumns, st.homeRows) } ?: (st.homeColumns to 2)
+        vm.addWidget(id, w, h)
+    }
+
     private fun reconfigureWidget(id: Int) {
         runCatching {
             widgets.host.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_RECONFIG, null)
@@ -106,9 +113,9 @@ class MainActivity : ComponentActivity() {
         if (configurable) {
             runCatching {
                 widgets.host.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIG, null)
-            }.onFailure { vm.addWidget(id) }
+            }.onFailure { placeWidget(id, info) }
         } else {
-            vm.addWidget(id)
+            placeWidget(id, info)
         }
     }
 
@@ -124,7 +131,7 @@ class MainActivity : ComponentActivity() {
                 else widgets.delete(id)
             }
             REQ_CONFIG -> {
-                if (resultCode == RESULT_OK) vm.addWidget(id) else widgets.delete(id)
+                if (resultCode == RESULT_OK) placeWidget(id, pendingWidgetInfo ?: widgets.info(id)) else widgets.delete(id)
             }
             REQ_RECONFIG -> Unit // o widget se atualiza sozinho
         }

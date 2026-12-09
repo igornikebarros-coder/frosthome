@@ -17,7 +17,7 @@ class AppRepository(private val context: Context) {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private var callback: LauncherApps.Callback? = null
 
-    suspend fun loadApps(settings: Settings): Map<String, AppInfo> = withContext(Dispatchers.Default) {
+    suspend fun loadApps(settings: Settings, overrides: Map<String, IconOverride>): Map<String, AppInfo> = withContext(Dispatchers.Default) {
         val renderer = IconRenderer(context, settings)
         val users: List<UserHandle> = runCatching { launcherApps.profiles }.getOrNull()
             ?: listOf(Process.myUserHandle())
@@ -33,15 +33,18 @@ class AppRepository(private val context: Context) {
                         val cn = a.componentName
                         val baseKey = "${cn.packageName}/${cn.className}"
                         val key = if (user == Process.myUserHandle()) baseKey else "$baseKey@${user.hashCode()}"
-                        val icon = runCatching { renderer.render(cn, a.getIcon(0), user) }.getOrNull()
+                        val ov = overrides[key]
+                        val icon = runCatching { renderer.render(cn, a.getIcon(0), user, ov) }.getOrNull()
                             ?: return@mapNotNull null
                         AppInfo(
                             key = key,
-                            label = a.label?.toString() ?: cn.packageName,
+                            label = ov?.label ?: a.label?.toString() ?: cn.packageName,
                             packageName = cn.packageName,
                             component = cn,
                             user = user,
-                            icon = icon,
+                            icon = icon.image,
+                            color = icon.color,
+                            category = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) a.applicationInfo.category else -1,
                         )
                     }
                 }
