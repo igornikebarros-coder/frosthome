@@ -797,10 +797,17 @@ private fun SectionScope.icons(state: LauncherState, vm: LauncherViewModel, open
                     Chip(s.glassIconOpacity == v, l) { vm.updateSettings { it.copy(glassIconOpacity = v) } }
                 }
             }
-            if (s.glassIcons == com.igor.frosthome.data.GlassIcons.Tinted) {
-                GlassColorPicker(s.glassIconColor) { c -> vm.updateSettings { it.copy(glassIconColor = c) } }
+            when (s.glassIcons) {
+                com.igor.frosthome.data.GlassIcons.Glass -> {
+                    GlassColorPicker(s.glassIconColor, allowOriginal = true) { c -> vm.updateSettings { it.copy(glassIconColor = c) } }
+                    Hint("Cada app mantém as cores dele: o fundo vira vidro translúcido, o desenho fica por cima com sombra e brilho. Em \"Cor do vidro\", Original usa o fundo do próprio app.")
+                }
+                com.igor.frosthome.data.GlassIcons.Tinted -> {
+                    GlassColorPicker(s.glassIconColor) { c -> vm.updateSettings { it.copy(glassIconColor = c) } }
+                    Hint("O desenho do app fica branco sobre vidro da cor escolhida.")
+                }
+                else -> Hint("O desenho do app fica branco (vidro escuro) ou grafite (vidro claro).")
             }
-            Hint("Apps com ícone monocromático (Android 13+) ficam com o desenho perfeito; nos outros, o ícone vira um desenho em tons de cinza. Para um app ficar com o ícone original, segure → Editar ícone.")
         }
     }
     group("Aparência dos ícones") {
@@ -835,8 +842,8 @@ private fun SectionScope.icons(state: LauncherState, vm: LauncherViewModel, open
 
 /** Cores do vidro dos ícones: Material You, cores prontas e um tom personalizado. */
 @Composable
-private fun GlassColorPicker(current: Long, onPick: (Long) -> Unit) {
-    val presets = listOf(
+private fun GlassColorPicker(current: Long, allowOriginal: Boolean = false, onPick: (Long) -> Unit) {
+    val presets = (if (allowOriginal) listOf(1L) else emptyList()) + listOf(
         0L, 0xFF5B8CFF, 0xFF9B7BFF, 0xFFFF6FA8, 0xFFFF6B6B, 0xFFFF9F45,
         0xFFF5C84C, 0xFF4CD58A, 0xFF3CC9D6, 0xFF8A92A6,
     )
@@ -855,13 +862,15 @@ private fun GlassColorPicker(current: Long, onPick: (Long) -> Unit) {
                         .size(38.dp)
                         .clip(CircleShape)
                         .background(
-                            if (c == 0L) Brush.sweepGradient(listOf(Color(0xFF7DB8FF), Color(0xFFB07CF2), Color(0xFFFF8FB1), Color(0xFFFFE27A), Color(0xFF7AF0C8), Color(0xFF7DB8FF)))
+                            if (c == 1L) Brush.linearGradient(listOf(Color(0xFFFF5F6D), Color(0xFFFFC371), Color(0xFF47C9A2), Color(0xFF4A7BFF)))
+                            else if (c == 0L) Brush.sweepGradient(listOf(Color(0xFF7DB8FF), Color(0xFFB07CF2), Color(0xFFFF8FB1), Color(0xFFFFE27A), Color(0xFF7AF0C8), Color(0xFF7DB8FF)))
                             else androidx.compose.ui.graphics.SolidColor(Color(c.toInt()))
                         )
                         .border(if (sel) 3.dp else 1.dp, if (sel) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.3f), CircleShape)
                         .clickable { onPick(c) },
                 ) {
                     if (c == 0L) Text("You", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                    if (c == 1L) Text("Orig.", fontSize = 9.sp, color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -890,6 +899,9 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
         }
         SliderRow("Espaço em volta dos widgets", "${s.widgetGap} dp", s.widgetGap.toFloat(), 0f..16f) { v ->
             vm.updateSettings { it.copy(widgetGap = v.roundToInt()) }
+        }
+        SwitchRow("Manter proporção dos widgets", "Desligado, o widget de outro app ocupa toda a altura que você der a ele", s.widgetKeepRatio) { b ->
+            vm.updateSettings { it.copy(widgetKeepRatio = b) }
         }
         Hint("Segure e arraste ícones e widgets para qualquer lugar. Encoste na borda para mudar de página.")
     }

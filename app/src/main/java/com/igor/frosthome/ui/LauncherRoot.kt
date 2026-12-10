@@ -7,6 +7,7 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -16,7 +17,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -990,6 +990,8 @@ fun LauncherRoot(
                     if (sh.stackTarget == null) {
                         ActionRow(Icons.Filled.Star, "Relógio do Nimbus") { sheet = null; vm.addToHome(Ids.CLOCK, s.homeColumns, 2) }
                         ActionRow(Icons.Filled.Search, "Barra de busca do Nimbus") { sheet = null; vm.addToHome(Ids.SEARCH, s.homeColumns, 1) }
+                        ActionRow(Icons.Filled.Star, "Saudação com clima animado") { sheet = null; vm.addToHome(Ids.GREETING, s.homeColumns, 2) }
+                        ActionRow(Icons.Filled.Star, "Progresso do ano") { sheet = null; vm.addToHome(Ids.YEAR, 2, 2) }
                         ActionRow(Icons.Filled.Star, "Clima em vidro") { sheet = null; vm.addToHome(Ids.WEATHER, 2, 2) }
                         ActionRow(Icons.Filled.Star, "Bateria em vidro") { sheet = null; vm.addToHome(Ids.BATTERY, 2, 2) }
                         ActionRow(Icons.Filled.Star, "Música em vidro") { sheet = null; vm.addToHome(Ids.MUSIC, s.homeColumns.coerceAtMost(4), 2) }
@@ -1082,6 +1084,8 @@ fun LauncherRoot(
                             item.id == Ids.BATTERY -> "Bateria"
                             item.id == Ids.MUSIC -> "Música"
                             item.id == Ids.AGENDA -> "Agenda"
+                            item.id == Ids.GREETING -> "Saudação e clima"
+                            item.id == Ids.YEAR -> "Progresso do ano"
                             stackId != null -> "Pilha · ${name ?: "widget"}"
                             else -> name ?: "Widget"
                         }

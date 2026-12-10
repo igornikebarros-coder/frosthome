@@ -274,6 +274,7 @@ class Store(context: Context) {
         put("liveWeather", st.liveWeather)
         put("liveLock", st.liveLock)
         put("oneHandSwipe", st.oneHandSwipe)
+        put("widgetKeepRatio", st.widgetKeepRatio)
         put("glassIcons", st.glassIcons.name)
         put("glassIconTone", st.glassIconTone.name)
         put("glassIconColor", st.glassIconColor)
@@ -425,6 +426,7 @@ class Store(context: Context) {
             liveWeather = o.optBoolean("liveWeather", d.liveWeather),
             liveLock = o.optBoolean("liveLock", d.liveLock),
             oneHandSwipe = o.optBoolean("oneHandSwipe", d.oneHandSwipe),
+            widgetKeepRatio = o.optBoolean("widgetKeepRatio", d.widgetKeepRatio),
             glassIcons = enumOr(o.optString("glassIcons"), d.glassIcons),
             glassIconTone = enumOr(o.optString("glassIconTone"), d.glassIconTone),
             glassIconColor = o.optLong("glassIconColor", d.glassIconColor),

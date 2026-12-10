@@ -47,7 +47,13 @@ enum class IconShape(val label: String) {
     System("Padrão do app"), Circle("Círculo"), Squircle("Squircle"), RoundedSquare("Quadrado arredondado"), Teardrop("Gota"),
 }
 /** Ícones de vidro estilo iOS 26: o desenho do app vira um "glifo" sobre um quadrado de vidro. */
-enum class GlassIcons(val label: String) { Off("Desligado"), Clear("Vidro transparente"), Tinted("Vidro colorido") }
+enum class GlassIcons(val label: String) {
+    Off("Desligado"),
+    /** Cores do próprio app, com fundo de vidro, brilho e profundidade (como o iOS 26). */
+    Glass("Vidro com as cores do app"),
+    Clear("Vidro transparente"),
+    Tinted("Vidro de uma cor"),
+}
 enum class IconTone(val label: String) { Auto("Seguir o sistema"), Light("Claro"), Dark("Escuro") }
 
 enum class PageTransition(val label: String) {
@@ -175,8 +181,8 @@ data class Settings(
     val themedIcons: Boolean = false,
     val glassIcons: GlassIcons = GlassIcons.Off,
     val glassIconTone: IconTone = IconTone.Auto,
-    /** Cor do vidro dos ícones (ARGB). 0 = cor do Material You. */
-    val glassIconColor: Long = 0xFF5B8CFF,
+    /** Cor do vidro dos ícones (ARGB). 0 = cor do Material You, 1 = cores originais do app. */
+    val glassIconColor: Long = 1L,
     /** Quanto o vidro do ícone cobre o fundo (0..100). */
     val glassIconOpacity: Int = 55,
     val badgeStyle: BadgeStyle = BadgeStyle.Number,
@@ -206,6 +212,8 @@ data class Settings(
     val liveLock: Boolean = true,
     /** Modo uma mão: puxar para baixo perto do dock desce a tela. */
     val oneHandSwipe: Boolean = true,
+    /** Widgets de outros apps mantêm a proporção (não esticam na vertical). */
+    val widgetKeepRatio: Boolean = true,
     /** Gesto de deslizar para cima em cada app: chave do app → ação ("app:x", "sc:pacote|id" ou ação). */
     val iconGestures: Map<String, String> = emptyMap(),
     // Relógio
@@ -271,6 +279,8 @@ object Ids {
     const val BATTERY = "c:battery"
     const val MUSIC = "c:music"
     const val AGENDA = "c:agenda"
+    const val GREETING = "c:greeting"
+    const val YEAR = "c:year"
     fun isApp(id: String) = id.startsWith("a:")
     fun isFolder(id: String) = id.startsWith("f:")
     fun isWidget(id: String) = id.startsWith("w:")

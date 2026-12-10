@@ -235,6 +235,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /** Move e redimensiona ao mesmo tempo (alças de cima/esquerda do redimensionar). */
+    fun setHomeBounds(id: String, x: Int, y: Int, w: Int, h: Int, persist: Boolean = true): Boolean {
+        val s = _state.value
+        val (cols, rows) = grid()
+        val it = s.home.firstOrNull { i -> i.id == id } ?: return false
+        if (x < 0 || y < 0 || w < 1 || h < 1) return false
+        if (!HomeGrid.fits(s.home, it.page, x, y, w, h, cols, rows, exclude = id)) return false
+        mutate(persist) { st -> st.copy(home = st.home.map { i -> if (i.id == id) i.copy(x = x, y = y, w = w, h = h) else i }) }
+        return true
+    }
+
     fun removeFromHome(id: String) = mutate { s -> s.copy(home = s.home.filterNot { it.id == id }) }
 
     /** App da tela inicial solto em cima de outro: vira pasta (ou entra na pasta). */

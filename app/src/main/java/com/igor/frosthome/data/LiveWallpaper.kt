@@ -68,6 +68,13 @@ object LiveWallpaper {
     }
     private fun alpha(c: Int, a: Float) = (((a.coerceIn(0f, 1f) * 255).toInt()) shl 24) or (c and 0xFFFFFF)
 
+    /** Cores do céu (topo, horizonte) para a hora e o tempo — usado também no widget de saudação. */
+    fun skyFor(hour: Float, sky: Sky): Pair<Int, Int> {
+        val night = hour < 5.5f || hour > 19.8f
+        val (t, b) = skyColors(hour)
+        return weatherize(t, sky, night) to weatherize(b, sky, night)
+    }
+
     private fun skyColors(hour: Float): Pair<Int, Int> {
         for (i in 0 until KEYS.size - 1) {
             val h0 = KEYS[i].first[0]; val h1 = KEYS[i + 1].first[0]

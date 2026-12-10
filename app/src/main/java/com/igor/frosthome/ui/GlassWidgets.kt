@@ -12,6 +12,9 @@ import android.media.session.PlaybackState
 import android.os.BatteryManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +60,7 @@ import androidx.core.content.ContextCompat
 import com.igor.frosthome.data.Agenda
 import com.igor.frosthome.data.CalendarEvent
 import com.igor.frosthome.data.Weather
+import com.igor.frosthome.data.Sky
 import com.igor.frosthome.data.WeatherRepo
 import com.igor.frosthome.system.NotificationCounter
 import com.igor.frosthome.system.NotificationHub
@@ -74,6 +78,8 @@ val GlassWidgetIds = setOf(
     com.igor.frosthome.data.Ids.BATTERY,
     com.igor.frosthome.data.Ids.MUSIC,
     com.igor.frosthome.data.Ids.AGENDA,
+    com.igor.frosthome.data.Ids.GREETING,
+    com.igor.frosthome.data.Ids.YEAR,
 )
 
 /** Cartão de vidro que envolve os widgets próprios do Nimbus. */
@@ -294,4 +300,253 @@ private fun MediaButton(symbol: String, onClick: () -> Unit) {
         symbol, color = Color.White, fontSize = 18.sp,
         modifier = Modifier.clip(CircleShape).clickable(onClick = onClick).padding(6.dp),
     )
+}
+
+// ======================= Saudação + clima animado =======================
+
+/**
+ * Saudação ("Boa tarde, Igor") com o clima de agora e uma cena animada atrás:
+ * sol com raios girando, lua e estrelas, nuvens passando, chuva, neve, raios ou neblina.
+ */
+@Composable
+fun GreetingWeatherWidget(userName: String) {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    var hour by remember { mutableStateOf(com.igor.frosthome.data.LiveWallpaper.nowHour()) }
+    LaunchedEffect(Unit) {
+        var n = 0
+        while (true) {
+            delay(60_000L)
+            hour = com.igor.frosthome.data.LiveWallpaper.nowHour()
+            if (++n % 15 == 0) tick++
+        }
+    }
+    val w by produceState<Weather?>(null, tick) { value = withContext(Dispatchers.IO) { WeatherRepo.fetch(context) } }
+    val code = w?.code
+    val sky = com.igor.frosthome.data.LiveWallpaper.skyFromCode(code)
+    val night = hour < 5.5f || hour > 19.8f
+    val (top, bot) = com.igor.frosthome.data.LiveWallpaper.skyFor(hour, sky)
+    val greeting = when (hour.toInt()) { in 5..11 -> "Bom dia"; in 12..17 -> "Boa tarde"; else -> "Boa noite" }
+    val name = userName.trim().substringBefore(" ")
+    val shape = RoundedCornerShape(26.dp)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .clip(shape)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(top), Color(bot))))
+            .border(1.dp, Color.White.copy(alpha = 0.28f), shape)
+            .clickable { SystemActions.openWeather(context) }
+    ) {
+        WeatherScene(sky, night, partly = code == 1 || code == 2, modifier = Modifier.fillMaxSize())
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            Text(
+                if (name.isEmpty()) greeting else "$greeting, $name",
+                style = LabelStyle, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(w?.description ?: "Carregando o clima…", style = LabelStyle, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
+            Spacer(Modifier.weight(1f))
+            val x = w
+            if (x != null) Row(verticalAlignment = Alignment.Bottom) {
+                Text("${x.temp}°", style = LabelStyle, fontSize = 46.sp, fontWeight = FontWeight.Light)
+                Spacer(Modifier.width(10.dp))
+                Text("↑${x.max}°  ↓${x.min}°", style = LabelStyle, fontSize = 14.sp, modifier = Modifier.padding(bottom = 10.dp))
+            }
+        }
+    }
+}
+
+/** Desenho animado do tempo (fica atrás do texto). */
+@Composable
+private fun WeatherScene(sky: Sky, night: Boolean, partly: Boolean, modifier: Modifier) {
+    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "sky")
+    val fast by inf.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1400, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "fast",
+    )
+    val slow by inf.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(24000, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "slow",
+    )
+    val mid by inf.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(5000, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "mid",
+    )
+    androidx.compose.foundation.Canvas(modifier) {
+        val W = size.width; val H = size.height
+        val m = minOf(W, H)
+        val sunC = androidx.compose.ui.geometry.Offset(W * 0.8f, H * 0.3f)
+        val showSun = !night && (sky == Sky.Clear || partly)
+        val showMoon = night && (sky == Sky.Clear || sky == Sky.Clouds)
+
+        // Estrelas piscando
+        if (night && sky == Sky.Clear) {
+            val r = kotlin.random.Random(3)
+            repeat(26) { i ->
+                val p = androidx.compose.ui.geometry.Offset(r.nextFloat() * W, r.nextFloat() * H * 0.7f)
+                val a = 0.35f + 0.45f * ((kotlin.math.sin((mid + i * 0.37f) * 2 * Math.PI) + 1) / 2).toFloat()
+                drawCircle(Color.White.copy(alpha = a), radius = m * 0.008f, center = p)
+            }
+        }
+        // Sol com raios girando
+        if (showSun) {
+            val R = m * 0.13f
+            drawCircle(
+                androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0x66FFE7A8), Color(0x00FFE7A8)), center = sunC, radius = R * 3.2f),
+                radius = R * 3.2f, center = sunC,
+            )
+            rotate(slow * 360f, pivot = sunC) {
+                repeat(12) { i ->
+                    val ang = i * (2 * Math.PI / 12)
+                    val c = kotlin.math.cos(ang).toFloat(); val sn = kotlin.math.sin(ang).toFloat()
+                    drawLine(
+                        Color(0x88FFF1C4),
+                        start = sunC + androidx.compose.ui.geometry.Offset(c * R * 1.35f, sn * R * 1.35f),
+                        end = sunC + androidx.compose.ui.geometry.Offset(c * R * 1.85f, sn * R * 1.85f),
+                        strokeWidth = m * 0.012f, cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    )
+                }
+            }
+            drawCircle(Color(0xFFFFF3C9), radius = R, center = sunC)
+        }
+        // Lua
+        if (showMoon) {
+            val R = m * 0.1f
+            drawCircle(
+                androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0x44C8D2FF), Color(0x00C8D2FF)), center = sunC, radius = R * 3f),
+                radius = R * 3f, center = sunC,
+            )
+            val moon = androidx.compose.ui.graphics.Path().apply {
+                addOval(androidx.compose.ui.geometry.Rect(sunC, R))
+            }
+            val cut = androidx.compose.ui.graphics.Path().apply {
+                addOval(androidx.compose.ui.geometry.Rect(sunC + androidx.compose.ui.geometry.Offset(R * 0.45f, -R * 0.2f), R))
+            }
+            val crescent = androidx.compose.ui.graphics.Path().apply { op(moon, cut, androidx.compose.ui.graphics.PathOperation.Difference) }
+            drawPath(crescent, Color(0xFFF0F2FF))
+        }
+        // Nuvens passando
+        val clouds = when {
+            sky == Sky.Clouds || sky == Sky.Rain || sky == Sky.Storm || sky == Sky.Snow -> 3
+            partly -> 1
+            sky == Sky.Fog -> 2
+            else -> 0
+        }
+        val cloudCol = when (sky) {
+            Sky.Rain, Sky.Storm -> Color(0xFFB8BECB)
+            else -> if (night) Color(0xFF8A93B5) else Color.White
+        }
+        repeat(clouds) { i ->
+            val speed = 1f + i * 0.35f
+            // Passam pela metade direita (a saudação fica sempre legível)
+            val x = W * 0.38f + ((slow * speed + i * 0.37f) % 1f) * W * 0.85f
+            val y = H * (0.14f + i * 0.13f)
+            val s = m * (0.15f - i * 0.02f)
+            val a = 0.7f - i * 0.15f
+            drawRoundRect(cloudCol.copy(alpha = a), topLeft = androidx.compose.ui.geometry.Offset(x - s * 1.6f, y), size = androidx.compose.ui.geometry.Size(s * 3.2f, s * 0.8f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(s * 0.4f))
+            drawCircle(cloudCol.copy(alpha = a), radius = s * 0.6f, center = androidx.compose.ui.geometry.Offset(x - s * 0.5f, y + s * 0.05f))
+            drawCircle(cloudCol.copy(alpha = a), radius = s * 0.8f, center = androidx.compose.ui.geometry.Offset(x + s * 0.35f, y - s * 0.1f))
+        }
+        // Chuva
+        if (sky == Sky.Rain || sky == Sky.Storm) {
+            val r = kotlin.random.Random(9)
+            repeat(46) {
+                val x0 = r.nextFloat() * W
+                val ph = r.nextFloat()
+                val sp = 0.8f + r.nextFloat() * 0.6f
+                val y = (((fast * sp + ph) % 1f) * 1.2f - 0.1f) * H
+                val l = H * 0.08f
+                drawLine(Color.White.copy(alpha = 0.45f), androidx.compose.ui.geometry.Offset(x0, y), androidx.compose.ui.geometry.Offset(x0 - l * 0.18f, y + l), strokeWidth = m * 0.008f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+        }
+        // Raio (tempestade): um clarão de vez em quando
+        if (sky == Sky.Storm && mid in 0.62f..0.68f) {
+            drawRect(Color.White.copy(alpha = 0.28f))
+            val bolt = androidx.compose.ui.graphics.Path().apply {
+                moveTo(W * 0.62f, H * 0.2f); lineTo(W * 0.55f, H * 0.5f); lineTo(W * 0.62f, H * 0.5f); lineTo(W * 0.54f, H * 0.85f)
+            }
+            drawPath(bolt, Color(0xFFFFF6C2), style = androidx.compose.ui.graphics.drawscope.Stroke(width = m * 0.02f))
+        }
+        // Neve
+        if (sky == Sky.Snow) {
+            val r = kotlin.random.Random(5)
+            repeat(34) {
+                val x0 = r.nextFloat() * W
+                val ph = r.nextFloat()
+                val y = ((mid * (0.5f + r.nextFloat() * 0.5f) + ph) % 1f) * H
+                val sway = kotlin.math.sin((mid * 2 + ph) * 2 * Math.PI).toFloat() * m * 0.03f
+                drawCircle(Color.White.copy(alpha = 0.85f), radius = m * (0.008f + r.nextFloat() * 0.01f), center = androidx.compose.ui.geometry.Offset(x0 + sway, y))
+            }
+        }
+        // Neblina
+        if (sky == Sky.Fog) {
+            repeat(3) { i ->
+                val x = (((slow * (1 + i * 0.5f)) % 1f) - 0.5f) * W
+                drawRoundRect(
+                    Color.White.copy(alpha = 0.18f),
+                    topLeft = androidx.compose.ui.geometry.Offset(x, H * (0.45f + i * 0.15f)),
+                    size = androidx.compose.ui.geometry.Size(W * 1.4f, H * 0.08f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(H * 0.04f),
+                )
+            }
+        }
+    }
+}
+
+// ======================= Progresso do ano =======================
+
+/** Um ponto por dia do ano: os que já passaram acesos, hoje em destaque. */
+@Composable
+fun YearProgressWidget() {
+    var now by remember { mutableStateOf(java.util.Calendar.getInstance()) }
+    LaunchedEffect(Unit) { while (true) { delay(10 * 60_000L); now = java.util.Calendar.getInstance() } }
+    val day = now.get(java.util.Calendar.DAY_OF_YEAR)
+    val total = now.getActualMaximum(java.util.Calendar.DAY_OF_YEAR)
+    val pct = day * 100 / total
+    val year = now.get(java.util.Calendar.YEAR)
+    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "today")
+    val pulse by inf.animateFloat(
+        0.4f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "pulse",
+    )
+    GlassCard {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("$year", color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Text("$pct%", color = Color.White, fontSize = 15.sp)
+            }
+            Text("faltam ${total - day} dias", color = Dim, fontSize = 11.sp)
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val W = size.width; val H = size.height
+                // Escolhe colunas para os pontos ficarem o maior possível
+                var bestCols = 20; var bestCell = 0f
+                for (c in 8..40) {
+                    val rows = (total + c - 1) / c
+                    val cell = minOf(W / c, H / rows)
+                    if (cell > bestCell) { bestCell = cell; bestCols = c }
+                }
+                val rows = (total + bestCols - 1) / bestCols
+                val ox = (W - bestCell * bestCols) / 2f
+                val oy = (H - bestCell * rows) / 2f
+                val r = bestCell * 0.3f
+                for (i in 0 until total) {
+                    val cx = ox + (i % bestCols + 0.5f) * bestCell
+                    val cy = oy + (i / bestCols + 0.5f) * bestCell
+                    val c = androidx.compose.ui.geometry.Offset(cx, cy)
+                    when {
+                        i + 1 < day -> drawCircle(Color.White.copy(alpha = 0.92f), r, c)
+                        i + 1 == day -> {
+                            drawCircle(Glass.Accent.copy(alpha = 0.35f * pulse), r * 2.2f, c)
+                            drawCircle(Glass.Accent, r * 1.2f, c)
+                        }
+                        else -> drawCircle(Color.White.copy(alpha = 0.28f), r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = r * 0.35f))
+                    }
+                }
+            }
+        }
+    }
 }

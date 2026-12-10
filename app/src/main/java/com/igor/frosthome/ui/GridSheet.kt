@@ -64,6 +64,14 @@ fun GridSheetContent(s: Settings, vm: LauncherViewModel) {
     GlassSlider("Espaço em volta dos widgets", "${s.widgetGap} dp", s.widgetGap.toFloat(), 0f..16f) { v ->
         vm.updateSettings { it.copy(widgetGap = v.roundToInt()) }
     }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clickable { vm.updateSettings { it.copy(widgetKeepRatio = !it.widgetKeepRatio) } }
+            .padding(horizontal = 22.dp, vertical = 8.dp),
+    ) {
+        Text("Manter proporção dos widgets", color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        androidx.compose.material3.Switch(checked = s.widgetKeepRatio, onCheckedChange = { b -> vm.updateSettings { it.copy(widgetKeepRatio = b) } })
+    }
     Text(
         "Ícones e widgets que não couberem vão para o espaço livre mais próximo.",
         color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp,

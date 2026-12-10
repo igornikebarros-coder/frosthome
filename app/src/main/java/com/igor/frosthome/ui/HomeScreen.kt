@@ -554,13 +554,15 @@ private fun CellGrid(
                                 Ids.BATTERY -> BatteryGlassWidget()
                                 Ids.MUSIC -> MusicGlassWidget()
                                 Ids.AGENDA -> AgendaGlassWidget()
+                                Ids.GREETING -> GreetingWeatherWidget(s.userName)
+                                Ids.YEAR -> YearProgressWidget()
                             }
                         }
                         Ids.isHostWidget(item.id) -> {
                             // Proporção parecida com a da One UI (células quase quadradas): o widget
-                            // não fica esticado na vertical; espaço em volta para não colar em nada
-                            val natH = minOf(ch * item.h, cw * 1.12f * item.h)
-                            Box(Modifier.fillMaxWidth().height(natH).padding(s.widgetGap.dp)) {
+                            // não fica esticado na vertical; fica alinhado ao topo do espaço dele
+                            val natH = if (s.widgetKeepRatio) minOf(ch * item.h, cw * 1.12f * item.h) else ch * item.h
+                            Box(Modifier.fillMaxWidth().height(natH).align(Alignment.TopCenter).padding(s.widgetGap.dp)) {
                                 if (Ids.isWidget(item.id)) WidgetCell(Ids.widgetId(item.id), widgets, widgetViews)
                                 else state.stacks[Ids.raw(item.id)]?.let { ids ->
                                     StackCell(Ids.raw(item.id), ids, widgets, widgetViews, stackCurrent)
@@ -569,7 +571,7 @@ private fun CellGrid(
                         }
                     }
                     if (resizingId == item.id) {
-                        ResizeFrame(item, cw, ch, cols, rows) { w, h, done -> vm.resizeHome(item.id, w, h, persist = done) }
+                        ResizeFrame(item, cw, ch, cols, rows) { x, y, w, h, done -> vm.setHomeBounds(item.id, x, y, w, h, persist = done) }
                     }
                 }
             }
@@ -577,8 +579,12 @@ private fun CellGrid(
     }
 }
 
+/**
+ * Moldura de redimensionar: alças nos quatro lados e nos quatro cantos.
+ * As de cima/esquerda também movem o widget (crescer para cima ou para a esquerda).
+ */
 @Composable
-private fun ResizeFrame(item: HomeItem, cw: Dp, ch: Dp, cols: Int, rows: Int, onResize: (Int, Int, Boolean) -> Unit) {
+private fun ResizeFrame(item: HomeItem, cw: Dp, ch: Dp, cols: Int, rows: Int, onChange: (Int, Int, Int, Int, Boolean) -> Unit) {
     val density = LocalDensity.current
     val accent = Glass.Accent
     val curItem by rememberUpdatedState(item)
@@ -591,32 +597,66 @@ private fun ResizeFrame(item: HomeItem, cw: Dp, ch: Dp, cols: Int, rows: Int, on
                 .background(accent.copy(alpha = 0.12f))
                 .border(2.dp, accent, RoundedCornerShape(22.dp))
         )
-        Box(
-            Modifier
-                .align(Alignment.BottomEnd)
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(accent)
-                .border(2.dp, Color.White, CircleShape)
-                .pointerInput(item.id) {
-                    val cwPx = with(density) { cw.toPx() }
-                    val chPx = with(density) { ch.toPx() }
-                    var acc = Offset.Zero
-                    var startW = 1
-                    var startH = 1
-                    detectDragGestures(
-                        onDragStart = { acc = Offset.Zero; startW = curItem.w; startH = curItem.h },
-                        onDrag = { change, d ->
-                            change.consume()
-                            acc += d
-                            val w = ((startW * cwPx + acc.x) / cwPx).roundToInt().coerceIn(1, cols - curItem.x)
-                            val h = ((startH * chPx + acc.y) / chPx).roundToInt().coerceIn(1, rows - curItem.y)
-                            if (w != curItem.w || h != curItem.h) onResize(w, h, false)
-                        },
-                        onDragEnd = { onResize(curItem.w, curItem.h, true) },
-                    )
-                },
+        // Tamanho atual no meio
+        Text(
+            "${item.w} × ${item.h}",
+            color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(50)).background(accent.copy(alpha = 0.85f))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
         )
+        // (dx, dy): -1 = borda esquerda/de cima, 1 = direita/de baixo, 0 = não mexe nesse eixo
+        val handles = listOf(
+            -1 to -1, 0 to -1, 1 to -1,
+            -1 to 0, 1 to 0,
+            -1 to 1, 0 to 1, 1 to 1,
+        )
+        handles.forEach { (hx, hy) ->
+            val align = when {
+                hx < 0 && hy < 0 -> Alignment.TopStart
+                hx == 0 && hy < 0 -> Alignment.TopCenter
+                hx > 0 && hy < 0 -> Alignment.TopEnd
+                hx < 0 && hy == 0 -> Alignment.CenterStart
+                hx > 0 && hy == 0 -> Alignment.CenterEnd
+                hx < 0 -> Alignment.BottomStart
+                hx == 0 -> Alignment.BottomCenter
+                else -> Alignment.BottomEnd
+            }
+            val corner = hx != 0 && hy != 0
+            Box(
+                Modifier
+                    .align(align)
+                    .size(if (corner) 30.dp else 26.dp)
+                    .clip(CircleShape)
+                    .background(if (corner) accent else Color.White)
+                    .border(2.dp, if (corner) Color.White else accent, CircleShape)
+                    .pointerInput(item.id, hx, hy) {
+                        val cwPx = with(density) { cw.toPx() }
+                        val chPx = with(density) { ch.toPx() }
+                        var acc = Offset.Zero
+                        var sx = 0; var sy = 0; var sw = 1; var sh = 1
+                        detectDragGestures(
+                            onDragStart = { acc = Offset.Zero; sx = curItem.x; sy = curItem.y; sw = curItem.w; sh = curItem.h },
+                            onDrag = { change, d ->
+                                change.consume()
+                                acc += d
+                                val stepX = (acc.x / cwPx).roundToInt()
+                                val stepY = (acc.y / chPx).roundToInt()
+                                var x = sx; var y = sy; var w = sw; var h = sh
+                                when (hx) {
+                                    1 -> w = (sw + stepX).coerceIn(1, cols - sx)
+                                    -1 -> { val nx = (sx + stepX).coerceIn(0, sx + sw - 1); w = sw + (sx - nx); x = nx }
+                                }
+                                when (hy) {
+                                    1 -> h = (sh + stepY).coerceIn(1, rows - sy)
+                                    -1 -> { val ny = (sy + stepY).coerceIn(0, sy + sh - 1); h = sh + (sy - ny); y = ny }
+                                }
+                                if (x != curItem.x || y != curItem.y || w != curItem.w || h != curItem.h) onChange(x, y, w, h, false)
+                            },
+                            onDragEnd = { onChange(curItem.x, curItem.y, curItem.w, curItem.h, true) },
+                        )
+                    },
+            )
+        }
     }
 }
 
