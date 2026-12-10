@@ -1,5 +1,6 @@
 package com.igor.frosthome.ui
 
+import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
 import android.graphics.Rect
@@ -255,8 +256,27 @@ fun LauncherRoot(
     val homeEnter = remember { Animatable(1f) }
 
     // ---------- modo foco ----------
-    var minuteTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(30_000); minuteTick++ } }
+    // Só "acorda" a cada 30 s enquanto a launcher está visível
+    val minuteTick = rememberTicker(30_000L)
+
+    // Economia de bateria: liga com a economia do Android, bateria baixa ou sempre (ajuste)
+    DisposableEffect(s.ecoMode) {
+        fun refreshEco() { com.igor.frosthome.data.PowerSaver.active.value = com.igor.frosthome.data.PowerSaver.compute(context, s.ecoMode) }
+        refreshEco()
+        val rx = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: android.content.Intent) = refreshEco()
+        }
+        val f = android.content.IntentFilter().apply {
+            addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            addAction(android.content.Intent.ACTION_BATTERY_LOW)
+            addAction(android.content.Intent.ACTION_BATTERY_OKAY)
+            addAction(android.content.Intent.ACTION_POWER_CONNECTED)
+            addAction(android.content.Intent.ACTION_POWER_DISCONNECTED)
+        }
+        androidx.core.content.ContextCompat.registerReceiver(context, rx, f, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { runCatching { context.unregisterReceiver(rx) } }
+    }
+    val eco = com.igor.frosthome.data.PowerSaver.active.value
     // Rotina valendo agora (perfil por horário)
     val activeRoutine = remember(s.routines, minuteTick) {
         val c = java.util.Calendar.getInstance()
@@ -524,6 +544,7 @@ fun LauncherRoot(
     fun closeAll() {
         sheet = null; openFolder = null; newFolder = null; selection = null; popup = null
         resizingId = null; showSettings = false; drag.clear(); folderDragFrom = null
+        spotlight = false; oneHand = false
         drawer.close()
         if (curMap.real(pagerState.currentPage) != curToday) goToReal(curToday)
     }
@@ -628,12 +649,15 @@ fun LauncherRoot(
     val sysDark = androidx.compose.foundation.isSystemInDarkTheme()
     LaunchedEffect(sysDark) { vm.onSystemDark(sysDark) }
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     // Papel de parede vivo: confere a cada minuto se a cena mudou (horário a cada 15 min ou o tempo lá fora)
     LaunchedEffect(s.liveWallpaper, s.liveScene, s.liveSeed, s.liveWeather, s.liveLock) {
         if (!s.liveWallpaper) return@LaunchedEffect
         while (true) {
             com.igor.frosthome.data.LiveWallpaper.update(context, s)
-            delay(60_000)
+            // Com a launcher fechada (tela apagada, outro app) confere bem menos vezes
+            val started = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            delay(if (started) 60_000 else 5 * 60_000L)
         }
     }
 
@@ -848,7 +872,7 @@ fun LauncherRoot(
                     }
             ) {
                 // Sem foco (ex.: tirando print, painel de notificações): animações dos widgets pausadas
-                androidx.compose.runtime.CompositionLocalProvider(LocalWidgetMotion provides androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalWidgetMotion provides (androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused && !eco)) {
                 HomeScreen(
                     state = state,
                     env = env,
@@ -1138,6 +1162,7 @@ fun LauncherRoot(
                             item.id == Ids.GREETING -> "Saudação e clima"
                             item.id == Ids.GREETING_SMALL -> "Saudação e clima"
                             item.id == Ids.REMINDERS -> "Lembretes"
+                            item.id == Ids.GOOGLE_BAR -> "Busca Google"
                             item.id == Ids.YEAR -> "Progresso do ano"
                             stackId != null -> "Pilha · ${name ?: "widget"}"
                             else -> name ?: "Widget"

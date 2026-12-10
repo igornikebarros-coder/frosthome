@@ -146,6 +146,8 @@ data class Folder(
     val apps: List<String>,
     /** Pede digital para abrir. */
     val locked: Boolean = false,
+    /** Apps em ordem alfabética (em vez da ordem que você arrumou). */
+    val alpha: Boolean = false,
 )
 
 /** Aba personalizada na gaveta. */
@@ -248,6 +250,10 @@ data class Settings(
     val drawerWave: Boolean = true,
     val widget3d: Boolean = true,
     val touchGlow: Boolean = true,
+    /** Economia de bateria do Nimbus. */
+    val ecoMode: EcoMode = EcoMode.Auto,
+    /** Todas as pastas em ordem alfabética. */
+    val folderAlphaAll: Boolean = false,
     /** Gesto de deslizar para cima em cada app: chave do app → ação ("app:x", "sc:pacote|id" ou ação). */
     val iconGestures: Map<String, String> = emptyMap(),
     // Relógio
@@ -317,6 +323,7 @@ object Ids {
     const val YEAR = "c:year"
     const val GREETING_SMALL = "c:greet2"
     const val REMINDERS = "c:remind"
+    const val GOOGLE_BAR = "c:gbar"
     fun isApp(id: String) = id.startsWith("a:")
     fun isFolder(id: String) = id.startsWith("f:")
     fun isWidget(id: String) = id.startsWith("w:")

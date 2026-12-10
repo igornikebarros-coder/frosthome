@@ -174,7 +174,7 @@ class Store(context: Context) {
         f.values.forEach { x ->
             put(
                 JSONObject().put("id", x.id).put("name", x.name).put("shape", x.shape.name).put("style", x.style.name)
-                    .put("apps", JSONArray(x.apps)).put("locked", x.locked)
+                    .put("apps", JSONArray(x.apps)).put("locked", x.locked).put("alpha", x.alpha)
             )
         }
     }
@@ -213,6 +213,7 @@ class Store(context: Context) {
                 style = enumOr(o.optString("style"), FolderStyle.Grid2),
                 apps = strings(o.optJSONArray("apps")?.toString()),
                 locked = o.optBoolean("locked", false),
+                alpha = o.optBoolean("alpha", false),
             )
         }.getOrNull()
     }.associateBy { it.id }
@@ -281,6 +282,8 @@ class Store(context: Context) {
         put("drawerWave", st.drawerWave)
         put("widget3d", st.widget3d)
         put("touchGlow", st.touchGlow)
+        put("ecoMode", st.ecoMode.name)
+        put("folderAlphaAll", st.folderAlphaAll)
         put("routines", JSONArray().apply {
             st.routines.forEach { r ->
                 put(
@@ -448,6 +451,8 @@ class Store(context: Context) {
             drawerWave = o.optBoolean("drawerWave", d.drawerWave),
             widget3d = o.optBoolean("widget3d", d.widget3d),
             touchGlow = o.optBoolean("touchGlow", d.touchGlow),
+            ecoMode = enumOr(o.optString("ecoMode"), d.ecoMode),
+            folderAlphaAll = o.optBoolean("folderAlphaAll", d.folderAlphaAll),
             routines = o.optJSONArray("routines")?.let { a ->
                 (0 until a.length()).mapNotNull { i ->
                     runCatching {

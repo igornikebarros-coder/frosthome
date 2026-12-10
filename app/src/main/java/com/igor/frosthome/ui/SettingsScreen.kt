@@ -243,7 +243,7 @@ fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> U
                     Page.Backup -> SubPage(p.title, back, hl) { backup(state, vm) }
                     Page.Routines -> SubPage(p.title, back, hl) { routines(state, vm) }
                     Page.Google -> SubPage(p.title, back, hl) { google(state, vm) }
-                    Page.System -> SubPage(p.title, back, hl) { system() }
+                    Page.System -> SubPage(p.title, back, hl) { system(state, vm) }
                 }
             }
         }
@@ -443,7 +443,7 @@ private fun HubPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> U
         listOf(
             Category(Page.Google, Icons.Filled.AccountCircle, Color(0xFF4285F4), "Entrar, Drive, Gmail", if (s.googleEmail.isNotEmpty()) "Conectado" else null),
             Category(Page.Backup, NimbusIcons.Cloud, Color(0xFF6D7DF2), "Backup automático, temas e layout", if (s.autoBackup || s.googleDrive) "Automático" else "Manual"),
-            Category(Page.System, Icons.Filled.Build, Color(0xFF7D8696), "Launcher padrão, permissões e erros", null),
+            Category(Page.System, Icons.Filled.Build, Color(0xFF7D8696), "Bateria, launcher padrão, permissões e erros", "Economia: ${s.ecoMode.label.lowercase()}"),
         ),
     )
     var query by remember { mutableStateOf("") }
@@ -789,6 +789,8 @@ private fun CategoryRow(c: Category, onClick: () -> Unit) {
 private data class SearchEntry(val label: String, val page: Page, val group: String?)
 
 private val SettingsIndex = listOf(
+    SearchEntry("Pastas em ordem alfabética", Page.Folders, null),
+    SearchEntry("Economia de bateria", Page.System, "Bateria"),
     SearchEntry("Rotinas (perfis por horário)", Page.Routines, "Suas rotinas"),
     SearchEntry("Dock inteligente", Page.Dock, "Dock"),
     SearchEntry("Ícones entram em cascata", Page.Home, "Animações"),
@@ -1238,6 +1240,9 @@ private fun SectionScope.dock(state: LauncherState, vm: LauncherViewModel) {
 private fun SectionScope.folders(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
     group("Ao abrir") {
+        SwitchRow("Ordem alfabética em todas as pastas", "Também dá para ligar em cada pasta: botão A–Z ao abrir a pasta", s.folderAlphaAll) { b ->
+            vm.updateSettings { it.copy(folderAlphaAll = b) }
+        }
         ChoiceRow("Abrir como", null) { FolderOpenMode.entries.forEach { m -> Chip(s.folderOpenMode == m, m.label) { vm.updateSettings { it.copy(folderOpenMode = m) } } } }
         ChoiceRow("Colunas", null) { listOf(3, 4, 5).forEach { n -> Chip(s.folderColumns == n, "$n") { vm.updateSettings { it.copy(folderColumns = n) } } } }
         SliderRow("Largura", "${s.folderWidthPct}%", s.folderWidthPct.toFloat(), 60f..100f) { v -> vm.updateSettings { it.copy(folderWidthPct = v.roundToInt()) } }
@@ -1672,7 +1677,23 @@ private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
     }
 }
 
-private fun SectionScope.system() {
+private fun SectionScope.system(state: LauncherState, vm: LauncherViewModel) {
+    val s = state.settings
+    group("Bateria") {
+        ChoiceRow("Modo economia", "Automático: liga com a economia de energia do Android ou com a bateria em 20% ou menos") {
+            com.igor.frosthome.data.EcoMode.entries.forEach { m -> Chip(s.ecoMode == m, m.label) { vm.updateSettings { it.copy(ecoMode = m) } } }
+        }
+        val on = com.igor.frosthome.data.PowerSaver.active.value
+        Hint(
+            (if (on) "Economia LIGADA agora. " else "Economia desligada agora. ") +
+                "Com ela: os widgets param de animar, os efeitos com sensor de movimento (widgets em 3D, paralaxe) desligam " +
+                "e o papel de parede animado fica parado. Sempre: a launcher só atualiza widgets e relógio enquanto está na tela."
+        )
+        val context = LocalContext.current
+        NavRow("Tirar o Nimbus da otimização de bateria", "Recomendado só se a launcher estiver sendo fechada pelo sistema") {
+            runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
+    }
     group("Relatório de erros") {
         val context = LocalContext.current
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current

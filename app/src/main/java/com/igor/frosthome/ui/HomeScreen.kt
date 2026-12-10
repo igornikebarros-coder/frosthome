@@ -212,7 +212,8 @@ fun HomeScreen(
             if (ownBackdrop) Backdrop.setParallax(pageShift + tilt[0], tilt[1]) else Backdrop.setParallax(0f, 0f)
         }
     }
-    if (ownBackdrop && (s.parallax == Parallax.Tilt || s.parallax == Parallax.Both)) {
+    val eco = com.igor.frosthome.data.PowerSaver.active.value
+    if (!eco && ownBackdrop && (s.parallax == Parallax.Tilt || s.parallax == Parallax.Both)) {
         TiltEffect { tx, ty ->
             val w = view.width.toFloat()
             tilt[0] = tx * w * 0.02f
@@ -225,7 +226,9 @@ fun HomeScreen(
     }
 
     // Paralaxe 3D dos widgets ao inclinar o celular
-    if (s.widget3d) TiltEffect { tx, ty -> Tilt3D.value.value = Offset(tx, ty) }
+    // (desligada no modo economia: o sensor de movimento gasta bateria)
+    if (s.widget3d && !eco) TiltEffect { tx, ty -> Tilt3D.value.value = Offset(tx, ty) }
+    else LaunchedEffect(Unit) { Tilt3D.value.value = Offset.Zero }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Box(
@@ -595,6 +598,7 @@ private fun CellGrid(
                                 Ids.GREETING -> GreetingWeatherWidget(s.userName)
                                 Ids.GREETING_SMALL -> GreetingWeatherWidget(s.userName, compact = true)
                                 Ids.REMINDERS -> RemindersGlassWidget()
+                                Ids.GOOGLE_BAR -> GoogleGlassBar()
                                 Ids.YEAR -> YearProgressWidget()
                             }
                         }

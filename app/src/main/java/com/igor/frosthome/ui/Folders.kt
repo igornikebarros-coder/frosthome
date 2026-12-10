@@ -1,5 +1,6 @@
 package com.igor.frosthome.ui
 
+import androidx.compose.foundation.background
 import android.graphics.Rect
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -93,6 +94,11 @@ fun ColumnScope.FolderContent(
     dragOut: GridDetach? = null,
 ) {
     val st = state.settings
+    // Ordem alfabética (desta pasta ou de todas): a ordem manual fica guardada para quando desligar
+    val alpha = folder.alpha || st.folderAlphaAll
+    val shownApps = remember(folder.apps, alpha, state.apps) {
+        if (alpha) folder.apps.sortedBy { state.apps[it]?.label?.lowercase() ?: it } else folder.apps
+    }
     // Área da grade na janela: arrastar para fora dela (com folga) tira o app da pasta
     val gridRect = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
     val margin = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
@@ -123,6 +129,18 @@ fun ColumnScope.FolderContent(
             cursorBrush = SolidColor(Glass.Accent),
             modifier = Modifier.weight(1f).padding(vertical = 4.dp),
         )
+        // A–Z: liga/desliga a ordem alfabética desta pasta
+        Text(
+            "A–Z",
+            color = if (alpha) Color.Black else Color.White.copy(alpha = 0.75f),
+            fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(if (alpha) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.12f))
+                .clickable(enabled = !st.folderAlphaAll) { vm.updateFolder(folder.id) { it.copy(alpha = !it.alpha) } }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+        Spacer(Modifier.width(4.dp))
         Icon(
             Icons.Filled.Add, "Adicionar apps", tint = Color.White.copy(alpha = if (adding) 1f else 0.75f),
             modifier = Modifier.size(36.dp).clip(RoundedCornerShape(50)).clickable { adding = !adding; picked = emptySet() }.padding(7.dp),
@@ -158,7 +176,7 @@ fun ColumnScope.FolderContent(
             ) { Text(if (picked.isEmpty()) "Adicionar" else "Adicionar (${picked.size})", color = Color.White, fontWeight = FontWeight.SemiBold) }
         }
     } else ReorderableGrid(
-        items = folder.apps.map(Ids::app),
+        items = shownApps.map(Ids::app),
         columns = st.folderColumns,
         gridState = rememberLazyGridState(),
         modifier = Modifier
@@ -166,7 +184,8 @@ fun ColumnScope.FolderContent(
             .heightIn(max = maxGridHeight)
             .onGloballyPositioned { gridRect[0] = it.boundsInWindow() },
         verticalSpacing = 16.dp,
-        onMove = { f, t -> vm.moveInFolder(folder.id, f, t) },
+        // Em ordem alfabética não dá para reordenar (só arrastar para fora da pasta)
+        onMove = { f, t -> if (!alpha) vm.moveInFolder(folder.id, f, t) },
         onDragFinished = vm::commit,
         onTap = onOpen,
         onLongPress = onItemMenu,

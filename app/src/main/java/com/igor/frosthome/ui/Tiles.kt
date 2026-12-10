@@ -244,7 +244,7 @@ fun Badge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier) {
 @Composable
 fun FolderIcon(folder: Folder, apps: Map<String, AppInfo>, size: Dp) {
     val shape = folder.shape.toShape()
-    val icons = folder.apps.mapNotNull { apps[it] }
+    val icons = folder.apps.mapNotNull { apps[it] }.let { l -> if (folder.alpha) l.sortedBy { it.label.lowercase() } else l }
     Box(
         contentAlignment = Alignment.Center,
         // Ícones pequenos não refratam o fundo (seria um shader por ícone a cada quadro ao rolar)

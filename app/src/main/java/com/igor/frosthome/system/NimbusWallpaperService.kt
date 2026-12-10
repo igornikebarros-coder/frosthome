@@ -33,11 +33,20 @@ class NimbusWallpaperService : WallpaperService() {
         private var lastCheck = 0L
         private val start = SystemClock.elapsedRealtime()
 
+        /** Modo economia: desenha um quadro parado e não anima. */
+        private var eco = false
+
         private val frame = object : Runnable {
             override fun run() {
                 drawFrame()
-                if (visible) handler.postDelayed(this, FRAME_MS)
+                if (visible && !eco) handler.postDelayed(this, frameMs())
             }
+        }
+
+        /** Chuva e neve precisam de mais quadros; nuvens e estrelas são lentas e ficam fluidas com menos. */
+        private fun frameMs(): Long = when (layers?.weather) {
+            com.igor.frosthome.data.Sky.Rain, com.igor.frosthome.data.Sky.Storm, com.igor.frosthome.data.Sky.Snow -> 42L
+            else -> 66L
         }
 
         override fun onSurfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
@@ -49,7 +58,11 @@ class NimbusWallpaperService : WallpaperService() {
         override fun onVisibilityChanged(v: Boolean) {
             visible = v
             handler.removeCallbacks(frame)
-            if (v) handler.post { checkScene(); frame.run() }
+            if (v) handler.post {
+                lastCheck = 0L // ao aparecer, confere hora/tempo/economia de novo
+                checkScene()
+                frame.run()
+            }
         }
 
         override fun onOffsetsChanged(xOffset: Float, yOffset: Float, xStep: Float, yStep: Float, xPx: Int, yPx: Int) {
@@ -82,6 +95,7 @@ class NimbusWallpaperService : WallpaperService() {
             if (now - lastCheck < 60_000 && layers != null) return
             lastCheck = now
             rebuild(force = false)
+            eco = com.igor.frosthome.data.PowerSaver.compute(applicationContext, settings.ecoMode)
         }
 
         private fun rebuild(force: Boolean) {
@@ -115,8 +129,4 @@ class NimbusWallpaperService : WallpaperService() {
         }
     }
 
-    companion object {
-        /** ~24 quadros por segundo: as animações são lentas, então fica fluido e leve. */
-        private const val FRAME_MS = 42L
-    }
 }

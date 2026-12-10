@@ -13,6 +13,7 @@ import android.os.BatteryManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.animation.core.animateFloat
@@ -83,6 +84,7 @@ val GlassWidgetIds = setOf(
     com.igor.frosthome.data.Ids.YEAR,
     com.igor.frosthome.data.Ids.GREETING_SMALL,
     com.igor.frosthome.data.Ids.REMINDERS,
+    com.igor.frosthome.data.Ids.GOOGLE_BAR,
 )
 
 /** Cartão de vidro que envolve os widgets próprios do Nimbus. */
@@ -105,8 +107,7 @@ private val Dim = Color.White.copy(alpha = 0.72f)
 @Composable
 fun WeatherGlassWidget() {
     val context = LocalContext.current
-    var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(15 * 60_000L); tick++ } }
+    val tick = rememberTicker(15 * 60_000L)
     val w by produceState<Weather?>(null, tick) { value = withContext(Dispatchers.IO) { WeatherRepo.fetch(context) } }
     GlassCard(onClick = { SystemActions.openWeather(context) }) {
         val x = w
@@ -187,8 +188,7 @@ private fun parseBattery(i: Intent): BatteryInfo {
 @Composable
 fun AgendaGlassWidget() {
     val context = LocalContext.current
-    var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(5 * 60_000L); tick++ } }
+    val tick = rememberTicker(5 * 60_000L)
     val events by produceState<List<CalendarEvent>>(emptyList(), tick) { value = withContext(Dispatchers.IO) { Agenda.upcoming(context) } }
     val locale = remember { Locale("pt", "BR") }
     GlassCard(onClick = { SystemActions.openCalendar(context) }) {
@@ -248,10 +248,15 @@ fun MusicGlassWidget() {
     val context = LocalContext.current
     var now by remember { mutableStateOf<NowPlaying?>(null) }
     var poke by remember { mutableIntStateOf(0) }
-    LaunchedEffect(poke) {
-        while (true) {
-            now = withContext(Dispatchers.Default) { currentMedia(context) }
-            delay(2000)
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val eco = com.igor.frosthome.data.PowerSaver.active.value
+    LaunchedEffect(poke, eco) {
+        // Só consulta enquanto a tela inicial está visível (e com menos frequência no modo economia)
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                now = withContext(Dispatchers.Default) { currentMedia(context) }
+                delay(if (eco) 8000 else 3000)
+            }
         }
     }
     val access = NotificationHub.hasAccess(context)
@@ -314,16 +319,9 @@ private fun MediaButton(symbol: String, onClick: () -> Unit) {
 @Composable
 fun GreetingWeatherWidget(userName: String, compact: Boolean = false) {
     val context = LocalContext.current
-    var tick by remember { mutableIntStateOf(0) }
-    var hour by remember { mutableStateOf(com.igor.frosthome.data.LiveWallpaper.nowHour()) }
-    LaunchedEffect(Unit) {
-        var n = 0
-        while (true) {
-            delay(60_000L)
-            hour = com.igor.frosthome.data.LiveWallpaper.nowHour()
-            if (++n % 15 == 0) tick++
-        }
-    }
+    val minute = rememberTicker(60_000L)
+    val hour = remember(minute) { com.igor.frosthome.data.LiveWallpaper.nowHour() }
+    val tick = minute / 15
     val w by produceState<Weather?>(null, tick) { value = withContext(Dispatchers.IO) { WeatherRepo.fetch(context) } }
     val code = w?.code
     val sky = com.igor.frosthome.data.LiveWallpaper.skyFromCode(code)
@@ -520,7 +518,8 @@ private fun WeatherScene(sky: Sky, night: Boolean, partly: Boolean, modifier: Mo
 @Composable
 fun YearProgressWidget() {
     var now by remember { mutableStateOf(java.util.Calendar.getInstance()) }
-    LaunchedEffect(Unit) { while (true) { delay(10 * 60_000L); now = java.util.Calendar.getInstance() } }
+    val t = rememberTicker(10 * 60_000L)
+    LaunchedEffect(t) { now = java.util.Calendar.getInstance() }
     val accent = Glass.Accent
     val day = now.get(java.util.Calendar.DAY_OF_YEAR)
     val total = now.getActualMaximum(java.util.Calendar.DAY_OF_YEAR)
@@ -581,6 +580,7 @@ private class GalleryItem(val id: String, val label: String, val w: Int, val h: 
 fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, onAdd: (String, Int, Int) -> Unit) {
     val Ids = com.igor.frosthome.data.Ids
     val gallery = listOf(
+        GalleryItem(Ids.GOOGLE_BAR, "Busca Google em vidro", cols, 1, true),
         GalleryItem(Ids.GREETING, "Saudação e clima", cols, 2, true),
         GalleryItem(Ids.GREETING_SMALL, "Saudação e clima", 2, 2, false),
         GalleryItem(Ids.YEAR, "Progresso do ano", 2, 2, false),
@@ -614,6 +614,7 @@ fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, onAdd: (Str
                         Ids.GREETING_SMALL -> GreetingWeatherWidget(userName, compact = true)
                         Ids.YEAR -> YearProgressWidget()
                         Ids.REMINDERS -> RemindersGlassWidget()
+                        Ids.GOOGLE_BAR -> GoogleGlassBar()
                         Ids.WEATHER -> WeatherGlassWidget()
                         Ids.MUSIC -> MusicGlassWidget()
                         Ids.AGENDA -> AgendaGlassWidget()
@@ -719,5 +720,139 @@ fun RemindersGlassWidget() {
                 }
             }
         }
+    }
+}
+
+// ======================= Busca do Google em vidro =======================
+
+private const val GOOGLE_PKG = "com.google.android.googlequicksearchbox"
+
+private fun startOr(context: Context, vararg intents: Intent): Boolean {
+    for (i in intents) {
+        if (runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return true
+    }
+    return false
+}
+
+/**
+ * Barra de busca do Google em Liquid Glass: tocar abre a busca do app Google,
+ * o microfone abre a busca por voz e a lente abre o Google Lens.
+ */
+@Composable
+fun GoogleGlassBar() {
+    val context = LocalContext.current
+    // Ícone do próprio app Google instalado (sem desenhar logo por conta própria)
+    val gIcon = remember {
+        runCatching {
+            context.packageManager.getApplicationIcon(GOOGLE_PKG).let { d ->
+                val b = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+                d.setBounds(0, 0, 96, 96); d.draw(android.graphics.Canvas(b)); b.asImageBitmap()
+            }
+        }.getOrNull()
+    }
+    val openSearch = {
+        startOr(
+            context,
+            Intent("android.search.action.GLOBAL_SEARCH").setPackage(GOOGLE_PKG),
+            Intent(Intent.ACTION_WEB_SEARCH),
+        ) || run { SystemActions.webSearch(context, ""); true }
+        Unit
+    }
+    val pill = RoundedCornerShape(50)
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val h = minOf(maxHeight, 60.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(h)
+                .glass(pill, strength = 1.5f)
+                .glassTint(Color(0x1AFFFFFF))
+                .border(
+                    1.dp,
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.4f)),
+                    ),
+                    pill,
+                )
+                .touchGlow()
+                .clickable { openSearch() }
+                .padding(horizontal = 14.dp),
+        ) {
+            if (gIcon != null) Image(gIcon, "Google", Modifier.size(h * 0.5f).clip(CircleShape))
+            else Text("G", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(12.dp))
+            Text("Pesquisar", style = LabelStyle, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            // Microfone (busca por voz)
+            GlassRoundButton(h * 0.62f, "Busca por voz", onClick = {
+                startOr(
+                    context,
+                    Intent(android.speech.RecognizerIntent.ACTION_WEB_SEARCH).setPackage(GOOGLE_PKG),
+                    Intent(android.speech.RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE),
+                    Intent(Intent.ACTION_VOICE_COMMAND),
+                )
+            }) { MicGlyph() }
+            Spacer(Modifier.width(6.dp))
+            // Lente (Google Lens)
+            GlassRoundButton(h * 0.62f, "Google Lens", onClick = {
+                startOr(
+                    context,
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("googleapp://lens")).setPackage(GOOGLE_PKG),
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://lens.google.com")),
+                )
+            }) { LensGlyph() }
+        }
+    }
+}
+
+@Composable
+private fun GlassRoundButton(size: androidx.compose.ui.unit.Dp, label: String, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.16f))
+            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+            .clickable(onClickLabel = label, onClick = onClick),
+    ) { Box(Modifier.size(size * 0.55f)) { content() } }
+}
+
+/** Microfone desenhado (o pacote básico de ícones não tem). */
+@Composable
+private fun MicGlyph() {
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val w = size.width; val h = size.height
+        val stroke = w * 0.11f
+        drawRoundRect(
+            Color.White, topLeft = androidx.compose.ui.geometry.Offset(w * 0.34f, 0f),
+            size = androidx.compose.ui.geometry.Size(w * 0.32f, h * 0.62f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.16f),
+        )
+        drawArc(
+            Color.White, startAngle = 0f, sweepAngle = 180f, useCenter = false,
+            topLeft = androidx.compose.ui.geometry.Offset(w * 0.18f, h * 0.22f),
+            size = androidx.compose.ui.geometry.Size(w * 0.64f, h * 0.56f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+        )
+        drawLine(Color.White, androidx.compose.ui.geometry.Offset(w / 2, h * 0.78f), androidx.compose.ui.geometry.Offset(w / 2, h), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
+    }
+}
+
+/** Lente desenhada: cantos de moldura + círculo no meio. */
+@Composable
+private fun LensGlyph() {
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val st = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.11f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        val c = w * 0.3f
+        val p = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, c); lineTo(0f, 0f); lineTo(c, 0f)
+            moveTo(w - c, 0f); lineTo(w, 0f); lineTo(w, c)
+            moveTo(0f, w - c); lineTo(0f, w); lineTo(c, w)
+        }
+        drawPath(p, Color.White, style = st)
+        drawCircle(Color.White, radius = w * 0.18f, center = androidx.compose.ui.geometry.Offset(w / 2, w / 2))
+        drawCircle(Color.White, radius = w * 0.08f, center = androidx.compose.ui.geometry.Offset(w * 0.85f, w * 0.85f))
     }
 }

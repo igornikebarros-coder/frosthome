@@ -1,5 +1,6 @@
 package com.igor.frosthome.ui
 
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -111,15 +112,8 @@ fun FrostTheme(settings: Settings, content: @Composable () -> Unit) {
     val scheme = frostColorScheme(settings.themeColors, dark = true)
     // Tom do vidro: manual, pelo horário (claro de dia, escuro à noite) ou igual ao modo do sistema
     val systemDark = isSystemInDarkTheme()
-    var minute by remember { mutableIntStateOf(nowMinute()) }
-    if (settings.tintSchedule == com.igor.frosthome.data.TintSchedule.Time) {
-        LaunchedEffect(Unit) {
-            while (true) {
-                minute = nowMinute()
-                kotlinx.coroutines.delay(30_000)
-            }
-        }
-    }
+    val tick = if (settings.tintSchedule == com.igor.frosthome.data.TintSchedule.Time) rememberTicker(30_000L) else 0
+    val minute = remember(tick) { nowMinute() }
     val dark = when (settings.tintSchedule) {
         com.igor.frosthome.data.TintSchedule.Manual -> settings.blurTint == com.igor.frosthome.data.OpenTint.Dark
         com.igor.frosthome.data.TintSchedule.System -> systemDark
@@ -299,4 +293,23 @@ fun Modifier.touchGlow(enabled: Boolean = true): Modifier = if (!enabled) this e
                 )
             }
         }
+}
+
+/**
+ * Contador que avança a cada [periodMs] SÓ enquanto a launcher está visível
+ * (com a tela apagada ou dentro de um app, não acorda o processo à toa).
+ */
+@Composable
+fun rememberTicker(periodMs: Long): Int {
+    var tick by remember { mutableIntStateOf(0) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(owner, periodMs) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                tick++
+                kotlinx.coroutines.delay(periodMs)
+            }
+        }
+    }
+    return tick
 }
