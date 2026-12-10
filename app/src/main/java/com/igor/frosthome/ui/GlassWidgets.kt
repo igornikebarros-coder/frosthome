@@ -759,7 +759,8 @@ fun GoogleGlassBar() {
         Unit
     }
     val pill = RoundedCornerShape(50)
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    // Encostada na base da célula, para ficar perto dos pontos de página
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         val h = minOf(maxHeight, 60.dp)
         Row(
             verticalAlignment = Alignment.CenterVertically,
