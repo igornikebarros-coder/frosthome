@@ -502,6 +502,7 @@ private fun WeatherScene(sky: Sky, night: Boolean, partly: Boolean, modifier: Mo
 fun YearProgressWidget() {
     var now by remember { mutableStateOf(java.util.Calendar.getInstance()) }
     LaunchedEffect(Unit) { while (true) { delay(10 * 60_000L); now = java.util.Calendar.getInstance() } }
+    val accent = Glass.Accent
     val day = now.get(java.util.Calendar.DAY_OF_YEAR)
     val total = now.getActualMaximum(java.util.Calendar.DAY_OF_YEAR)
     val pct = day * 100 / total
@@ -540,8 +541,8 @@ fun YearProgressWidget() {
                     when {
                         i + 1 < day -> drawCircle(Color.White.copy(alpha = 0.92f), r, c)
                         i + 1 == day -> {
-                            drawCircle(Glass.Accent.copy(alpha = 0.35f * pulse), r * 2.2f, c)
-                            drawCircle(Glass.Accent, r * 1.2f, c)
+                            drawCircle(accent.copy(alpha = 0.35f * pulse), r * 2.2f, c)
+                            drawCircle(accent, r * 1.2f, c)
                         }
                         else -> drawCircle(Color.White.copy(alpha = 0.28f), r, c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = r * 0.35f))
                     }
