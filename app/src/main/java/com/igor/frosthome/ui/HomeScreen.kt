@@ -817,7 +817,8 @@ private fun Dock(
     }
     val iconSize = (s.iconSizeDp * s.dockIconScale / 100f).dp
     // Altura exata do ícone (+ nome): nada fica cortado nem desalinhado
-    val cellH = iconSize + 8.dp + (if (s.dockLabels) 20.dp else 0.dp)
+    // Espaço em cima para o contador de notificações não ser cortado
+    val cellH = iconSize + 12.dp + (if (s.dockLabels) 20.dp else 0.dp)
     val count = (dockItems.size + smart.size).coerceAtLeast(1)
     val highlight by animateFloatAsState(if (drag.overDock) 1.06f else 1f, spring(stiffness = 600f), label = "dockHi")
 
@@ -850,7 +851,7 @@ private fun Dock(
                 } else Modifier.fillMaxWidth().height(cellH)
                 BoxWithConstraints(gridMod) {
                     // Muitos apps ou ícone grande: diminui o ícone para caber, em vez de cortar
-                    val fit = minOf(iconSize, maxWidth / count - 8.dp).coerceAtLeast(28.dp)
+                    val fit = minOf(iconSize, maxWidth / count - 16.dp).coerceAtLeast(28.dp)
                     Row(Modifier.fillMaxSize()) {
                         if (dockItems.isNotEmpty()) ReorderableGrid(
                             items = dockItems,

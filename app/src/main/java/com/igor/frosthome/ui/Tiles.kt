@@ -83,7 +83,7 @@ fun ItemTile(
     /** Sem espaço extra em cima (dock): o ícone fica centralizado. */
     compact: Boolean = false,
 ) {
-    val pad = if (compact) Modifier.padding(4.dp) else Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)
+    val pad = if (compact) Modifier.padding(start = 7.dp, end = 7.dp, top = 9.dp, bottom = 3.dp) else Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)
     if (Ids.isPair(id)) {
         val pair = env.pairs[Ids.raw(id)] ?: return
         val a = env.apps[pair.first] ?: return
@@ -130,7 +130,7 @@ fun AppTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = dim },
     ) {
-        Box(if (compact) Modifier.padding(4.dp) else Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)) {
+        Box(if (compact) Modifier.padding(start = 7.dp, end = 7.dp, top = 9.dp, bottom = 3.dp) else Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)) {
             Image(app.icon, contentDescription = app.label, modifier = Modifier.size(iconSize))
             if (selectionMode) {
                 Box(
