@@ -241,10 +241,7 @@ fun ReorderableGrid(
                 animationSpec = spring(dampingRatio = 0.55f, stiffness = 600f),
                 label = "press",
             )
-            val ring by animateFloatAsState(
-                if (isMergeTarget) (if (mergeReady) 0.4f else 0.18f) else 0f,
-                animationSpec = spring(stiffness = 600f), label = "ring",
-            )
+            val ring = if (isMergeTarget) (if (mergeReady) 0.4f else 0.18f) else 0f
             val itemModifier = if (isDragging) {
                 Modifier
                     .zIndex(1f)

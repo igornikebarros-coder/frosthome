@@ -1,0 +1,20 @@
+# Baseline Profile da FrostHome
+# Diz ao Android para pré-compilar (AOT) estas partes logo na instalação,
+# em vez de interpretá-las nas primeiras vezes — menos travadas ao abrir gaveta, pastas e páginas.
+# (O Compose e as outras bibliotecas já trazem os próprios perfis, que são juntados a este.)
+
+# Toda a launcher
+HSPLcom/igor/frosthome/**->**(**)**
+Lcom/igor/frosthome/**;
+
+# Partes do Compose mais usadas aqui (grades com rolagem, pager, animações, gráficos)
+HSPLandroidx/compose/foundation/lazy/**->**(**)**
+HSPLandroidx/compose/foundation/pager/**->**(**)**
+HSPLandroidx/compose/foundation/gestures/**->**(**)**
+HSPLandroidx/compose/animation/core/**->**(**)**
+HSPLandroidx/compose/animation/**->**(**)**
+HSPLandroidx/compose/ui/graphics/**->**(**)**
+HSPLandroidx/compose/ui/input/pointer/**->**(**)**
+HSPLandroidx/compose/ui/layout/**->**(**)**
+HSPLandroidx/compose/ui/node/**->**(**)**
+HSPLandroidx/compose/runtime/**->**(**)**

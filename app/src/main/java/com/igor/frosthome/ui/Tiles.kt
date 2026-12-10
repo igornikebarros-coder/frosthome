@@ -141,6 +141,7 @@ fun AppTile(
 /** Contador de notificações no canto do ícone. */
 @Composable
 fun Badge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier) {
+    if (count <= 0 || style == BadgeStyle.Off) return
     AnimatedVisibility(
         visible = count > 0 && style != BadgeStyle.Off,
         modifier = modifier.offset(x = 5.dp, y = (-5).dp),
@@ -180,7 +181,8 @@ fun FolderIcon(folder: Folder, apps: Map<String, AppInfo>, size: Dp) {
     val icons = folder.apps.mapNotNull { apps[it] }
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(size).glass(shape, strength = 1.3f),
+        // Ícones pequenos não refratam o fundo (seria um shader por ícone a cada quadro ao rolar)
+        modifier = Modifier.size(size).glass(shape, strength = 1.3f, sampleBackdrop = false),
     ) {
         when (folder.style) {
             FolderStyle.Grid2 -> MiniGrid(icons.take(4), 2, size)
@@ -275,7 +277,7 @@ private fun MiniSingle(icons: List<AppInfo>, size: Dp) {
 fun Label(text: String) {
     Text(
         text,
-        style = LabelStyle,
+        style = if (LocalPlainLabels.current || LocalOverlay.current) PlainLabelStyle else LabelStyle,
         fontSize = 12.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,

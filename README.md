@@ -1,3 +1,22 @@
+# FrostHome 5.0
+
+## Novidades da 5.0
+- **APK release otimizado (R8)**: menor, mais rápido e sem modo de depuração. O GitHub Actions agora gera `app-release.apk`.
+- **Baseline Profile + ProfileInstaller**: o Android pré-compila as partes mais usadas (gaveta, pastas, páginas, animações) logo após instalar.
+- **Relatório de erros**: se a launcher travar, o erro fica em Ajustes → Sistema e permissões → Relatório de erros (copiar/compartilhar).
+
+# FrostHome 4.9
+
+## Novidades da 4.9
+- Pastas muito mais leves: em vez de desfocar a tela inteira a cada quadro, a launcher tira uma "foto" da tela ao tocar na pasta, desfoca uma única vez e só faz essa imagem aparecer/sumir. A animação de abrir/fechar passa a mexer só em transparência.
+
+# FrostHome 4.8
+
+## Novidades da 4.8
+- Desbloqueio: a launcher não desenha mais uma cópia própria do papel de parede (só quando o efeito "Ao inclinar" está ligado, e aí ela aparece depois da transição do sistema). A troca do wallpaper de bloqueio para o da tela inicial fica a cargo do sistema, como em qualquer launcher.
+- Pastas abrem/fecham mais leves: desfoque em passos maiores, nada é redesenhado à toa durante a animação e a tela de trás não é processada quando não aparece.
+- Gaveta rola mais suave: ícones de pasta sem shader, nomes sem sombra, contadores só quando existem e sem redesenhar o fundo a cada quadro.
+
 # FrostHome 4.7
 
 ## Novidades da 4.7

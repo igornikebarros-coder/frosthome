@@ -117,6 +117,7 @@ fun HomeScreen(
     pagerState: PagerState,
     pageMap: PageMap,
     todayOffset: Int,
+    ownBackdrop: Boolean,
     resizingId: String?,
     onDoneResize: () -> Unit,
     onOpen: (String, Rect) -> Unit,
@@ -171,7 +172,7 @@ fun HomeScreen(
     // Profundidade: papel de parede do sistema acompanha as páginas + fundo do Liquid Glass
     val tilt = remember { floatArrayOf(0f, 0f) }
     val homePages = state.pageCount
-    LaunchedEffect(pagerState, homePages, s.parallax, todayOffset) {
+    LaunchedEffect(pagerState, homePages, s.parallax, todayOffset, ownBackdrop) {
         val wm = WallpaperManager.getInstance(context)
         snapshotFlow { pageMap.real(pagerState.currentPage) + pagerState.currentPageOffsetFraction }.collect { pos ->
             val homePos = (pos - todayOffset).coerceIn(0f, (homePages - 1).toFloat())
@@ -183,10 +184,10 @@ fun HomeScreen(
             }
             val w = view.width.toFloat()
             val pageShift = if (usePages) -(x - 0.5f) * w * 0.05f else 0f
-            Backdrop.setParallax(pageShift + tilt[0], tilt[1])
+            if (ownBackdrop) Backdrop.setParallax(pageShift + tilt[0], tilt[1]) else Backdrop.setParallax(0f, 0f)
         }
     }
-    if (s.parallax == Parallax.Tilt || s.parallax == Parallax.Both) {
+    if (ownBackdrop && (s.parallax == Parallax.Tilt || s.parallax == Parallax.Both)) {
         TiltEffect { tx, ty ->
             val w = view.width.toFloat()
             tilt[0] = tx * w * 0.02f
@@ -332,7 +333,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),

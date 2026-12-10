@@ -46,6 +46,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -297,7 +298,7 @@ private fun HubPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> U
         ),
         listOf(
             Category(Page.Backup, Icons.Filled.Share, Color(0xFFB4C7FF), "Exportar e importar temas e layout"),
-            Category(Page.System, Icons.Filled.Build, Color(0xFFBFC6D4), "Launcher padrão e permissões"),
+            Category(Page.System, Icons.Filled.Build, Color(0xFFBFC6D4), "Launcher padrão, permissões e erros"),
         ),
     )
     val listState = rememberLazyListState()
@@ -688,6 +689,50 @@ private fun SectionScope.backup(vm: LauncherViewModel) {
 }
 
 private fun SectionScope.system() {
+    group("Relatório de erros") {
+        val context = LocalContext.current
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        var report by remember { mutableStateOf(com.igor.frosthome.CrashLog.read(context)) }
+        var showing by remember { mutableStateOf(false) }
+        val r = report
+        if (r == null) {
+            Hint("Nenhum erro registrado. Se a launcher travar, o erro aparece aqui para você copiar e mandar.")
+        } else {
+            NavRow("Último erro", r.lineSequence().drop(1).firstOrNull() ?: "") { showing = true }
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = {
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(r))
+                    Toast.makeText(context, "Erro copiado", Toast.LENGTH_SHORT).show()
+                }) { Text("Copiar") }
+                TextButton(onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent.createChooser(
+                                Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, r),
+                                "Enviar erro",
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }) { Text("Compartilhar") }
+                TextButton(onClick = { com.igor.frosthome.CrashLog.clear(context); report = null }) { Text("Apagar") }
+            }
+            if (showing) {
+                AlertDialog(
+                    onDismissRequest = { showing = false },
+                    title = { Text("Último erro") },
+                    text = {
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(
+                                r, fontSize = 11.sp,
+                                modifier = Modifier.heightIn(max = 420.dp).verticalScrollCompat(),
+                            )
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showing = false }) { Text("Fechar") } },
+                )
+            }
+        }
+    }
     group("Launcher") {
         val context = LocalContext.current
         NavRow("Definir como launcher padrão", "Também libera os atalhos dos apps") { SystemActions.openHomeSettings(context) }
@@ -1185,3 +1230,6 @@ private fun DockPreview(state: LauncherState) {
 private val keepFace = Icons.Filled.Face
 @Suppress("unused")
 private val keepInfo = Icons.Filled.Info
+
+@Composable
+private fun Modifier.verticalScrollCompat(): Modifier = this.then(Modifier.verticalScroll(rememberScrollState()))

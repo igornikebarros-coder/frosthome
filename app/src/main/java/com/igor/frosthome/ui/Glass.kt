@@ -142,15 +142,19 @@ fun Modifier.glass(
     shape: Shape = Glass.PanelShape,
     strength: Float = 1f,
     borderWidth: Dp = 1.dp,
+    sampleBackdrop: Boolean = true,
 ): Modifier {
-    val overlay = LocalOverlay.current
+    val sample = sampleBackdrop && !LocalOverlay.current
     val kind = when (LocalPalette.current.style) {
         UiStyle.Glass -> SurfaceKind.Frosted
-        UiStyle.Liquid -> if (overlay) SurfaceKind.Frosted else SurfaceKind.Liquid
+        UiStyle.Liquid -> if (!sample) SurfaceKind.Frosted else SurfaceKind.Liquid
         UiStyle.Blur -> SurfaceKind.Blur
     }
-    return surface(kind, shape, strength, borderWidth, sampleBackdrop = !overlay)
+    return surface(kind, shape, strength, borderWidth, sampleBackdrop = sample)
 }
+
+/** true onde os nomes dos apps ficam sobre um painel (gaveta, pastas): sem sombra = rolagem mais leve. */
+val LocalPlainLabels = staticCompositionLocalOf { false }
 
 /** Painel num estilo específico (usado, por exemplo, no dock). */
 @Composable
@@ -225,3 +229,4 @@ fun Modifier.glassTint(color: Color): Modifier =
     }
 
 val LabelStyle = TextStyle(color = Color.White, shadow = Glass.TextShadow)
+val PlainLabelStyle = TextStyle(color = Color.White)

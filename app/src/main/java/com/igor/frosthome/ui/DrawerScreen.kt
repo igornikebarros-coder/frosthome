@@ -61,6 +61,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -211,6 +212,7 @@ fun DrawerScreen(
         UiStyle.Blur -> SurfaceKind.Blur
     }
 
+    CompositionLocalProvider(LocalPlainLabels provides true) {
     Column(
         Modifier
             .fillMaxSize()
@@ -413,10 +415,6 @@ fun DrawerScreen(
             SearchResults(state, env, query, focusActive, onTap, onLong, gridModifier)
         } else {
             val drawerGrid = rememberLazyGridState()
-            LaunchedEffect(drawerGrid) {
-                snapshotFlow { drawerGrid.firstVisibleItemScrollOffset + drawerGrid.firstVisibleItemIndex * 100000 }
-                    .collect { Backdrop.bump() }
-            }
             val isAll = tabKey(tab) == "all"
             val items = if (isAll) state.drawer else tabItems
             val indexOf = remember(items) { items.withIndex().associate { it.value to it.index } }
@@ -458,6 +456,7 @@ fun DrawerScreen(
                 }
             }
         }
+    }
     }
 }
 

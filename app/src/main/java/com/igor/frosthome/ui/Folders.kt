@@ -372,10 +372,9 @@ fun BoxScope.FolderHost(
             LaunchedEffect(visible) {
                 anim.animateTo(
                     if (visible) 1f else 0f,
-                    if (visible) spring(dampingRatio = 0.78f, stiffness = 560f) else spring(dampingRatio = 1f, stiffness = 900f),
+                    if (visible) spring(dampingRatio = 0.82f, stiffness = 650f) else spring(dampingRatio = 1f, stiffness = 1100f),
                 )
             }
-            LaunchedEffect(anim) { snapshotFlow { anim.value }.collect { Backdrop.bump() } }
             BackHandler(visible) { onDismiss() }
             Scrim(visible, onDismiss, alpha = 0.25f)
             val shown by remember { derivedStateOf { anim.value > 0.001f } }

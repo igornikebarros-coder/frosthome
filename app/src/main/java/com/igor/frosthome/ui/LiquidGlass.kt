@@ -120,13 +120,17 @@ object Backdrop {
     }
 
     /** Carrega (ou recarrega) o fundo. frost 0..100 define o quanto o fosco desfoca. */
-    suspend fun load(context: Context, width: Int, height: Int, frost: Int, force: Boolean = false) {
+    private var lastOverscale = 1f
+
+    /** overscale > 1 só quando a launcher desenha o próprio fundo (efeito de inclinar precisa de sobra). */
+    suspend fun load(context: Context, width: Int, height: Int, frost: Int, force: Boolean = false, overscale: Float = 1f) {
         if (width <= 0 || height <= 0) return
         startListening(context)
         val needsBitmap = force || pendingReload || sharp == null
         pendingReload = false
         val level = (frost / 10f).roundToInt()
-        if (!needsBitmap && level == blurLevel && width == screenW && height == screenH) return
+        if (!needsBitmap && level == blurLevel && width == screenW && height == screenH && overscale == lastOverscale) return
+        lastOverscale = overscale
         withContext(Dispatchers.Default) {
             val bmp = if (needsBitmap) readWallpaper(context) else sharp
             if (bmp == null) {
@@ -140,7 +144,8 @@ object Backdrop {
 
             // Center-crop com uma pequena sobra (6%) para o efeito de profundidade poder mexer o fundo
             val base = Matrix()
-            val scale = max(width / bmp.width.toFloat(), height / bmp.height.toFloat()) * 1.06f
+            // Sem sobra (1.0) o fundo usado pelos painéis coincide com o papel de parede do sistema
+            val scale = max(width / bmp.width.toFloat(), height / bmp.height.toFloat()) * overscale
             base.setScale(scale, scale)
             base.postTranslate((width - bmp.width * scale) / 2f, (height - bmp.height * scale) / 2f)
 
@@ -205,6 +210,9 @@ object Backdrop {
             true
         }.getOrDefault(false)
     }
+
+    /** Desfoque rápido de uma imagem pequena (usado na "foto" desfocada atrás das pastas). */
+    fun blurSnapshot(src: Bitmap, radius: Int): Bitmap = boxBlur(src, radius.coerceIn(1, 40), 3)
 
     private fun boxBlur(src: Bitmap, radius: Int, passes: Int): Bitmap {
         val w = src.width

@@ -77,6 +77,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -111,6 +112,7 @@ import com.igor.frosthome.data.LeftPage
 import com.igor.frosthome.data.ReturnAnimation
 import com.igor.frosthome.data.OpenAnimation
 import com.igor.frosthome.data.OpenTint
+import com.igor.frosthome.data.Parallax
 import com.igor.frosthome.data.Settings
 import com.igor.frosthome.data.UiStyle
 import com.igor.frosthome.system.AppShortcut
@@ -186,6 +188,9 @@ fun LauncherRoot(
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var openFolder by remember { mutableStateOf<String?>(null) }
     var folderOrigin by remember { mutableStateOf<Offset?>(null) }
+    /** "Foto" desfocada da tela, mostrada atrás da pasta aberta (desfoca uma vez só, sem custo por quadro). */
+    var folderSnapshot by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var capturing by remember { mutableStateOf(false) }
     var newFolder by remember { mutableStateOf<List<String>?>(null) }
     var selection by remember { mutableStateOf<Set<String>?>(null) }
     var query by remember { mutableStateOf("") }
@@ -208,6 +213,10 @@ fun LauncherRoot(
     // Estes estilos precisam que a launcher desenhe o papel de parede (para refratar/desfocar)
     val liquid = s.uiStyle == UiStyle.Liquid || s.uiStyle == UiStyle.Blur ||
         s.dockStyle == DockStyle.Liquid || s.dockStyle == DockStyle.Blur
+    // A launcher só desenha a própria cópia do papel de parede quando o efeito "Ao inclinar" precisa.
+    // Nos outros casos o papel de parede é o do sistema: o desbloqueio fica igual ao de qualquer launcher.
+    val ownBackdrop = liquid && (s.parallax == Parallax.Tilt || s.parallax == Parallax.Both)
+    val backdropFade = remember { Animatable(1f) }
     val backdropFrost = if (s.uiStyle == UiStyle.Blur || (s.uiStyle != UiStyle.Liquid && s.dockStyle == DockStyle.Blur)) {
         40 + s.blurDensity * 6 / 10
     } else s.liquidFrost
@@ -304,10 +313,52 @@ fun LauncherRoot(
         SystemActions.launch(context, app, bounds.takeUnless { it.isEmpty }, view, style)
     }
 
+    /**
+     * Abre a pasta: antes tira uma "foto" da tela (PixelCopy, na GPU), desfoca uma vez
+     * numa versão pequena e só então mostra a pasta. Assim a animação só mexe em transparência.
+     */
+    fun showFolder(fid: String, origin: Offset?, delayMs: Long = 0) {
+        val win = (context as? Activity)?.window
+        val w = view.width
+        val h = view.height
+        if (settings.folderBlur == 0 || win == null || w <= 0 || h <= 0 || capturing) {
+            folderSnapshot = null; folderOrigin = origin; openFolder = fid
+            return
+        }
+        capturing = true
+        scope.launch {
+            if (delayMs > 0) delay(delayMs)
+            var done = false
+            val finish: (androidx.compose.ui.graphics.ImageBitmap?) -> Unit = { img ->
+                if (!done) {
+                    done = true
+                    capturing = false
+                    folderSnapshot = img
+                    folderOrigin = origin
+                    openFolder = fid
+                }
+            }
+            val small = android.graphics.Bitmap.createBitmap((w / 5).coerceAtLeast(1), (h / 5).coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
+            runCatching {
+                android.view.PixelCopy.request(win, small, { result ->
+                    if (result == android.view.PixelCopy.SUCCESS) {
+                        scope.launch {
+                            val radius = (2 + settings.folderBlur / 100f * 9f).roundToInt()
+                            val blurred = withContext(Dispatchers.Default) { Backdrop.blurSnapshot(small, radius) }
+                            finish(blurred.asImageBitmap())
+                        }
+                    } else finish(null)
+                }, android.os.Handler(android.os.Looper.getMainLooper()))
+            }.onFailure { finish(null) }
+            // segurança: se a foto demorar, abre assim mesmo
+            delay(140)
+            finish(null)
+        }
+    }
+
     fun open(id: String, bounds: Rect) {
         if (Ids.isFolder(id)) {
-            folderOrigin = if (bounds.isEmpty) null else Offset(bounds.exactCenterX(), bounds.exactCenterY())
-            openFolder = Ids.raw(id)
+            showFolder(Ids.raw(id), if (bounds.isEmpty) null else Offset(bounds.exactCenterX(), bounds.exactCenterY()))
             return
         }
         val app = state.apps[Ids.raw(id)] ?: return
@@ -368,7 +419,7 @@ fun LauncherRoot(
             overDock && Ids.isIcon(it.id) -> if (src != DragSource.Dock) vm.addToDock(it.id)
             m != null -> {
                 val fid = vm.homeMerge(it.id, m)
-                if (fid != null && Ids.isApp(m)) { folderOrigin = null; openFolder = fid }
+                if (fid != null && Ids.isApp(m)) showFolder(fid, null)
             }
             t != null -> vm.placeOnHome(it.id, t.page, t.x, t.y, it.w, it.h)
         }
@@ -390,6 +441,9 @@ fun LauncherRoot(
 
     // ---------- efeitos ----------
     LaunchedEffect(Unit) { vm.homePressed.collect { closeAll() } }
+    LaunchedEffect(openFolder) {
+        if (openFolder == null) { delay(350); if (openFolder == null) folderSnapshot = null }
+    }
     // Widget novo: mostra a página onde ele entrou
     LaunchedEffect(Unit) {
         vm.jumpToPage.collect { page ->
@@ -427,15 +481,22 @@ fun LauncherRoot(
             }
         } else {
             scope.launch { homeEnter.snapTo(1f) }
+            // Desbloqueio com fundo próprio: deixa a transição do sistema aparecer e só depois mostra a cópia
+            if (ownBackdrop) scope.launch {
+                backdropFade.snapTo(0f)
+                delay(180)
+                backdropFade.animateTo(1f, tween(420))
+            }
         }
     }
 
     // Liquid Glass: carrega o papel de parede para refratar
     val needsBackdrop = Backdrop.sharp == null
     val reloadToken = Backdrop.reloadToken.intValue
-    LaunchedEffect(liquid, rootSize, backdropFrost, needsBackdrop, reloadToken) {
+    LaunchedEffect(liquid, rootSize, backdropFrost, needsBackdrop, reloadToken, ownBackdrop) {
         if (liquid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Backdrop.load(context, rootSize.width, rootSize.height, backdropFrost)
+            Backdrop.load(context, rootSize.width, rootSize.height, backdropFrost, overscale = if (ownBackdrop) 1.06f else 1f)
+            if (!ownBackdrop) Backdrop.setParallax(0f, 0f)
         }
     }
     LaunchedEffect(liquid) {
@@ -457,7 +518,7 @@ fun LauncherRoot(
     val openBlurPx = with(density) { (12f + s.openDensity / 100f * 28f).dp.toPx() }
     fun androidx.compose.ui.graphics.GraphicsLayerScope.blurBy(radius: Float) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        val q = (radius / 2f).roundToInt() * 2f // em passos: mais leve para a GPU
+        val q = (radius / 6f).roundToInt() * 6f // em passos de 6px: bem mais leve para a GPU
         renderEffect = if (q >= 2f) androidx.compose.ui.graphics.BlurEffect(q, q, androidx.compose.ui.graphics.TileMode.Decal) else null
     }
 
@@ -481,14 +542,14 @@ fun LauncherRoot(
                 drawer.heightPx = it.height.toFloat().coerceAtLeast(1f)
             }
     ) {
-        if (liquid && Backdrop.available) {
-            Box(Modifier.fillMaxSize().graphicsLayer { blurBy(folderLevel.value * folderBlurPx) }.backdropWindow())
+        if (ownBackdrop && Backdrop.available) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = backdropFade.value }.backdropWindow())
         }
 
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = max(drawer.progress, max(overlayLevel.value * 0.6f, folderLevel.value * 0.85f)) }
+                .graphicsLayer { alpha = max(drawer.progress, overlayLevel.value * 0.6f) }
                 .background(Color.Black.copy(alpha = if (glass) 0.32f else 0.5f))
         )
 
@@ -579,11 +640,16 @@ fun LauncherRoot(
                             ReturnAnimation.Rise -> Triple(1f, 0.4f + 0.6f * e, (1f - e) * 70.dp.toPx())
                             ReturnAnimation.None -> Triple(1f, 1f, 0f)
                         }
-                        alpha = (1f - p) * enterAlpha
+                        alpha = (1f - p) * enterAlpha * (if (folderSnapshot != null) 1f - folderLevel.value else 1f)
                         translationY = enterY
                         val sc = (1f - 0.07f * p) * enterScale
                         scaleX = sc; scaleY = sc
-                        blurBy(max(max(p * drawerBlurPx, folderLevel.value * folderBlurPx), openBlur.value * openBlurPx))
+                        // Com a gaveta toda aberta a tela inicial nem é desenhada: sem desfoque à toa
+                        if (p < 0.999f) {
+                            blurBy(max(p * drawerBlurPx, openBlur.value * openBlurPx))
+                        } else {
+                            renderEffect = null
+                        }
                     }
             ) {
                 HomeScreen(
@@ -595,6 +661,7 @@ fun LauncherRoot(
                     pagerState = pagerState,
                     pageMap = pageMap,
                     todayOffset = todayOffset,
+                    ownBackdrop = ownBackdrop,
                     resizingId = resizingId,
                     onDoneResize = { resizingId = null; vm.commit() },
                     onOpen = ::open,
@@ -620,7 +687,8 @@ fun LauncherRoot(
                     val p = drawer.progress
                     translationY = (1f - p) * size.height
                     alpha = if (p <= 0.001f) 0f else 1f
-                    blurBy(folderLevel.value * folderBlurPx)
+                    // atrás de uma pasta aberta a "foto" desfocada cobre a gaveta
+                    if (folderSnapshot != null) alpha *= 1f - folderLevel.value
                 }
         ) {
             DrawerScreen(
@@ -651,7 +719,7 @@ fun LauncherRoot(
                 onOpenSettings = { showSettings = true },
                 onMergeToFolder = { dragged, target ->
                     val fid = vm.mergeInDrawer(dragged, target)
-                    if (fid != null && Ids.isApp(target)) { folderOrigin = null; openFolder = fid }
+                    if (fid != null && Ids.isApp(target)) showFolder(fid, null)
                 },
                 onHiddenApps = { openHidden() },
                 onEditTab = { tab -> sheet = Sheet.TabEditor(tab) },
@@ -659,6 +727,17 @@ fun LauncherRoot(
                 homeDetach = drawerDetach,
             )
         }
+
+        // ---------- Foto desfocada atrás da pasta ----------
+        folderSnapshot?.let { img ->
+            androidx.compose.foundation.Image(
+                img, null,
+                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = folderLevel.value },
+            )
+        }
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = folderLevel.value }.background(Color.Black.copy(alpha = 0.28f)))
 
         // ---------- Pasta aberta ----------
         val folder = openFolder?.let { state.folders[it] }
@@ -743,7 +822,7 @@ fun LauncherRoot(
                 is Popup.Item -> ItemPopupContent(
                     pp, state, vm,
                     onClose = { popup = null },
-                    onOpenFolder = { folderOrigin = null; openFolder = it },
+                    onOpenFolder = { showFolder(it, null, delayMs = 170) }, // espera o card fechar antes da "foto"
                     onNewFolder = { newFolder = it },
                     onPickFolder = { popup = null; sheet = Sheet.PickFolder(it) },
                     onSelect = { id -> selection = setOf(id) },

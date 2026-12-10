@@ -12,8 +12,8 @@ android {
         applicationId = "com.igor.frosthome"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "4.7.1"
+        versionCode = 15
+        versionName = "5.0"
     }
 
     // Chave fixa: assim cada APK novo do GitHub instala por cima do anterior
@@ -31,8 +31,11 @@ android {
         debug {
             signingConfig = signingConfigs.getByName("debug")
         }
+        // Versão otimizada: R8 encolhe e otimiza o código, sem modo de depuração (bem mais rápida)
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -58,6 +61,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("androidx.compose.ui:ui")
+    // Instala o Baseline Profile (pré-compilação) mesmo em APK instalado fora da Play Store
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
