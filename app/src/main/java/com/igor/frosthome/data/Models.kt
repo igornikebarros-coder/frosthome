@@ -46,6 +46,10 @@ enum class BadgeStyle(val label: String) { Number("Número"), Dot("Ponto"), Off(
 enum class IconShape(val label: String) {
     System("Padrão do app"), Circle("Círculo"), Squircle("Squircle"), RoundedSquare("Quadrado arredondado"), Teardrop("Gota"),
 }
+/** Ícones de vidro estilo iOS 26: o desenho do app vira um "glifo" sobre um quadrado de vidro. */
+enum class GlassIcons(val label: String) { Off("Desligado"), Clear("Vidro transparente"), Tinted("Vidro colorido") }
+enum class IconTone(val label: String) { Auto("Seguir o sistema"), Light("Claro"), Dark("Escuro") }
+
 enum class PageTransition(val label: String) {
     Default("Padrão"), Cube("Cubo"), Carousel("Carrossel"), Depth("Profundidade"), Zoom("Zoom"), Flip("Virar"),
     Stack("Pilha"), Rotate("Rotação"), Accordion("Sanfona"), Tablet("Tablet"),
@@ -169,6 +173,12 @@ data class Settings(
     val iconPack: String = "",
     val iconShape: IconShape = IconShape.System,
     val themedIcons: Boolean = false,
+    val glassIcons: GlassIcons = GlassIcons.Off,
+    val glassIconTone: IconTone = IconTone.Auto,
+    /** Cor do vidro dos ícones (ARGB). 0 = cor do Material You. */
+    val glassIconColor: Long = 0xFF5B8CFF,
+    /** Quanto o vidro do ícone cobre o fundo (0..100). */
+    val glassIconOpacity: Int = 55,
     val badgeStyle: BadgeStyle = BadgeStyle.Number,
     val openAnimation: OpenAnimation = OpenAnimation.Liquid,
     val iconSwipeUp: Boolean = false,
@@ -234,7 +244,7 @@ data class Settings(
     val focusEnd: Int = 7 * 60,
     val focusDays: Int = 0b1111111, // bit 0 = domingo
 ) {
-    fun iconKey() = listOf(iconPack, iconShape, themedIcons, themeColors)
+    fun iconKey() = listOf(iconPack, iconShape, themedIcons, themeColors, glassIcons, glassIconTone, glassIconColor, glassIconOpacity)
     fun gesture(g: Gesture): String = gestures[g.name] ?: g.default
 
     /** É "noite" agora, para o tom automático do vidro? */

@@ -111,6 +111,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -578,6 +579,8 @@ private fun CategoryRow(c: Category, onClick: () -> Unit) {
 private data class SearchEntry(val label: String, val page: Page, val group: String?)
 
 private val SettingsIndex = listOf(
+    SearchEntry("Ícones de vidro (estilo iOS)", Page.Icons, "Ícones de vidro (estilo iOS)"),
+    SearchEntry("Cor do vidro dos ícones", Page.Icons, "Ícones de vidro (estilo iOS)"),
     SearchEntry("Papel de parede vivo (paisagem por horário e clima)", Page.Appearance, "Papel de parede vivo"),
     SearchEntry("Nova paisagem", Page.Appearance, "Papel de parede vivo"),
     SearchEntry("Modo uma mão", Page.Gestures, "Mais gestos"),
@@ -781,6 +784,25 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
 
 private fun SectionScope.icons(state: LauncherState, vm: LauncherViewModel, openPacks: () -> Unit) {
     val s = state.settings
+    group("Ícones de vidro (estilo iOS)") {
+        ChoiceRow("Estilo", "Todos os apps viram um desenho sobre vidro, como no iPhone") {
+            com.igor.frosthome.data.GlassIcons.entries.forEach { g -> Chip(s.glassIcons == g, g.label) { vm.updateSettings { it.copy(glassIcons = g) } } }
+        }
+        if (s.glassIcons != com.igor.frosthome.data.GlassIcons.Off) {
+            ChoiceRow("Claro ou escuro", null) {
+                com.igor.frosthome.data.IconTone.entries.forEach { t -> Chip(s.glassIconTone == t, t.label) { vm.updateSettings { it.copy(glassIconTone = t) } } }
+            }
+            ChoiceRow("Vidro", null) {
+                listOf(30 to "Leve", 55 to "Médio", 85 to "Forte").forEach { (v, l) ->
+                    Chip(s.glassIconOpacity == v, l) { vm.updateSettings { it.copy(glassIconOpacity = v) } }
+                }
+            }
+            if (s.glassIcons == com.igor.frosthome.data.GlassIcons.Tinted) {
+                GlassColorPicker(s.glassIconColor) { c -> vm.updateSettings { it.copy(glassIconColor = c) } }
+            }
+            Hint("Apps com ícone monocromático (Android 13+) ficam com o desenho perfeito; nos outros, o ícone vira um desenho em tons de cinza. Para um app ficar com o ícone original, segure → Editar ícone.")
+        }
+    }
     group("Aparência dos ícones") {
         val context = LocalContext.current
         val packLabel = remember(s.iconPack) {
@@ -808,6 +830,53 @@ private fun SectionScope.icons(state: LauncherState, vm: LauncherViewModel, open
         SwitchRow("Deslizar para cima no ícone", "Mostra os atalhos do app; numa pasta, abre o 1º app", s.iconSwipeUp) { b ->
             vm.updateSettings { it.copy(iconSwipeUp = b) }
         }
+    }
+}
+
+/** Cores do vidro dos ícones: Material You, cores prontas e um tom personalizado. */
+@Composable
+private fun GlassColorPicker(current: Long, onPick: (Long) -> Unit) {
+    val presets = listOf(
+        0L, 0xFF5B8CFF, 0xFF9B7BFF, 0xFFFF6FA8, 0xFFFF6B6B, 0xFFFF9F45,
+        0xFFF5C84C, 0xFF4CD58A, 0xFF3CC9D6, 0xFF8A92A6,
+    )
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text("Cor do vidro", style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(8.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        ) {
+            presets.forEach { c ->
+                val sel = current == c
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (c == 0L) Brush.sweepGradient(listOf(Color(0xFF7DB8FF), Color(0xFFB07CF2), Color(0xFFFF8FB1), Color(0xFFFFE27A), Color(0xFF7AF0C8), Color(0xFF7DB8FF)))
+                            else androidx.compose.ui.graphics.SolidColor(Color(c.toInt()))
+                        )
+                        .border(if (sel) 3.dp else 1.dp, if (sel) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.3f), CircleShape)
+                        .clickable { onPick(c) },
+                ) {
+                    if (c == 0L) Text("You", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        // Tom personalizado
+        var hue by remember { mutableStateOf(0f) }
+        Spacer(Modifier.height(10.dp))
+        Text("Tom personalizado", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(
+            Modifier.fillMaxWidth().height(10.dp).padding(top = 2.dp).clip(RoundedCornerShape(50))
+                .background(Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f % 360f, 0.6f, 1f) }))
+        )
+        Slider(
+            value = hue, onValueChange = { hue = it }, valueRange = 0f..359f,
+            onValueChangeFinished = { onPick(Color.hsv(hue, 0.6f, 1f).toArgb().toLong() and 0xFFFFFFFFL) },
+        )
     }
 }
 

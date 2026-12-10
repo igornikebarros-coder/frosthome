@@ -213,10 +213,109 @@ class IconRenderer(private val context: Context, settings: Settings) {
 
     class Result(val image: ImageBitmap, val color: Int)
 
+    // ---------- ícones de vidro ----------
+    private val glassMode = settings.glassIcons
+    private val glassDark: Boolean = when (settings.glassIconTone) {
+        IconTone.Auto -> (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        IconTone.Light -> false
+        IconTone.Dark -> true
+    }
+    private val glassTint: Int =
+        if (settings.glassIconColor == 0L && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getColor(android.R.color.system_accent1_400)
+        else if (settings.glassIconColor == 0L) 0xFF5B8CFF.toInt()
+        else settings.glassIconColor.toInt()
+    private val glassOpacity = settings.glassIconOpacity / 100f
+
+    /** Glifo claro (vidro escuro/colorido) ou escuro (vidro claro). */
+    private val glyphLight get() = glassDark || glassMode == GlassIcons.Tinted
+
+    private fun withAlpha(c: Int, a: Float) = (((a.coerceIn(0f, 1f) * 255).toInt()) shl 24) or (c and 0xFFFFFF)
+
+    /** Desenho do app em tons de cinza, puxado para claro ou escuro (para apps sem ícone monocromático). */
+    private fun glyphPaint(): Paint {
+        val k = if (glyphLight) 0.6f else -0.7f
+        val off = if (glyphLight) 102f else 200f
+        val r = 0.299f * k; val g = 0.587f * k; val b = 0.114f * k
+        val m = android.graphics.ColorMatrix(floatArrayOf(r, g, b, 0f, off, r, g, b, 0f, off, r, g, b, 0f, off, 0f, 0f, 0f, 1f, 0f))
+        return Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { colorFilter = android.graphics.ColorMatrixColorFilter(m) }
+    }
+
+    private fun glassIcon(packIcon: Drawable?, d: Drawable): Bitmap {
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val s = size.toFloat()
+        val path = shapePath(if (shape == IconShape.System) IconShape.Squircle else shape)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        // 1) Vidro: base translúcida (mais forte em cima)
+        val tile = when {
+            glassMode == GlassIcons.Tinted -> if (glassDark) ColorUtils.blendARGB(glassTint, Color.BLACK, 0.45f) else ColorUtils.blendARGB(glassTint, Color.WHITE, 0.12f)
+            glassDark -> 0xFF1C1E26.toInt()
+            else -> Color.WHITE
+        }
+        val baseA = when {
+            glassMode == GlassIcons.Tinted -> 0.45f + 0.5f * glassOpacity
+            glassDark -> 0.2f + 0.55f * glassOpacity
+            else -> 0.3f + 0.6f * glassOpacity
+        }
+        p.shader = android.graphics.LinearGradient(0f, 0f, 0f, s, withAlpha(tile, baseA + 0.08f), withAlpha(tile, baseA - 0.1f), android.graphics.Shader.TileMode.CLAMP)
+        c.drawPath(path, p)
+
+        c.save()
+        c.clipPath(path)
+        // 2) Brilho no alto (luz batendo no vidro)
+        p.shader = android.graphics.RadialGradient(
+            s * 0.45f, -s * 0.1f, s * 0.8f,
+            withAlpha(Color.WHITE, if (glassDark) 0.22f else 0.32f), withAlpha(Color.WHITE, 0f),
+            android.graphics.Shader.TileMode.CLAMP,
+        )
+        c.drawRect(0f, 0f, s, s, p)
+        p.shader = null
+
+        // 3) Glifo do app
+        val gColor = if (glyphLight) Color.WHITE else 0xFF2A2E38.toInt()
+        val adaptive = d as? AdaptiveIconDrawable
+        val mono = if (packIcon == null && adaptive != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) adaptive.monochrome else null
+        when {
+            mono != null -> mono.mutate().let {
+                it.colorFilter = PorterDuffColorFilter(withAlpha(gColor, 0.95f), PorterDuff.Mode.SRC_IN)
+                it.bounds = layerBounds()
+                it.draw(c)
+            }
+            packIcon == null && adaptive?.foreground != null -> {
+                val tmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                adaptive.foreground.mutate().let { it.bounds = layerBounds(); it.draw(Canvas(tmp)) }
+                c.drawBitmap(tmp, 0f, 0f, glyphPaint())
+            }
+            else -> {
+                val src = packIcon ?: d
+                val gs = (s * 0.64f).toInt()
+                val off = (s - gs) / 2f
+                c.drawBitmap(src.toBitmap(gs, gs), off, off, glyphPaint())
+            }
+        }
+        c.restore()
+
+        // 4) Borda de luz (mais clara no canto de cima)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = s * 0.045f
+        p.shader = android.graphics.LinearGradient(
+            0f, 0f, s, s,
+            intArrayOf(withAlpha(Color.WHITE, 0.85f), withAlpha(Color.WHITE, 0.18f), withAlpha(Color.WHITE, 0.45f)),
+            floatArrayOf(0f, 0.6f, 1f), android.graphics.Shader.TileMode.CLAMP,
+        )
+        c.save(); c.clipPath(path)
+        c.drawPath(path, p)
+        c.restore()
+        return out
+    }
+
     private val otherPacks = HashMap<String, IconPack?>()
 
     fun render(cn: ComponentName, systemIcon: Drawable, user: UserHandle, override: IconOverride? = null): Result {
         val base: Bitmap = overrideBitmap(override)
+            ?: (if (glassMode != GlassIcons.Off) glassIcon(pack?.iconFor(cn), systemIcon) else null)
             ?: pack?.iconFor(cn)?.toBitmap(size, size)
             ?: renderSystem(cn, systemIcon)
         val badged = if (user != Process.myUserHandle()) {

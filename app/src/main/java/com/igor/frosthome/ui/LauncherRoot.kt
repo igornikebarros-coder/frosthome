@@ -573,6 +573,10 @@ fun LauncherRoot(
         }
     }
 
+    // Ícones de vidro que seguem o modo claro/escuro do sistema
+    val sysDark = androidx.compose.foundation.isSystemInDarkTheme()
+    LaunchedEffect(sysDark) { vm.onSystemDark(sysDark) }
+
     // Papel de parede vivo: confere a cada minuto se a cena mudou (horário a cada 15 min ou o tempo lá fora)
     LaunchedEffect(s.liveWallpaper, s.liveScene, s.liveSeed, s.liveWeather, s.liveLock) {
         if (!s.liveWallpaper) return@LaunchedEffect

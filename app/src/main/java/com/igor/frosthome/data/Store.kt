@@ -274,6 +274,10 @@ class Store(context: Context) {
         put("liveWeather", st.liveWeather)
         put("liveLock", st.liveLock)
         put("oneHandSwipe", st.oneHandSwipe)
+        put("glassIcons", st.glassIcons.name)
+        put("glassIconTone", st.glassIconTone.name)
+        put("glassIconColor", st.glassIconColor)
+        put("glassIconOpacity", st.glassIconOpacity)
         put("iconGestures", JSONObject(st.iconGestures as Map<*, *>))
         put("drawerBlur", st.drawerBlur)
         put("folderBlur", st.folderBlur)
@@ -421,6 +425,10 @@ class Store(context: Context) {
             liveWeather = o.optBoolean("liveWeather", d.liveWeather),
             liveLock = o.optBoolean("liveLock", d.liveLock),
             oneHandSwipe = o.optBoolean("oneHandSwipe", d.oneHandSwipe),
+            glassIcons = enumOr(o.optString("glassIcons"), d.glassIcons),
+            glassIconTone = enumOr(o.optString("glassIconTone"), d.glassIconTone),
+            glassIconColor = o.optLong("glassIconColor", d.glassIconColor),
+            glassIconOpacity = o.optInt("glassIconOpacity", d.glassIconOpacity),
             iconGestures = o.optJSONObject("iconGestures")?.let { g -> g.keys().asSequence().associateWith { g.optString(it) } } ?: d.iconGestures,
             dockShape = enumOr(o.optString("dockShape"), d.dockShape),
             dockMaxIcons = o.optInt("dockMaxIcons", d.dockMaxIcons),

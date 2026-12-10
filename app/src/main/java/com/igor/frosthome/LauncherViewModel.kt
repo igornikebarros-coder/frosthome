@@ -479,6 +479,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun export(full: Boolean): String = store.export(_state.value, full)
 
+    /** O modo escuro do sistema mudou: ícones de vidro que seguem o sistema são redesenhados. */
+    private var lastDark: Boolean? = null
+    fun onSystemDark(dark: Boolean) {
+        val before = lastDark
+        lastDark = dark
+        val st = _state.value.settings
+        if (before != null && before != dark && st.glassIcons != com.igor.frosthome.data.GlassIcons.Off &&
+            st.glassIconTone == com.igor.frosthome.data.IconTone.Auto
+        ) refresh()
+    }
+
     // ---------- backup automático ----------
     private var backupJob: Job? = null
 
