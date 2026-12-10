@@ -58,11 +58,12 @@ enum class IconTone(val label: String) { Auto("Seguir o sistema"), Light("Claro"
 
 enum class PageTransition(val label: String) {
     Default("Padrão"), Cube("Cubo"), Carousel("Carrossel"), Depth("Profundidade"), Zoom("Zoom"), Flip("Virar"),
-    Stack("Pilha"), Rotate("Rotação"), Accordion("Sanfona"), Tablet("Tablet"),
+    Stack("Pilha"), Rotate("Rotação"), Accordion("Sanfona"), Tablet("Tablet"), Cards("Cartas"),
 }
 enum class Parallax(val label: String) { Off("Desligado"), Pages("Ao trocar de página"), Tilt("Ao inclinar"), Both("Os dois") }
 enum class OpenAnimation(val label: String) {
     System("Padrão do sistema"), Scale("Crescer do ícone"), Reveal("Revelar do ícone"), Liquid("Desfoque líquido"),
+    Window("Ícone vira janela"),
 }
 /** Cor do véu de desfoque ao abrir app. */
 enum class OpenTint(val label: String) { Light("Claro"), Dark("Escuro")}
@@ -107,6 +108,29 @@ object Actions {
     fun label(code: String, apps: Map<String, AppInfo>): String =
         if (code.startsWith("app:")) "Abrir ${apps[code.removePrefix("app:")]?.label ?: "app"}"
         else all.firstOrNull { it.first == code }?.second ?: "Nada"
+}
+
+/**
+ * Rotina: num horário e dias da semana, a launcher muda sozinha.
+ * [days] usa Calendar.DAY_OF_WEEK (1 = domingo … 7 = sábado). [page] = -1 não muda de página.
+ */
+@Immutable
+data class Routine(
+    val id: String,
+    val name: String,
+    val start: Int = 9 * 60,
+    val end: Int = 18 * 60,
+    val days: Set<Int> = setOf(2, 3, 4, 5, 6),
+    val page: Int = -1,
+    val dock: List<String> = emptyList(),
+    val focus: Boolean = false,
+    val enabled: Boolean = true,
+) {
+    fun activeAt(dayOfWeek: Int, minute: Int): Boolean {
+        if (!enabled) return false
+        return if (start <= end) dayOfWeek in days && minute in start until end
+        else (dayOfWeek in days && minute >= start) || (((dayOfWeek + 5) % 7 + 1) in days && minute < end)
+    }
 }
 
 /** Item na tela inicial, com posição livre na grade. */
@@ -214,6 +238,16 @@ data class Settings(
     val oneHandSwipe: Boolean = true,
     /** Widgets de outros apps mantêm a proporção (não esticam na vertical). */
     val widgetKeepRatio: Boolean = true,
+    // Dock inteligente: sugere apps conforme a hora e o costume
+    val smartDock: Boolean = false,
+    val smartDockCount: Int = 1,
+    /** Rotinas: perfis por horário (página, dock, modo foco). */
+    val routines: List<Routine> = emptyList(),
+    // Animações
+    val cascadeIcons: Boolean = true,
+    val drawerWave: Boolean = true,
+    val widget3d: Boolean = true,
+    val touchGlow: Boolean = true,
     /** Gesto de deslizar para cima em cada app: chave do app → ação ("app:x", "sc:pacote|id" ou ação). */
     val iconGestures: Map<String, String> = emptyMap(),
     // Relógio
@@ -281,6 +315,8 @@ object Ids {
     const val AGENDA = "c:agenda"
     const val GREETING = "c:greeting"
     const val YEAR = "c:year"
+    const val GREETING_SMALL = "c:greet2"
+    const val REMINDERS = "c:remind"
     fun isApp(id: String) = id.startsWith("a:")
     fun isFolder(id: String) = id.startsWith("f:")
     fun isWidget(id: String) = id.startsWith("w:")

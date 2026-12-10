@@ -13,6 +13,9 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.DateRange
 import android.Manifest
 import android.app.Activity
 import android.app.TimePickerDialog
@@ -27,6 +30,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -177,6 +181,7 @@ private enum class Page(val title: String) {
     Notifications("Notificações e uso"),
     Privacy("Privacidade e foco"),
     Backup("Backup e temas"),
+    Routines("Rotinas"),
     Google("Conta Google"),
     System("Sistema e permissões"),
 }
@@ -235,6 +240,7 @@ fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> U
                     Page.Notifications -> NotificationsPage(state, back)
                     Page.Privacy -> SubPage(p.title, back, hl) { privacy(state, vm) }
                     Page.Backup -> SubPage(p.title, back, hl) { backup(state, vm) }
+                    Page.Routines -> SubPage(p.title, back, hl) { routines(state, vm) }
                     Page.Google -> SubPage(p.title, back, hl) { google(state, vm) }
                     Page.System -> SubPage(p.title, back, hl) { system() }
                 }
@@ -272,7 +278,7 @@ private fun SubPage(title: String, onBack: () -> Unit, highlight: String? = null
         val i = scope.titles.indexOf(highlight)
         if (highlight != null && i >= 0) {
             delay(280)
-            listState.animateScrollToItem(i + 1, scrollOffset = -120)
+            listState.animateScrollToItem(i, scrollOffset = -40)
         }
     }
     CollapsingPage(title, onBack, listState) {
@@ -280,6 +286,10 @@ private fun SubPage(title: String, onBack: () -> Unit, highlight: String? = null
     }
 }
 
+/**
+ * Página dos ajustes: cabeçalho compacto (voltar + título + subtítulo) que fica fixo no alto
+ * e ganha fundo quando a lista rola por baixo.
+ */
 @Composable
 private fun CollapsingPage(
     title: String,
@@ -289,53 +299,31 @@ private fun CollapsingPage(
     header: (@Composable () -> Unit)? = null,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
-    val density = LocalDensity.current
-    val bigH = 210.dp
-    // 0 = título grande visível · 1 = título foi para a barra de cima
-    val collapse by remember {
-        derivedStateOf {
-            if (listState.firstVisibleItemIndex > 0) 1f
-            else (listState.firstVisibleItemScrollOffset / with(density) { (bigH * 0.6f).toPx() }).coerceIn(0f, 1f)
-        }
-    }
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 32.dp)) {
-            item {
-                Column(
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .height(bigH)
-                        .graphicsLayer { alpha = 1f - collapse; translationY = collapse * 40f },
-                ) {
-                    Text(title, style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
-                    if (subtitle != null) Text(
-                        subtitle, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
-            }
-            if (header != null) item { header() }
-            content()
-            item { Spacer(Modifier.navigationBarsPadding()) }
-        }
-        // Barra de cima (fixa)
+    val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 8 } }
+    val barBg by animateColorAsState(
+        if (scrolled) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface.copy(alpha = 0f),
+        tween(220), label = "bar",
+    )
+    Column(Modifier.fillMaxSize()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = collapse))
+                .background(barBg)
                 .statusBarsPadding()
-                .height(56.dp)
-                .padding(start = 4.dp, end = 16.dp),
+                .padding(start = 4.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
         ) {
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Voltar") }
-            Text(
-                title, style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(start = 4.dp).graphicsLayer { alpha = collapse },
-            )
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp)) {
+            if (header != null) item { header() }
+            content()
+            item { Spacer(Modifier.navigationBarsPadding()) }
         }
     }
 }
@@ -382,31 +370,79 @@ private fun Group(title: String?, flash: Boolean = false, content: @Composable C
 
 // ===================== página principal =====================
 
-private data class Category(val page: Page, val icon: ImageVector, val color: Color, val subtitle: String)
+private data class Category(val page: Page, val icon: ImageVector, val color: Color, val subtitle: String, val value: String? = null)
+
+/** Ícones desenhados (o pacote básico de ícones não tem grade, dock e pasta). */
+private object NimbusIcons {
+    val Grid: ImageVector = androidx.compose.material.icons.materialIcon("NimbusGrid") {
+        androidx.compose.material.icons.materialPath {
+            moveTo(3f, 3f); lineTo(10.5f, 3f); lineTo(10.5f, 10.5f); lineTo(3f, 10.5f); close()
+            moveTo(13.5f, 3f); lineTo(21f, 3f); lineTo(21f, 10.5f); lineTo(13.5f, 10.5f); close()
+            moveTo(3f, 13.5f); lineTo(10.5f, 13.5f); lineTo(10.5f, 21f); lineTo(3f, 21f); close()
+            moveTo(17.25f, 12.5f); lineTo(21.5f, 17.25f); lineTo(17.25f, 22f); lineTo(13f, 17.25f); close()
+        }
+    }
+    val Apps: ImageVector = androidx.compose.material.icons.materialIcon("NimbusApps") {
+        androidx.compose.material.icons.materialPath {
+            for (r in 0..2) for (c in 0..2) {
+                val x = 4f + c * 6.5f; val y = 4f + r * 6.5f
+                moveTo(x, y); lineTo(x + 3.5f, y); lineTo(x + 3.5f, y + 3.5f); lineTo(x, y + 3.5f); close()
+            }
+        }
+    }
+    val Dock: ImageVector = androidx.compose.material.icons.materialIcon("NimbusDock") {
+        androidx.compose.material.icons.materialPath {
+            moveTo(3f, 5f); lineTo(21f, 5f); lineTo(21f, 15f); lineTo(3f, 15f); close()
+            moveTo(5f, 17f); lineTo(19f, 17f); lineTo(19f, 20f); lineTo(5f, 20f); close()
+        }
+    }
+    val Folder: ImageVector = androidx.compose.material.icons.materialIcon("NimbusFolder") {
+        androidx.compose.material.icons.materialPath {
+            moveTo(3f, 5f); lineTo(10f, 5f); lineTo(12f, 7.5f); lineTo(21f, 7.5f); lineTo(21f, 19f); lineTo(3f, 19f); close()
+        }
+    }
+    val Cloud: ImageVector = androidx.compose.material.icons.materialIcon("NimbusCloud") {
+        androidx.compose.material.icons.materialPath {
+            moveTo(7f, 19f)
+            curveTo(3.5f, 19f, 2.5f, 14.5f, 5.5f, 13.2f)
+            curveTo(5.5f, 9.5f, 9.5f, 7.5f, 12.3f, 9.6f)
+            curveTo(14f, 6.2f, 19.5f, 7f, 19.2f, 11.6f)
+            curveTo(22.5f, 12.4f, 22f, 19f, 18f, 19f)
+            close()
+        }
+    }
+}
 
 @Composable
 private fun HubPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> Unit, onOpen: (Page, String?) -> Unit) {
     val s = state.settings
+    val context = LocalContext.current
+    val packName = remember(s.iconPack) {
+        if (s.iconPack.isEmpty()) "Padrão"
+        else runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(s.iconPack, 0)).toString() }.getOrDefault("Pacote")
+    }
+    val activeGestures = Gesture.entries.count { s.gesture(it) != "none" }
     val groups = listOf(
         listOf(
-            Category(Page.Appearance, Icons.Filled.Star, Color(0xFF5B7CFA), "Estilo, cores, Liquid Glass, tom por horário"),
-            Category(Page.Icons, Icons.Filled.Favorite, Color(0xFFF2557A), "Pacotes, formato, temáticos, animação"),
+            Category(Page.Appearance, Icons.Filled.Star, Color(0xFF5B7CFA), "Estilo, cores, Liquid Glass, tom por horário", s.uiStyle.label),
+            Category(Page.Icons, NimbusIcons.Grid, Color(0xFFF2557A), "Pacotes, formato, temáticos, animação", "$packName • ${s.iconShape.label.substringBefore(" ")}"),
         ),
         listOf(
-            Category(Page.Home, Icons.Filled.Home, Color(0xFF1DB386), "Grade, páginas, widgets, página Hoje"),
-            Category(Page.Drawer, Icons.Filled.Menu, Color(0xFFFF8A2B), "Abas, sugestões, busca universal"),
-            Category(Page.Dock, Icons.Filled.KeyboardArrowUp, Color(0xFF2E9BF0), "Estilo, formato e tamanho"),
-            Category(Page.Folders, Icons.Filled.Create, Color(0xFF9B6BFF), "Formato, como abrem, tamanho"),
+            Category(Page.Home, Icons.Filled.Home, Color(0xFF1DB386), "Grade, páginas, widgets, página Hoje", "Grade ${s.homeColumns}×${s.homeRows}"),
+            Category(Page.Drawer, NimbusIcons.Apps, Color(0xFFFF8A2B), "Abas, sugestões, busca universal", if (s.autoTabs || state.tabs.isNotEmpty()) "Abas ativas" else "Sem abas"),
+            Category(Page.Dock, NimbusIcons.Dock, Color(0xFF2E9BF0), "Estilo, formato e tamanho", "${state.dock.size} ícones"),
+            Category(Page.Folders, NimbusIcons.Folder, Color(0xFF9B6BFF), "Formato, como abrem, tamanho", "${s.folderColumns} colunas"),
         ),
         listOf(
-            Category(Page.Gestures, Icons.Filled.ThumbUp, Color(0xFFF2B01E), "Dois dedos, pinça, toque duplo"),
-            Category(Page.Notifications, Icons.Filled.Notifications, Color(0xFFFF6150), "Contadores, estatísticas, tempo de uso"),
-            Category(Page.Privacy, Icons.Filled.Lock, Color(0xFF14B3A6), "Apps ocultos, protegidos e modo foco"),
+            Category(Page.Gestures, Icons.Filled.ThumbUp, Color(0xFFF2B01E), "Toque duplo, pinça, dois dedos, uma mão", "$activeGestures ativos"),
+            Category(Page.Notifications, Icons.Filled.Notifications, Color(0xFFFF6150), "Contadores, estatísticas, tempo de uso", s.badgeStyle.label),
+            Category(Page.Privacy, Icons.Filled.Lock, Color(0xFF14B3A6), "Apps ocultos, protegidos e modo foco", "${state.hidden.size} ocultos"),
+            Category(Page.Routines, Icons.Filled.DateRange, Color(0xFFE0712B), "A tela muda sozinha por horário", "${s.routines.count { it.enabled }} ativas"),
         ),
         listOf(
-            Category(Page.Google, Icons.Filled.AccountCircle, Color(0xFF4285F4), "Entrar, Drive, Gmail"),
-            Category(Page.Backup, Icons.Filled.Share, Color(0xFF6D7DF2), "Backup automático, temas e layout"),
-            Category(Page.System, Icons.Filled.Build, Color(0xFF7D8696), "Launcher padrão, permissões e erros"),
+            Category(Page.Google, Icons.Filled.AccountCircle, Color(0xFF4285F4), "Entrar, Drive, Gmail", if (s.googleEmail.isNotEmpty()) "Conectado" else null),
+            Category(Page.Backup, NimbusIcons.Cloud, Color(0xFF6D7DF2), "Backup automático, temas e layout", if (s.autoBackup || s.googleDrive) "Automático" else "Manual"),
+            Category(Page.System, Icons.Filled.Build, Color(0xFF7D8696), "Launcher padrão, permissões e erros", null),
         ),
     )
     var query by remember { mutableStateOf("") }
@@ -435,8 +471,10 @@ private fun HubPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> U
         subtitle = "Nimbus ${BuildConfig.VERSION_NAME}",
         header = {
             Column(Modifier.padding(horizontal = 14.dp)) {
-                SearchPill(query) { query = it }
-                Spacer(Modifier.height(10.dp))
+                PreviewCard(state, onBackup = { onOpen(Page.Backup, null) })
+                Spacer(Modifier.height(14.dp))
+                SearchPill(query, suggestions = listOf("Grade", "Gestos", "Ocultar apps")) { query = it }
+                Spacer(Modifier.height(12.dp))
                 AccountCard(s) { onOpen(Page.Google, null) }
             }
         },
@@ -467,19 +505,7 @@ private fun HubPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> U
                 }
             }
         } else {
-            // Troca rápida de estilo, com prévia
-            item {
-                Group("Estilo rápido") {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        UiStyle.entries.forEach { u ->
-                            FilterChip(selected = s.uiStyle == u, onClick = { vm.updateSettings { it.copy(uiStyle = u) } }, label = { Text(u.label) })
-                        }
-                    }
-                }
-            }
+            item { QuickStyle(s, vm) }
             items(groups.size) { gi ->
                 Group(null) { groups[gi].forEach { c -> CategoryRow(c) { onOpen(c.page, null) } } }
             }
@@ -487,64 +513,237 @@ private fun HubPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> U
     }
 }
 
+/** Cartão do alto: miniatura da tela (papel de parede + dock) com Reiniciar e Backup. */
 @Composable
-private fun SearchPill(value: String, onChange: (String) -> Unit) {
-    val focus = LocalFocusManager.current
+private fun PreviewCard(state: LauncherState, onBackup: () -> Unit) {
+    val context = LocalContext.current
+    val s = state.settings
+    val thumb by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, s.liveWallpaper, s.liveScene, s.liveSeed) {
+        value = withContext(Dispatchers.Default) {
+            runCatching {
+                if (s.liveWallpaper) com.igor.frosthome.data.LiveWallpaper.preview(s).asImageBitmap()
+                else {
+                    @Suppress("MissingPermission")
+                    val d = android.app.WallpaperManager.getInstance(context).drawable
+                    d?.let { it.toBitmap(240, 240 * it.intrinsicHeight.coerceAtLeast(1) / it.intrinsicWidth.coerceAtLeast(1)) }?.asImageBitmap()
+                }
+            }.getOrNull()
+        }
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .padding(horizontal = 18.dp, vertical = 4.dp),
+            .clip(RoundedCornerShape(26.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        Icon(Icons.Filled.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(10.dp))
-        Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
-            if (value.isEmpty()) Text("Buscar nos ajustes", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-            androidx.compose.foundation.text.BasicTextField(
-                value = value,
-                onValueChange = onChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
-                modifier = Modifier.fillMaxWidth(),
-            )
+        Box(
+            Modifier
+                .width(110.dp)
+                .height(112.dp)
+                .clip(RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xFF4B7BB5), Color(0xFF1B2F4F)))),
+        ) {
+            thumb?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+            // Mini dock
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.3f))
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            ) {
+                repeat(state.dock.size.coerceIn(1, 5)) {
+                    Box(Modifier.size(11.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.9f)))
+                }
+            }
         }
-        if (value.isNotEmpty()) {
-            IconButton(onClick = { onChange("") }) { Icon(Icons.Filled.Close, "Limpar") }
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("Pré-visualização", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { restartLauncher(context) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Reiniciar")
+                }
+                OutlinedButton(onClick = onBackup, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Icon(NimbusIcons.Cloud, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Backup")
+                }
+            }
         }
     }
 }
 
-/** Cartão da conta Google no topo dos Ajustes (como o cartão da conta Samsung na One UI). */
+/** Fecha e reabre a launcher (útil depois de mudar muita coisa). */
+private fun restartLauncher(context: android.content.Context) {
+    val home = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME)
+        .setPackage(context.packageName).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    val pi = android.app.PendingIntent.getActivity(context, 7, home, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_CANCEL_CURRENT)
+    runCatching {
+        context.getSystemService(android.app.AlarmManager::class.java)
+            ?.set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 300, pi)
+    }
+    (context as? android.app.Activity)?.finishAffinity()
+    android.os.Process.killProcess(android.os.Process.myPid())
+}
+
+/** Estilo rápido: os três estilos com mini prévia + intensidade do vidro. */
+@Composable
+private fun QuickStyle(s: Settings, vm: LauncherViewModel) {
+    Group("Estilo rápido") {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
+        ) {
+            UiStyle.entries.forEach { u ->
+                val sel = s.uiStyle == u
+                val shape = RoundedCornerShape(14.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(shape)
+                        .background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+                        .border(if (sel) 2.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, shape)
+                        .clickable { vm.updateSettings { it.copy(uiStyle = u) } }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    // Mini amostra do estilo
+                    Box(
+                        Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(
+                            when (u) {
+                                UiStyle.Glass -> Brush.verticalGradient(listOf(Color(0xFF9AA3AE), Color(0xFF5E6670)))
+                                UiStyle.Liquid -> Brush.linearGradient(listOf(Color(0xFF9FD3FF), Color(0xFF3D7BD9), Color(0xFFE6F3FF)))
+                                UiStyle.Blur -> Brush.radialGradient(listOf(Color(0xFFB0B4BC), Color(0x00B0B4BC)))
+                            }
+                        )
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(u.label, style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+            Text("Intensidade: ${s.blurDensity}%", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+            var v by remember(s.blurDensity) { mutableStateOf(s.blurDensity.toFloat()) }
+            Slider(
+                value = v, onValueChange = { v = it }, valueRange = 0f..100f,
+                onValueChangeFinished = { vm.updateSettings { it.copy(blurDensity = v.roundToInt()) } },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchPill(value: String, suggestions: List<String> = emptyList(), onChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(30.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(30.dp))
+            .padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = if (suggestions.isNotEmpty() && value.isEmpty()) 12.dp else 6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                if (value.isEmpty()) Text("Buscar nos ajustes", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                androidx.compose.foundation.text.BasicTextField(
+                    value = value,
+                    onValueChange = onChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Filled.Close, "Limpar") }
+        }
+        if (suggestions.isNotEmpty() && value.isEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 38.dp)) {
+                suggestions.forEach { sg ->
+                    Text(
+                        sg, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable { onChange(sg) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Cartão da conta: sincronizado (com OK verde), conectado ou entrar. */
 @Composable
 private fun AccountCard(s: Settings, onClick: () -> Unit) {
+    val context = LocalContext.current
     val logged = s.googleEmail.isNotEmpty()
+    val synced = logged && s.googleDrive
+    val last = remember(synced) { if (synced) GoogleAccount.lastDriveBackup(context) else 0L }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        if (logged) GoogleAvatar(s.googleName.ifBlank { s.googleEmail }, 48.dp)
-        else CategoryIcon(Icons.Filled.AccountCircle, Color(0xFF4285F4), 48.dp)
+        Box {
+            if (logged) GoogleAvatar(s.googleName.ifBlank { s.googleEmail }, 52.dp)
+            else CategoryIcon(Icons.Filled.AccountCircle, Color(0xFF4285F4), 52.dp)
+            if (synced) Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(Color(0xFF2E9E57))
+                    .border(2.dp, MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+            ) { Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(12.dp)) }
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(if (logged) s.googleName.ifBlank { "Conta Google" } else "Entrar com Google", style = MaterialTheme.typography.titleMedium)
             Text(
-                if (logged) s.googleEmail else "Backup no Drive, foto no Hoje e Gmail",
+                when { synced -> "Sincronizado com Google"; logged -> s.googleName.ifBlank { "Conta Google" }; else -> "Entrar com Google" },
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                when {
+                    synced -> "Backup ativo" + if (last > 0) " • " + backupWhen(last) else ""
+                    logged -> s.googleEmail
+                    else -> "Backup no Drive, foto no Hoje e Gmail"
+                },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
+        if (synced) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF1F4D33)).padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Icon(NimbusIcons.Cloud, null, tint = Color(0xFF6EE7A8), modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("OK", color = Color(0xFF6EE7A8), style = MaterialTheme.typography.labelLarge)
+            }
+            Spacer(Modifier.width(8.dp))
+        }
         Icon(Icons.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+private fun backupWhen(t: Long): String {
+    val day = java.util.Calendar.getInstance().apply { timeInMillis = t }.get(java.util.Calendar.DAY_OF_YEAR)
+    val today = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
+    val hm = SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(Date(t))
+    return when (today - day) { 0 -> "Hoje às $hm"; 1 -> "Ontem às $hm"; else -> SimpleDateFormat("dd/MM", Locale("pt", "BR")).format(Date(t)) + " às $hm" }
 }
 
 /** Ícone colorido em "squircle", estilo One UI. */
@@ -552,7 +751,7 @@ private fun AccountCard(s: Settings, onClick: () -> Unit) {
 private fun CategoryIcon(icon: ImageVector, color: Color, size: androidx.compose.ui.unit.Dp) {
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.32f)).background(color),
+        modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(color),
     ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(size * 0.55f)) }
 }
 
@@ -560,13 +759,23 @@ private fun CategoryIcon(icon: ImageVector, color: Color, size: androidx.compose
 private fun CategoryRow(c: Category, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        CategoryIcon(c.icon, c.color, 40.dp)
+        CategoryIcon(c.icon, c.color, 46.dp)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(c.page.title, style = MaterialTheme.typography.titleMedium)
             Text(c.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (c.value != null) {
+            Text(
+                c.value, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
         }
         Icon(Icons.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -579,8 +788,12 @@ private fun CategoryRow(c: Category, onClick: () -> Unit) {
 private data class SearchEntry(val label: String, val page: Page, val group: String?)
 
 private val SettingsIndex = listOf(
-    SearchEntry("Ícones de vidro (estilo iOS)", Page.Icons, "Ícones de vidro (estilo iOS)"),
-    SearchEntry("Cor do vidro dos ícones", Page.Icons, "Ícones de vidro (estilo iOS)"),
+    SearchEntry("Rotinas (perfis por horário)", Page.Routines, "Suas rotinas"),
+    SearchEntry("Dock inteligente", Page.Dock, "Dock"),
+    SearchEntry("Ícones entram em cascata", Page.Home, "Animações"),
+    SearchEntry("Gaveta em onda", Page.Home, "Animações"),
+    SearchEntry("Widgets em 3D", Page.Home, "Animações"),
+    SearchEntry("Brilho no toque", Page.Home, "Animações"),
     SearchEntry("Papel de parede vivo (paisagem por horário e clima)", Page.Appearance, "Papel de parede vivo"),
     SearchEntry("Nova paisagem", Page.Appearance, "Papel de parede vivo"),
     SearchEntry("Modo uma mão", Page.Gestures, "Mais gestos"),
@@ -814,32 +1027,6 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
 
 private fun SectionScope.icons(state: LauncherState, vm: LauncherViewModel, openPacks: () -> Unit) {
     val s = state.settings
-    group("Ícones de vidro (estilo iOS)") {
-        ChoiceRow("Estilo", "Todos os apps viram um desenho sobre vidro, como no iPhone") {
-            com.igor.frosthome.data.GlassIcons.entries.forEach { g -> Chip(s.glassIcons == g, g.label) { vm.updateSettings { it.copy(glassIcons = g) } } }
-        }
-        if (s.glassIcons != com.igor.frosthome.data.GlassIcons.Off) {
-            ChoiceRow("Claro ou escuro", null) {
-                com.igor.frosthome.data.IconTone.entries.forEach { t -> Chip(s.glassIconTone == t, t.label) { vm.updateSettings { it.copy(glassIconTone = t) } } }
-            }
-            ChoiceRow("Vidro", null) {
-                listOf(30 to "Leve", 55 to "Médio", 85 to "Forte").forEach { (v, l) ->
-                    Chip(s.glassIconOpacity == v, l) { vm.updateSettings { it.copy(glassIconOpacity = v) } }
-                }
-            }
-            when (s.glassIcons) {
-                com.igor.frosthome.data.GlassIcons.Glass -> {
-                    GlassColorPicker(s.glassIconColor, allowOriginal = true) { c -> vm.updateSettings { it.copy(glassIconColor = c) } }
-                    Hint("Cada app mantém as cores dele: o fundo vira vidro translúcido, o desenho fica por cima com sombra e brilho. Em \"Cor do vidro\", Original usa o fundo do próprio app.")
-                }
-                com.igor.frosthome.data.GlassIcons.Tinted -> {
-                    GlassColorPicker(s.glassIconColor) { c -> vm.updateSettings { it.copy(glassIconColor = c) } }
-                    Hint("O desenho do app fica branco sobre vidro da cor escolhida.")
-                }
-                else -> Hint("O desenho do app fica branco (vidro escuro) ou grafite (vidro claro).")
-            }
-        }
-    }
     group("Aparência dos ícones") {
         val context = LocalContext.current
         val packLabel = remember(s.iconPack) {
@@ -969,6 +1156,18 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
         }
     }
     group("Animações") {
+        SwitchRow("Ícones entram em cascata", "Ao voltar de um app, cada ícone \"respira\" com um leve elástico", s.cascadeIcons) { b ->
+            vm.updateSettings { it.copy(cascadeIcons = b) }
+        }
+        SwitchRow("Gaveta em onda", "Os ícones sobem em onda com efeito de mola ao abrir a gaveta", s.drawerWave) { b ->
+            vm.updateSettings { it.copy(drawerWave = b) }
+        }
+        SwitchRow("Widgets em 3D", "Os widgets giram de leve ao inclinar o celular", s.widget3d) { b ->
+            vm.updateSettings { it.copy(widget3d = b) }
+        }
+        SwitchRow("Brilho no toque", "Uma luz acompanha o dedo no dock e nas pastas", s.touchGlow) { b ->
+            vm.updateSettings { it.copy(touchGlow = b) }
+        }
         SwitchRow("Ícones em onda ao trocar de página", "Os ícones acompanham o dedo com um leve atraso", s.pageIconMotion) { b ->
             vm.updateSettings { it.copy(pageIconMotion = b) }
         }
@@ -1016,6 +1215,12 @@ private fun SectionScope.dock(state: LauncherState, vm: LauncherViewModel) {
         ChoiceRow("Estilo", null) { DockStyle.entries.forEach { d -> Chip(s.dockStyle == d, d.label) { vm.updateSettings { it.copy(dockStyle = d) } } } }
         ChoiceRow("Formato", null) { DockShape.entries.forEach { d -> Chip(s.dockShape == d, d.label) { vm.updateSettings { it.copy(dockShape = d) } } } }
         ChoiceRow("Máximo de apps", null) { (4..7).forEach { n -> Chip(s.dockMaxIcons == n, "$n") { vm.updateSettings { it.copy(dockMaxIcons = n) } } } }
+        SwitchRow("Dock inteligente", "Mostra no fim do dock o app que você costuma abrir nesta hora (com ✦)", s.smartDock) { b ->
+            vm.updateSettings { it.copy(smartDock = b) }
+        }
+        if (s.smartDock) ChoiceRow("Sugestões no dock", null) {
+            (1..2).forEach { n -> Chip(s.smartDockCount == n, "$n") { vm.updateSettings { it.copy(smartDockCount = n) } } }
+        }
         SliderRow("Altura do dock", "${s.dockPadding} dp", s.dockPadding.toFloat(), 2f..32f) { v -> vm.updateSettings { it.copy(dockPadding = v.roundToInt()) } }
         val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.coerceAtLeast(1)
         SliderRow(
@@ -1074,6 +1279,117 @@ private fun LivePreviews(s: Settings) {
                 }
                 Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
             }
+        }
+    }
+}
+
+private fun SectionScope.routines(state: LauncherState, vm: LauncherViewModel) {
+    val s = state.settings
+    group("Suas rotinas") {
+        var editing by remember { mutableStateOf<com.igor.frosthome.data.Routine?>(null) }
+        if (s.routines.isEmpty()) Hint("Ex.: \"Trabalho\" das 9h às 18h, de segunda a sexta: abre a página 2, troca o dock pelos apps do trabalho e liga o modo foco.")
+        s.routines.forEach { r ->
+            SwitchRow(r.name, "${hhmm(r.start)}–${hhmm(r.end)} · ${daysLabel(r.days)}" + (if (r.page >= 0) " · página ${r.page + 1}" else "") + (if (r.focus) " · foco" else ""), r.enabled) { b ->
+                vm.updateSettings { st -> st.copy(routines = st.routines.map { if (it.id == r.id) it.copy(enabled = b) else it }) }
+            }
+            NavRow("Editar \"${r.name}\"", null) { editing = r }
+        }
+        NavRow("Nova rotina", "Escolha horário, dias, página, dock e modo foco") {
+            editing = com.igor.frosthome.data.Routine(id = java.util.UUID.randomUUID().toString().take(8), name = "Rotina ${s.routines.size + 1}")
+        }
+        editing?.let { r ->
+            RoutineDialog(r, state, onDismiss = { editing = null }, onDelete = {
+                vm.updateSettings { st -> st.copy(routines = st.routines.filterNot { it.id == r.id }) }
+                editing = null
+            }) { nr ->
+                vm.updateSettings { st ->
+                    st.copy(routines = if (st.routines.any { it.id == nr.id }) st.routines.map { if (it.id == nr.id) nr else it } else st.routines + nr)
+                }
+                editing = null
+            }
+        }
+    }
+    group("Como funciona") {
+        Hint("Enquanto a rotina vale, o modo foco e o dock dela ficam ativos. Quando ela começa, a launcher vai para a página escolhida. Fora do horário, tudo volta ao normal.")
+    }
+}
+
+private fun daysLabel(d: Set<Int>): String {
+    val names = listOf(1 to "Dom", 2 to "Seg", 3 to "Ter", 4 to "Qua", 5 to "Qui", 6 to "Sex", 7 to "Sáb")
+    return when (d) {
+        setOf(2, 3, 4, 5, 6) -> "Seg–Sex"
+        setOf(1, 7) -> "Fim de semana"
+        (1..7).toSet() -> "Todos os dias"
+        else -> names.filter { it.first in d }.joinToString(", ") { it.second }.ifEmpty { "Nenhum dia" }
+    }
+}
+
+@Composable
+private fun RoutineDialog(
+    initial: com.igor.frosthome.data.Routine,
+    state: LauncherState,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit,
+    onSave: (com.igor.frosthome.data.Routine) -> Unit,
+) {
+    val context = LocalContext.current
+    var r by remember { mutableStateOf(initial) }
+    var pickDock by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rotina") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(value = r.name, onValueChange = { r = r.copy(name = it) }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        TimePickerDialog(context, { _, h, m -> r = r.copy(start = h * 60 + m) }, r.start / 60, r.start % 60, true).show()
+                    }) { Text("Início ${hhmm(r.start)}") }
+                    OutlinedButton(onClick = {
+                        TimePickerDialog(context, { _, h, m -> r = r.copy(end = h * 60 + m) }, r.end / 60, r.end % 60, true).show()
+                    }) { Text("Fim ${hhmm(r.end)}") }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Dias", style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(1 to "D", 2 to "S", 3 to "T", 4 to "Q", 5 to "Q", 6 to "S", 7 to "S").forEach { (d, l) ->
+                        FilterChip(selected = d in r.days, onClick = {
+                            r = r.copy(days = if (d in r.days) r.days - d else r.days + d)
+                        }, label = { Text(l) })
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Ir para a página", style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = r.page < 0, onClick = { r = r.copy(page = -1) }, label = { Text("Não mudar") })
+                    (0 until state.pageCount).forEach { p ->
+                        FilterChip(selected = r.page == p, onClick = { r = r.copy(page = p) }, label = { Text("${p + 1}") })
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Modo foco", modifier = Modifier.weight(1f))
+                    Switch(checked = r.focus, onCheckedChange = { r = r.copy(focus = it) })
+                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(onClick = { pickDock = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (r.dock.isEmpty()) "Dock desta rotina: o normal" else "Dock desta rotina: ${r.dock.size} apps")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(r) }) { Text("Salvar") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDelete) { Text("Apagar", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onDismiss) { Text("Cancelar") }
+            }
+        },
+    )
+    if (pickDock) {
+        AppPickerDialog("Apps do dock (até 5)", state.apps.values.toList(), r.dock.toSet(), onDismiss = { pickDock = false }) { set ->
+            r = r.copy(dock = set.toList().take(5))
+            pickDock = false
         }
     }
 }
@@ -1279,6 +1595,9 @@ private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
         }
     }
     if (!logged) {
+        GoogleAccount.lastError?.let { err ->
+            group("Último erro do login") { Hint(err) }
+        }
         group("Antes do primeiro login") {
             Hint(
                 "Como o Nimbus não está na Play Store, o Google pede um \"ID do cliente OAuth\" do tipo Android, " +

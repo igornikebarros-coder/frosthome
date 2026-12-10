@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -139,6 +141,12 @@ fun HomeScreen(
     stackCurrent: HashMap<String, Int>,
     /** Mostra as células (enquanto ajusta a grade). */
     gridGuides: Boolean = false,
+    /** Dock da rotina ativa (no lugar do normal). */
+    dockOverride: List<String>? = null,
+    /** Sugestões do dock inteligente. */
+    smartDock: List<String> = emptyList(),
+    /** 0→1 quando volta de um app (ícones entram em cascata). */
+    enterProgress: androidx.compose.runtime.State<Float>? = null,
     today: @Composable () -> Unit,
 ) {
     val s = state.settings
@@ -215,6 +223,9 @@ fun HomeScreen(
             Backdrop.setParallax((if (usePages) -(x - 0.5f) * w * 0.05f else 0f) + tilt[0], tilt[1])
         }
     }
+
+    // Paralaxe 3D dos widgets ao inclinar o celular
+    if (s.widget3d) TiltEffect { tx, ty -> Tilt3D.value.value = Offset(tx, ty) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Box(
@@ -355,6 +366,7 @@ fun HomeScreen(
                             widgetViews = widgetViews,
                             stackCurrent = stackCurrent,
                             gridGuides = gridGuides,
+                            enterProgress = enterProgress,
                             drag = drag,
                             pressedId = pressedId,
                             resizingId = resizingId,
@@ -379,7 +391,7 @@ fun HomeScreen(
         }
 
         if (s.dockEnabled) {
-            Dock(state, env, vm, drag, onOpen, onItemMenu, onIconSwipeUp, dockDetach)
+            Dock(state, env, vm, drag, onOpen, onItemMenu, onIconSwipeUp, dockDetach, dockOverride, smartDock)
         } else {
             Spacer(Modifier.navigationBarsPadding())
         }
@@ -435,6 +447,15 @@ private fun androidx.compose.ui.graphics.GraphicsLayerScope.applyTransition(t: P
             transformOrigin = TransformOrigin(if (off > 0f) 1f else 0f, 0.5f)
             scaleX = 1f - a
         }
+        PageTransition.Cards -> {
+            // Como cartas: a página que sai gira um pouco e desce para trás
+            transformOrigin = TransformOrigin(0.5f, 1.2f)
+            rotationZ = 10f * off
+            val sc = 1f - 0.08f * a
+            scaleX = sc; scaleY = sc
+            translationY = size.height * 0.04f * a
+            alpha = 1f - 0.35f * a
+        }
         PageTransition.Tablet -> {
             cameraDistance = 10f * density
             rotationY = -32f * off
@@ -457,6 +478,7 @@ private fun CellGrid(
     widgetViews: HashMap<Int, View>,
     stackCurrent: HashMap<String, Int>,
     gridGuides: Boolean,
+    enterProgress: androidx.compose.runtime.State<Float>?,
     drag: HomeDragState,
     pressedId: String?,
     resizingId: String?,
@@ -522,6 +544,14 @@ private fun CellGrid(
                         .graphicsLayer {
                             alpha = if (hidden) 0f else 1f
                             var sc = scale
+                            // Entrada em cascata ao voltar de um app: cada item "respira" com um leve elástico
+                            val e = enterProgress?.value ?: 1f
+                            if (s.cascadeIcons && e < 1f) {
+                                val order = (item.y * cols + item.x) / (cols * rows).toFloat()
+                                val local = ((e - order * 0.45f) / 0.55f).coerceIn(0f, 1f)
+                                sc *= 0.8f + 0.2f * easeOutBack(local)
+                                alpha *= local
+                            }
                             if (motion) {
                                 // Onda: ícones de baixo "atrasam" um pouco ao trocar de página
                                 val off = ((pagerState.currentPage - virtualPage) + pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
@@ -550,6 +580,7 @@ private fun CellGrid(
                         item.id == Ids.SEARCH -> SearchWidget()
                         item.id in GlassWidgetIds -> Box(
                             Modifier
+                                .tilt3d(s.widget3d)
                                 .fillMaxWidth()
                                 // mesma proporção dos widgets da Samsung, alinhado ao topo
                                 .height(if (s.widgetKeepRatio) minOf(ch * item.h, cw * 1.12f * item.h) else ch * item.h)
@@ -562,6 +593,8 @@ private fun CellGrid(
                                 Ids.MUSIC -> MusicGlassWidget()
                                 Ids.AGENDA -> AgendaGlassWidget()
                                 Ids.GREETING -> GreetingWeatherWidget(s.userName)
+                                Ids.GREETING_SMALL -> GreetingWeatherWidget(s.userName, compact = true)
+                                Ids.REMINDERS -> RemindersGlassWidget()
                                 Ids.YEAR -> YearProgressWidget()
                             }
                         }
@@ -569,7 +602,7 @@ private fun CellGrid(
                             // Proporção parecida com a da One UI (células quase quadradas): o widget
                             // não fica esticado na vertical; fica alinhado ao topo do espaço dele
                             val natH = if (s.widgetKeepRatio) minOf(ch * item.h, cw * 1.12f * item.h) else ch * item.h
-                            Box(Modifier.fillMaxWidth().height(natH).align(Alignment.TopCenter).padding(s.widgetGap.dp)) {
+                            Box(Modifier.tilt3d(s.widget3d).fillMaxWidth().height(natH).align(Alignment.TopCenter).padding(s.widgetGap.dp)) {
                                 if (Ids.isWidget(item.id)) WidgetCell(Ids.widgetId(item.id), widgets, widgetViews)
                                 else state.stacks[Ids.raw(item.id)]?.let { ids ->
                                     StackCell(Ids.raw(item.id), ids, widgets, widgetViews, stackCurrent)
@@ -765,9 +798,12 @@ private fun Dock(
     onItemMenu: (id: String, inDock: Boolean, bounds: Rect) -> Unit,
     onSwipeUp: ((String) -> Unit)?,
     detach: GridDetach,
+    dockOverride: List<String>?,
+    smart: List<String>,
 ) {
     val s = state.settings
     val corner = s.dockCorner.dp
+    val dockItems = dockOverride ?: state.dock
     val shape = when (s.dockShape) {
         DockShape.Floating -> RoundedCornerShape(corner)
         DockShape.Pill -> RoundedCornerShape(50)
@@ -782,7 +818,7 @@ private fun Dock(
     val iconSize = (s.iconSizeDp * s.dockIconScale / 100f).dp
     // Altura exata do ícone (+ nome): nada fica cortado nem desalinhado
     val cellH = iconSize + 8.dp + (if (s.dockLabels) 20.dp else 0.dp)
-    val count = state.dock.size.coerceAtLeast(1)
+    val count = (dockItems.size + smart.size).coerceAtLeast(1)
     val highlight by animateFloatAsState(if (drag.overDock) 1.06f else 1f, spring(stiffness = 600f), label = "dockHi")
 
     val outer = when (s.dockShape) {
@@ -797,11 +833,12 @@ private fun Dock(
                 .graphicsLayer { scaleX = highlight; scaleY = highlight }
                 .animateContentSize(spring(stiffness = 600f))
                 .surface(kind, shape)
+                .touchGlow(s.touchGlow)
                 .then(if (s.dockShape == DockShape.Bar) Modifier.navigationBarsPadding() else Modifier)
                 .padding(vertical = s.dockPadding.dp, horizontal = if (s.dockShape == DockShape.Pill) 14.dp else 6.dp),
             contentAlignment = Alignment.Center,
         ) {
-            if (state.dock.isEmpty()) {
+            if (dockItems.isEmpty() && smart.isEmpty()) {
                 Text(
                     "Arraste apps para cá",
                     color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp,
@@ -814,21 +851,54 @@ private fun Dock(
                 BoxWithConstraints(gridMod) {
                     // Muitos apps ou ícone grande: diminui o ícone para caber, em vez de cortar
                     val fit = minOf(iconSize, maxWidth / count - 8.dp).coerceAtLeast(28.dp)
-                    ReorderableGrid(
-                        items = state.dock,
-                        columns = count,
-                        gridState = rememberLazyGridState(),
-                        scrollEnabled = false,
-                        modifier = Modifier.fillMaxSize(),
-                        onMove = vm::moveDock,
-                        onDragFinished = vm::commit,
-                        onTap = onOpen,
-                        onLongPress = { id, b -> onItemMenu(id, true, b) },
-                        onSwipeUp = onSwipeUp,
-                        detach = detach,
-                    ) { id, _, _ ->
-                        Box(Modifier.fillMaxWidth().height(cellH), contentAlignment = Alignment.Center) {
-                            ItemTile(id, env, fit, showLabel = s.dockLabels, compact = true)
+                    Row(Modifier.fillMaxSize()) {
+                        if (dockItems.isNotEmpty()) ReorderableGrid(
+                            items = dockItems,
+                            columns = dockItems.size,
+                            gridState = rememberLazyGridState(),
+                            scrollEnabled = false,
+                            // Dock da rotina não é reordenável (é só uma troca temporária)
+                            reorderEnabled = dockOverride == null,
+                            modifier = Modifier.weight(dockItems.size.toFloat()).fillMaxHeight(),
+                            onMove = vm::moveDock,
+                            onDragFinished = vm::commit,
+                            onTap = onOpen,
+                            onLongPress = { id, b -> onItemMenu(id, true, b) },
+                            onSwipeUp = onSwipeUp,
+                            detach = detach,
+                        ) { id, _, _ ->
+                            Box(Modifier.fillMaxWidth().height(cellH), contentAlignment = Alignment.Center) {
+                                ItemTile(id, env, fit, showLabel = s.dockLabels, compact = true)
+                            }
+                        }
+                        // Sugestões do dock inteligente (com um brilho para diferenciar)
+                        smart.forEach { id ->
+                            key(id) {
+                                val appear = remember { androidx.compose.animation.core.Animatable(0f) }
+                                LaunchedEffect(Unit) { appear.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 300f)) }
+                                val rect = remember { arrayOf(Rect()) }
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .onGloballyPositioned { c -> c.boundsInWindow().let { rect[0] = Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) } }
+                                        .graphicsLayer { val a = appear.value; scaleX = 0.6f + 0.4f * a; scaleY = scaleX; alpha = a.coerceIn(0f, 1f) }
+                                        .pointerInput(id) {
+                                            detectTapGestures(
+                                                onTap = { onOpen(id, rect[0]) },
+                                                onLongPress = { onItemMenu(id, false, rect[0]) },
+                                            )
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    ItemTile(id, env, fit, showLabel = s.dockLabels, compact = true)
+                                    Text(
+                                        "✦", color = Color.White, fontSize = 11.sp,
+                                        modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp)
+                                            .clip(CircleShape).background(Glass.Accent.copy(alpha = 0.85f)).padding(horizontal = 4.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -940,6 +1010,26 @@ private fun StackCell(
             }
         }
     }
+}
+
+/** Curva com um pequeno "passar do ponto" no fim (efeito elástico). */
+private fun easeOutBack(x: Float): Float {
+    val c1 = 1.70158f; val c3 = c1 + 1f
+    val t = x - 1f
+    return 1f + c3 * t * t * t + c1 * t * t
+}
+
+/** Inclinação atual do celular (-1..1), para a paralaxe 3D dos widgets. */
+object Tilt3D {
+    val value = androidx.compose.runtime.mutableStateOf(Offset.Zero)
+}
+
+/** Gira levemente em 3D conforme a inclinação do celular. */
+fun Modifier.tilt3d(enabled: Boolean): Modifier = if (!enabled) this else this.graphicsLayer {
+    val t = Tilt3D.value.value
+    cameraDistance = 14f * density
+    rotationY = t.x * 7f
+    rotationX = -t.y * 7f
 }
 
 /** Lê a inclinação do celular (só enquanto a launcher está aberta). */

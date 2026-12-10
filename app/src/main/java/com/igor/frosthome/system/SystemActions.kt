@@ -22,7 +22,10 @@ object SystemActions {
     /** style: 0 = padrão do sistema, 1 = crescer do ícone, 2 = revelar do ícone. */
     fun launch(context: Context, app: AppInfo, bounds: Rect? = null, view: View? = null, style: Int = 1) {
         runCatching {
-            val opts = if (view != null && bounds != null && !bounds.isEmpty && style != 0) {
+            val opts = if (style == 3) {
+                // A launcher já fez a animação (ícone virando janela): o app só aparece suave
+                ActivityOptions.makeCustomAnimation(context, android.R.anim.fade_in, android.R.anim.fade_out).toBundle()
+            } else if (view != null && bounds != null && !bounds.isEmpty && style != 0) {
                 if (style == 2) ActivityOptions.makeClipRevealAnimation(view, bounds.left, bounds.top, bounds.width(), bounds.height()).toBundle()
                 else ActivityOptions.makeScaleUpAnimation(view, bounds.left, bounds.top, bounds.width(), bounds.height()).toBundle()
             } else null

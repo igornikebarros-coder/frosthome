@@ -13,6 +13,7 @@ import android.os.BatteryManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.clickable
@@ -80,6 +81,8 @@ val GlassWidgetIds = setOf(
     com.igor.frosthome.data.Ids.AGENDA,
     com.igor.frosthome.data.Ids.GREETING,
     com.igor.frosthome.data.Ids.YEAR,
+    com.igor.frosthome.data.Ids.GREETING_SMALL,
+    com.igor.frosthome.data.Ids.REMINDERS,
 )
 
 /** Cartão de vidro que envolve os widgets próprios do Nimbus. */
@@ -309,7 +312,7 @@ private fun MediaButton(symbol: String, onClick: () -> Unit) {
  * sol com raios girando, lua e estrelas, nuvens passando, chuva, neve, raios ou neblina.
  */
 @Composable
-fun GreetingWeatherWidget(userName: String) {
+fun GreetingWeatherWidget(userName: String, compact: Boolean = false) {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     var hour by remember { mutableStateOf(com.igor.frosthome.data.LiveWallpaper.nowHour()) }
@@ -338,6 +341,18 @@ fun GreetingWeatherWidget(userName: String) {
             .clickable { SystemActions.openWeather(context) }
     ) {
         WeatherScene(sky, night, partly = code == 1 || code == 2, modifier = Modifier.fillMaxSize())
+        if (compact) {
+            // 2×2: saudação em duas linhas, temperatura grande embaixo
+            Column(Modifier.fillMaxSize().padding(14.dp)) {
+                Text("$greeting,", style = LabelStyle, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(name.ifEmpty { "você" }, style = LabelStyle, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.weight(1f))
+                val x = w
+                Text(if (x != null) "${x.temp}°" else "--°", style = LabelStyle, fontSize = 40.sp, fontWeight = FontWeight.Light)
+                Text(x?.let { "${it.description} · ↑${it.max}° ↓${it.min}°" } ?: "Carregando…", style = LabelStyle, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            return@Box
+        }
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Text(
                 if (name.isEmpty()) greeting else "$greeting, $name",
@@ -567,7 +582,9 @@ fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, onAdd: (Str
     val Ids = com.igor.frosthome.data.Ids
     val gallery = listOf(
         GalleryItem(Ids.GREETING, "Saudação e clima", cols, 2, true),
+        GalleryItem(Ids.GREETING_SMALL, "Saudação e clima", 2, 2, false),
         GalleryItem(Ids.YEAR, "Progresso do ano", 2, 2, false),
+        GalleryItem(Ids.REMINDERS, "Lembretes", 2, 2, false),
         GalleryItem(Ids.WEATHER, "Clima", 2, 2, false),
         GalleryItem(Ids.MUSIC, "Música", cols.coerceAtMost(4), 2, true),
         GalleryItem(Ids.AGENDA, "Agenda", 2, 2, false),
@@ -594,7 +611,9 @@ fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, onAdd: (Str
                 ) {
                     when (g.id) {
                         Ids.GREETING -> GreetingWeatherWidget(userName)
+                        Ids.GREETING_SMALL -> GreetingWeatherWidget(userName, compact = true)
                         Ids.YEAR -> YearProgressWidget()
+                        Ids.REMINDERS -> RemindersGlassWidget()
                         Ids.WEATHER -> WeatherGlassWidget()
                         Ids.MUSIC -> MusicGlassWidget()
                         Ids.AGENDA -> AgendaGlassWidget()
@@ -613,4 +632,92 @@ fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, onAdd: (Str
         }
     }
     Spacer(Modifier.height(10.dp))
+}
+
+// ======================= Lembretes =======================
+
+/**
+ * Lembretes e tarefas direto na tela: tocar no círculo marca como feito, "+" adiciona,
+ * tocar no × apaga. São os mesmos lembretes da página Hoje.
+ */
+@Composable
+fun RemindersGlassWidget() {
+    val context = LocalContext.current
+    val store = remember { com.igor.frosthome.data.Reminders(context) }
+    var list by remember { mutableStateOf(store.all()) }
+    var adding by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    // Atualiza se mudou na página Hoje
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { list = store.all(); onPauseOrDispose { } }
+    fun add() {
+        val t = text.trim()
+        if (t.isNotEmpty()) list = store.add(t)
+        text = ""; adding = false
+    }
+    GlassCard {
+        Column(Modifier.fillMaxSize()) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("Lembretes", color = Color(0xFFFFC94D), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                val pending = list.count { !it.done }
+                if (pending > 0) Text("$pending", color = Dim, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
+                        .clickable { if (adding) add() else adding = true },
+                ) { Text(if (adding) "✓" else "+", color = Color.White, fontSize = 17.sp) }
+            }
+            if (adding) {
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                Box(
+                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    if (text.isEmpty()) Text("Novo lembrete…", color = Dim, fontSize = 14.sp)
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = text, onValueChange = { text = it }, singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            if (list.isEmpty() && !adding) {
+                Text("Nada pendente. Toque em + para anotar.", color = Dim, fontSize = 13.sp)
+            }
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                items(list.size, key = { list[it].id }) { i ->
+                    val r = list[i]
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).animateItem(),
+                    ) {
+                        val done by androidx.compose.animation.animateColorAsState(
+                            if (r.done) Color(0xFFFFC94D) else Color.Transparent, label = "chk",
+                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(22.dp).clip(CircleShape).background(done)
+                                .border(2.dp, if (r.done) Color(0xFFFFC94D) else Color.White.copy(alpha = 0.6f), CircleShape)
+                                .clickable { list = store.toggle(r.id) },
+                        ) { if (r.done) Text("✓", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            r.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = if (r.done) Dim else Color.White,
+                            textDecoration = if (r.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (r.done) Text(
+                            "×", color = Dim, fontSize = 18.sp,
+                            modifier = Modifier.clip(CircleShape).clickable { list = store.remove(r.id) }.padding(horizontal = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

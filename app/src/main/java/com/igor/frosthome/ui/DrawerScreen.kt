@@ -440,12 +440,19 @@ fun DrawerScreen(
                         .padding(top = if ((indexOf[id] ?: 0) < cols) 10.dp else 0.dp)
                         .graphicsLayer {
                             // Entrada em cascata ao abrir
-                            val row = (((indexOf[id] ?: 0) - drawerGrid.firstVisibleItemIndex) / cols).coerceIn(0, 8)
-                            val d = row * 0.055f
+                            val idx = (indexOf[id] ?: 0) - drawerGrid.firstVisibleItemIndex
+                            val row = (idx / cols).coerceIn(0, 8)
+                            val col = (indexOf[id] ?: 0) % cols
+                            // Onda na diagonal (linha + coluna) com um leve efeito de mola no fim
+                            val d = if (s.drawerWave) row * 0.05f + col * 0.025f else row * 0.055f
                             val local = ((drawer.progress - d) / (1f - d)).coerceIn(0f, 1f)
-                            val e = 1f - (1f - local) * (1f - local) * (1f - local)
-                            translationY = (1f - e) * (36f + row * 18f)
-                            alpha = e
+                            val e = if (s.drawerWave) {
+                                val c1 = 1.70158f; val c3 = c1 + 1f; val t = local - 1f
+                                1f + c3 * t * t * t + c1 * t * t
+                            } else 1f - (1f - local) * (1f - local) * (1f - local)
+                            translationY = (1f - e) * (40f + row * 22f)
+                            if (s.drawerWave) { val sc = 0.88f + 0.12f * e; scaleX = sc; scaleY = sc }
+                            alpha = local
                         }
                 ) {
                     ItemTile(

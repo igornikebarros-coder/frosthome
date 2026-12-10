@@ -79,14 +79,23 @@ object GoogleAccount {
 
     private fun explain(e: Throwable): String {
         val msg = e.message.orEmpty()
-        return when {
-            "10:" in msg || "DEVELOPER_ERROR" in msg ->
-                "Falta configurar o ID do cliente OAuth (pacote + SHA-1) no Google Cloud"
-            "7:" in msg || "NETWORK" in msg -> "Sem internet"
-            "16:" in msg || "CANCELED" in msg -> "Cancelado"
+        val code = (e as? com.google.android.gms.common.api.ApiException)?.statusCode
+        val text = when {
+            code == 10 || "10:" in msg || "DEVELOPER_ERROR" in msg ->
+                "Falta o ID do cliente OAuth Android no Google Cloud (pacote com.igor.frosthome + SHA-1 da chave)"
+            code == 7 || "7:" in msg || "NETWORK" in msg -> "Sem internet"
+            code == 16 || code == 12501 || "16:" in msg || "CANCELED" in msg -> "Cancelado (ou a tela do Google foi fechada)"
+            code == 17 || "API_UNAVAILABLE" in msg -> "Google Play Services desatualizado: atualize na Play Store"
             else -> msg.ifBlank { "Erro desconhecido" }
         }
+        // Guarda o erro completo para "Relatório de erros" / suporte
+        lastError = "$text\n(código: ${code ?: "?"}) $msg"
+        return text + (code?.let { " · código $it" } ?: "")
     }
+
+    /** Último erro do login (aparece na página Conta Google). */
+    var lastError: String? = null
+        private set
 
     // ================= APIs =================
 

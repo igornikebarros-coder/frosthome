@@ -1,5 +1,12 @@
 package com.igor.frosthome.ui
 
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.isSpecified
+import kotlinx.coroutines.launch
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -254,3 +261,42 @@ fun Modifier.glassTint(color: Color): Modifier =
 
 val LabelStyle = TextStyle(color = Color.White, shadow = Glass.TextShadow)
 val PlainLabelStyle = TextStyle(color = Color.White)
+
+
+/**
+ * Brilho que acompanha o dedo (luz batendo no vidro): só observa o toque, não atrapalha cliques.
+ */
+fun Modifier.touchGlow(enabled: Boolean = true): Modifier = if (!enabled) this else composed {
+    val pos = remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Unspecified) }
+    val glow = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    this
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                pos.value = down.position
+                scope.launch { glow.animateTo(1f, androidx.compose.animation.core.tween(120)) }
+                while (true) {
+                    val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    pos.value = c.position
+                    if (!c.pressed) break
+                }
+                scope.launch { glow.animateTo(0f, androidx.compose.animation.core.tween(420)) }
+            }
+        }
+        .drawWithContent {
+            drawContent()
+            val g = glow.value
+            val p = pos.value
+            if (g > 0.01f && p.isSpecified) {
+                val r = size.minDimension * 0.9f
+                drawCircle(
+                    androidx.compose.ui.graphics.Brush.radialGradient(
+                        listOf(Color.White.copy(alpha = 0.22f * g), Color.White.copy(alpha = 0f)), center = p, radius = r,
+                    ),
+                    radius = r, center = p,
+                )
+            }
+        }
+}

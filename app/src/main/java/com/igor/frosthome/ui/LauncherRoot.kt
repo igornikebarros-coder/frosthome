@@ -167,6 +167,8 @@ private sealed interface Popup {
 }
 
 private class Ripple(val center: Offset, val startRadius: Float)
+/** Animação "ícone vira janela": de onde o ícone estava até a tela inteira. */
+private class Morph(val from: androidx.compose.ui.geometry.Rect, val icon: androidx.compose.ui.graphics.ImageBitmap, val color: Int)
 
 /** O modo foco está valendo agora? */
 private fun focusNow(s: Settings): Boolean {
@@ -214,6 +216,7 @@ fun LauncherRoot(
     var showSettings by remember { mutableStateOf(false) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
     var ripple by remember { mutableStateOf<Ripple?>(null) }
+    var morph by remember { mutableStateOf<Morph?>(null) }
     /** 0..1: desfoque da tela inicial durante a animação de abrir app. */
     val openBlur = remember { Animatable(0f) }
     var popup by remember { mutableStateOf<Popup?>(null) }
@@ -254,7 +257,29 @@ fun LauncherRoot(
     // ---------- modo foco ----------
     var minuteTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); minuteTick++ } }
-    val focusActive = remember(s, minuteTick) { focusNow(s) }
+    // Rotina valendo agora (perfil por horário)
+    val activeRoutine = remember(s.routines, minuteTick) {
+        val c = java.util.Calendar.getInstance()
+        val dow = c.get(java.util.Calendar.DAY_OF_WEEK)
+        val min = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
+        s.routines.firstOrNull { it.activeAt(dow, min) }
+    }
+    val focusActive = remember(s, minuteTick, activeRoutine) { focusNow(s) || activeRoutine?.focus == true }
+    /** Dock da rotina (se ela tiver um) no lugar do dock normal. */
+    val dockOverride = remember(activeRoutine, state.apps) {
+        activeRoutine?.dock?.filter { it in state.apps }?.takeIf { it.isNotEmpty() }?.map(Ids::app)
+    }
+    /** Dock inteligente: apps que você costuma abrir nesta hora. */
+    val smartDock = remember(s.smartDock, s.smartDockCount, minuteTick, state.dock, dockOverride, state.apps, state.hidden) {
+        if (!s.smartDock) emptyList()
+        else {
+            val shown = (dockOverride ?: state.dock).toSet()
+            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            val valid = { k: String -> k in state.apps && k !in state.hidden && Ids.app(k) !in shown }
+            val list = vm.launchStats.forHour(hour, s.smartDockCount, valid).ifEmpty { vm.launchStats.top(s.smartDockCount, valid) }
+            list.map(Ids::app)
+        }
+    }
     val allowUntil = remember { mutableStateMapOf<String, Long>() }
     val locked = remember(focusActive, s.focusApps, allowUntil.toMap(), minuteTick) {
         if (!focusActive) emptySet()
@@ -300,7 +325,22 @@ fun LauncherRoot(
     }
     val curToday by rememberUpdatedState(todayOffset)
     fun homePage() = (curMap.real(pagerState.currentPage) - curToday).coerceAtLeast(0)
+
     fun goToReal(real: Int) = scope.launch { pagerState.animateScrollToPage(curMap.nearest(pagerState.currentPage, real)) }
+
+    // Rotina começou: vai para a página dela e avisa
+    var lastRoutine by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(activeRoutine?.id) {
+        val rt = activeRoutine
+        if (rt != null && rt.id != lastRoutine) {
+            if (lastRoutine != null || rt.page >= 0) {
+                Toast.makeText(context, "Rotina \"${rt.name}\" ativa", Toast.LENGTH_SHORT).show()
+            }
+            if (rt.page >= 0 && rt.page < state.pageCount) goToReal(curToday + rt.page)
+        }
+        lastRoutine = rt?.id
+    }
+
 
     // ---------- feed do Google ----------
     LaunchedEffect(useFeed) {
@@ -351,6 +391,17 @@ fun LauncherRoot(
             OpenAnimation.System -> 0
             OpenAnimation.Reveal -> 2
             else -> 1
+        }
+        if (settings.openAnimation == OpenAnimation.Window && !bounds.isEmpty) {
+            morph = Morph(
+                androidx.compose.ui.geometry.Rect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat()),
+                app.icon, app.color,
+            )
+            scope.launch {
+                delay(200)
+                SystemActions.launch(context, app, null, null, 3)
+            }
+            return
         }
         if (settings.openAnimation == OpenAnimation.Liquid && !bounds.isEmpty) {
             ripple = Ripple(Offset(bounds.exactCenterX(), bounds.exactCenterY()), bounds.width() / 2.5f)
@@ -606,6 +657,7 @@ fun LauncherRoot(
     }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         ripple = null
+        morph = null
         scope.launch { openBlur.snapTo(0f) }
         popup = null
         // Ao desbloquear a tela não há animação: a tela inicial aparece na hora.
@@ -818,6 +870,9 @@ fun LauncherRoot(
                     dockDetach = dockDetach,
                     stackCurrent = stackCurrent,
                     gridGuides = sheet == Sheet.Grid,
+                    dockOverride = dockOverride,
+                    smartDock = smartDock,
+                    enterProgress = homeEnter.asState(),
                     today = {
                         if (s.leftPage == LeftPage.Google) GoogleFeedPage(feed, onSettings = { showSettings = true })
                         else TodayPage(state, focusActive, onToggleFocus = { toggleFocus() }, onOpenApp = { launchApp(it, Rect()) })
@@ -1081,6 +1136,8 @@ fun LauncherRoot(
                             item.id == Ids.MUSIC -> "Música"
                             item.id == Ids.AGENDA -> "Agenda"
                             item.id == Ids.GREETING -> "Saudação e clima"
+                            item.id == Ids.GREETING_SMALL -> "Saudação e clima"
+                            item.id == Ids.REMINDERS -> "Lembretes"
                             item.id == Ids.YEAR -> "Progresso do ano"
                             stackId != null -> "Pilha · ${name ?: "widget"}"
                             else -> name ?: "Widget"
@@ -1189,6 +1246,38 @@ fun LauncherRoot(
                     ),
                     radius = radius,
                     center = r.center,
+                )
+            }
+        }
+
+        // ---------- Ícone vira janela ----------
+        morph?.let { m ->
+            val anim = remember(m) { Animatable(0f) }
+            LaunchedEffect(m) {
+                anim.animateTo(1f, tween(250, easing = FastOutSlowInEasing))
+                delay(900)
+                if (morph === m) morph = null
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                val p = anim.value
+                fun lerp(a: Float, b: Float) = a + (b - a) * p
+                val l = lerp(m.from.left, 0f); val t = lerp(m.from.top, 0f)
+                val r = lerp(m.from.right, size.width); val b = lerp(m.from.bottom, size.height)
+                val rad = lerp(m.from.width * 0.3f, 34.dp.toPx())
+                drawRoundRect(
+                    Color(m.color),
+                    topLeft = Offset(l, t),
+                    size = androidx.compose.ui.geometry.Size(r - l, b - t),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(rad),
+                )
+                // O ícone cresce um pouco no centro e some
+                val isz = m.from.width * (1f + 0.5f * p)
+                val cx = (l + r) / 2f; val cy = (t + b) / 2f
+                drawImage(
+                    m.icon,
+                    dstOffset = androidx.compose.ui.unit.IntOffset((cx - isz / 2).toInt(), (cy - isz / 2).toInt()),
+                    dstSize = androidx.compose.ui.unit.IntSize(isz.toInt().coerceAtLeast(1), isz.toInt().coerceAtLeast(1)),
+                    alpha = (1f - p * 1.3f).coerceIn(0f, 1f),
                 )
             }
         }

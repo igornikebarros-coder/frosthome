@@ -275,6 +275,21 @@ class Store(context: Context) {
         put("liveLock", st.liveLock)
         put("oneHandSwipe", st.oneHandSwipe)
         put("widgetKeepRatio", st.widgetKeepRatio)
+        put("smartDock", st.smartDock)
+        put("smartDockCount", st.smartDockCount)
+        put("cascadeIcons", st.cascadeIcons)
+        put("drawerWave", st.drawerWave)
+        put("widget3d", st.widget3d)
+        put("touchGlow", st.touchGlow)
+        put("routines", JSONArray().apply {
+            st.routines.forEach { r ->
+                put(
+                    JSONObject().put("id", r.id).put("name", r.name).put("start", r.start).put("end", r.end)
+                        .put("days", JSONArray(r.days.toList())).put("page", r.page).put("dock", JSONArray(r.dock))
+                        .put("focus", r.focus).put("enabled", r.enabled)
+                )
+            }
+        })
         put("glassIcons", st.glassIcons.name)
         put("glassIconTone", st.glassIconTone.name)
         put("glassIconColor", st.glassIconColor)
@@ -427,6 +442,26 @@ class Store(context: Context) {
             liveLock = o.optBoolean("liveLock", d.liveLock),
             oneHandSwipe = o.optBoolean("oneHandSwipe", d.oneHandSwipe),
             widgetKeepRatio = o.optBoolean("widgetKeepRatio", d.widgetKeepRatio),
+            smartDock = o.optBoolean("smartDock", d.smartDock),
+            smartDockCount = o.optInt("smartDockCount", d.smartDockCount),
+            cascadeIcons = o.optBoolean("cascadeIcons", d.cascadeIcons),
+            drawerWave = o.optBoolean("drawerWave", d.drawerWave),
+            widget3d = o.optBoolean("widget3d", d.widget3d),
+            touchGlow = o.optBoolean("touchGlow", d.touchGlow),
+            routines = o.optJSONArray("routines")?.let { a ->
+                (0 until a.length()).mapNotNull { i ->
+                    runCatching {
+                        val r = a.getJSONObject(i)
+                        val days = r.optJSONArray("days")?.let { dd -> (0 until dd.length()).map { dd.getInt(it) }.toSet() } ?: emptySet()
+                        Routine(
+                            id = r.getString("id"), name = r.optString("name", "Rotina"),
+                            start = r.optInt("start", 540), end = r.optInt("end", 1080), days = days,
+                            page = r.optInt("page", -1), dock = strings(r.optJSONArray("dock")?.toString()),
+                            focus = r.optBoolean("focus"), enabled = r.optBoolean("enabled", true),
+                        )
+                    }.getOrNull()
+                }
+            } ?: d.routines,
             glassIcons = enumOr(o.optString("glassIcons"), d.glassIcons),
             glassIconTone = enumOr(o.optString("glassIconTone"), d.glassIconTone),
             glassIconColor = o.optLong("glassIconColor", d.glassIconColor),

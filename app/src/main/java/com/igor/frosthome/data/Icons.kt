@@ -214,7 +214,8 @@ class IconRenderer(private val context: Context, settings: Settings) {
     class Result(val image: ImageBitmap, val color: Int)
 
     // ---------- ícones de vidro ----------
-    private val glassMode = settings.glassIcons
+    // Ícones de vidro foram retirados: sempre os ícones normais
+    private val glassMode = GlassIcons.Off
     private val glassDark: Boolean = when (settings.glassIconTone) {
         IconTone.Auto -> (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES

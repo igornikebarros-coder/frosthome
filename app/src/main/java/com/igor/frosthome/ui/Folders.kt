@@ -421,7 +421,9 @@ fun BoxScope.FolderHost(
                             val p = anim.value
                             val s0 = if (start != null) 0.12f else 0.7f
                             val sc = s0 + (1f - s0) * p
-                            scaleX = sc; scaleY = sc
+                            // Efeito "gota": estica na horizontal e achata um pouco enquanto cresce, depois assenta
+                            val wob = kotlin.math.sin(p.coerceIn(0f, 1f) * Math.PI).toFloat() * 0.07f
+                            scaleX = sc * (1f + wob); scaleY = sc * (1f - wob)
                             alpha = (p * 1.6f).coerceIn(0f, 1f)
                             if (start != null) {
                                 translationX = (start.x - rootSize.width / 2f) * (1f - p)
@@ -430,6 +432,7 @@ fun BoxScope.FolderHost(
                         }
                         .glass(RoundedCornerShape(34.dp), strength = 1.4f)
                         .glassTint(Color(0x44101828))
+                        .touchGlow()
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                         .padding(18.dp),
                     content = content,

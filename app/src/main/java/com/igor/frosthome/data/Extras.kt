@@ -36,8 +36,23 @@ class LaunchStats(context: Context) {
         val o = JSONObject(prefs.getString("s", "{}") ?: "{}")
         val e = o.optJSONObject(key) ?: JSONObject()
         e.put("c", e.optInt("c", 0) + 1).put("t", System.currentTimeMillis())
+        // Histograma por hora do dia (dock inteligente)
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val hours = e.optJSONArray("h") ?: org.json.JSONArray().apply { repeat(24) { put(0) } }
+        hours.put(h, hours.optInt(h, 0) + 1)
+        e.put("h", hours)
         o.put(key, e)
         prefs.edit().putString("s", o.toString()).apply()
+    }
+
+    /** Apps mais usados nesta hora do dia (a hora atual pesa mais que as vizinhas). */
+    fun forHour(hour: Int, n: Int, valid: (String) -> Boolean): List<String> {
+        val o = JSONObject(prefs.getString("s", "{}") ?: "{}")
+        return o.keys().asSequence().filter(valid).mapNotNull { k ->
+            val hs = o.getJSONObject(k).optJSONArray("h") ?: return@mapNotNull null
+            val score = hs.optInt(hour) * 2.0 + hs.optInt((hour + 23) % 24) + hs.optInt((hour + 1) % 24)
+            if (score <= 0) null else k to score
+        }.sortedByDescending { it.second }.take(n).map { it.first }.toList()
     }
 
     /** Pontua frequência e recência juntas. */

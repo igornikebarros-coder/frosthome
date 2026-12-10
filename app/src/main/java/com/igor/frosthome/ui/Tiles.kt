@@ -1,5 +1,8 @@
 package com.igor.frosthome.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.scaleIn
@@ -201,9 +204,20 @@ fun Badge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier) {
         exit = scaleOut(),
     ) {
         val accent = Glass.Accent
+        // Pula quando chega uma notificação nova
+        val bump = remember { androidx.compose.animation.core.Animatable(1f) }
+        var prev by remember { androidx.compose.runtime.mutableIntStateOf(count) }
+        LaunchedEffect(count) {
+            if (count > prev) {
+                bump.snapTo(1.45f)
+                bump.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.32f, stiffness = 520f))
+            }
+            prev = count
+        }
+        val bumpMod = Modifier.graphicsLayer { scaleX = bump.value; scaleY = bump.value }
         if (style == BadgeStyle.Dot) {
             Box(
-                Modifier
+                bumpMod
                     .size(12.dp)
                     .clip(CircleShape)
                     .background(accent)
@@ -216,7 +230,7 @@ fun Badge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier) {
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                modifier = Modifier
+                modifier = bumpMod
                     .defaultMinSize(minWidth = 19.dp)
                     .clip(RoundedCornerShape(50))
                     .background(accent)
