@@ -4,7 +4,6 @@ import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.os.Build
 import android.util.LruCache
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -214,7 +213,7 @@ private fun WidgetCard(item: WidgetItem, onClick: () -> Unit) {
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color.Black.copy(alpha = 0.15f)),
         ) {
-            AnimatedVisibility(preview != null, enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.9f)) {
+            FrostBoxAnimatedVisibility(preview != null, enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.9f)) {
                 preview?.let { Image(it, null, contentScale = ContentScale.Fit, modifier = Modifier.padding(4.dp)) }
             }
         }

@@ -10,6 +10,8 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.view.View
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -333,7 +335,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            AnimatedVisibility(
+            FrostBoxAnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
@@ -737,5 +739,19 @@ private fun TiltEffect(onTilt: (Float, Float) -> Unit) {
         }
         if (sensor != null) sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
         onPauseOrDispose { sm.unregisterListener(listener) }
+    }
+}
+
+// Keep Box overlays on the unscoped Compose overload, even inside a Column.
+@Composable
+internal fun FrostBoxAnimatedVisibility(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    enter: EnterTransition,
+    exit: ExitTransition = fadeOut() + androidx.compose.animation.shrinkOut(),
+    content: @Composable () -> Unit,
+) {
+    AnimatedVisibility(visible = visible, modifier = modifier, enter = enter, exit = exit) {
+        content()
     }
 }
