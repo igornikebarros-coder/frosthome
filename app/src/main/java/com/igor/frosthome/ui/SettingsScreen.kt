@@ -118,6 +118,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -375,7 +376,7 @@ private data class Category(val page: Page, val icon: ImageVector, val color: Co
 /** Ícones desenhados (o pacote básico de ícones não tem grade, dock e pasta). */
 private object NimbusIcons {
     val Grid: ImageVector = androidx.compose.material.icons.materialIcon("NimbusGrid") {
-        androidx.compose.material.icons.materialPath {
+        materialPath {
             moveTo(3f, 3f); lineTo(10.5f, 3f); lineTo(10.5f, 10.5f); lineTo(3f, 10.5f); close()
             moveTo(13.5f, 3f); lineTo(21f, 3f); lineTo(21f, 10.5f); lineTo(13.5f, 10.5f); close()
             moveTo(3f, 13.5f); lineTo(10.5f, 13.5f); lineTo(10.5f, 21f); lineTo(3f, 21f); close()
@@ -383,7 +384,7 @@ private object NimbusIcons {
         }
     }
     val Apps: ImageVector = androidx.compose.material.icons.materialIcon("NimbusApps") {
-        androidx.compose.material.icons.materialPath {
+        materialPath {
             for (r in 0..2) for (c in 0..2) {
                 val x = 4f + c * 6.5f; val y = 4f + r * 6.5f
                 moveTo(x, y); lineTo(x + 3.5f, y); lineTo(x + 3.5f, y + 3.5f); lineTo(x, y + 3.5f); close()
@@ -391,18 +392,18 @@ private object NimbusIcons {
         }
     }
     val Dock: ImageVector = androidx.compose.material.icons.materialIcon("NimbusDock") {
-        androidx.compose.material.icons.materialPath {
+        materialPath {
             moveTo(3f, 5f); lineTo(21f, 5f); lineTo(21f, 15f); lineTo(3f, 15f); close()
             moveTo(5f, 17f); lineTo(19f, 17f); lineTo(19f, 20f); lineTo(5f, 20f); close()
         }
     }
     val Folder: ImageVector = androidx.compose.material.icons.materialIcon("NimbusFolder") {
-        androidx.compose.material.icons.materialPath {
+        materialPath {
             moveTo(3f, 5f); lineTo(10f, 5f); lineTo(12f, 7.5f); lineTo(21f, 7.5f); lineTo(21f, 19f); lineTo(3f, 19f); close()
         }
     }
     val Cloud: ImageVector = androidx.compose.material.icons.materialIcon("NimbusCloud") {
-        androidx.compose.material.icons.materialPath {
+        materialPath {
             moveTo(7f, 19f)
             curveTo(3.5f, 19f, 2.5f, 14.5f, 5.5f, 13.2f)
             curveTo(5.5f, 9.5f, 9.5f, 7.5f, 12.3f, 9.6f)
