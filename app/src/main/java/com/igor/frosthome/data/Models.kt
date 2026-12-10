@@ -181,6 +181,11 @@ data class Settings(
     // Backup automático (pasta escolhida pelo usuário, via SAF)
     val autoBackup: Boolean = false,
     val backupUri: String = "",
+    // Conta Google
+    val googleEmail: String = "",
+    val googleName: String = "",
+    val googleDrive: Boolean = false,
+    val googleGmail: Boolean = false,
     // Relógio
     val clock24h: Boolean = true,
     // Pastas

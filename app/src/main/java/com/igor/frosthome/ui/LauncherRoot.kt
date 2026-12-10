@@ -45,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -138,6 +139,8 @@ private enum class Where { Drawer, Home, Dock, Folder }
 private sealed interface Sheet {
     data object HomeMenu : Sheet
     data class PickFolder(val appKeys: List<String>) : Sheet
+    /** Opções de grade da tela inicial (com a tela visível atrás). */
+    data object Grid : Sheet
     /** Lista de widgets. Com [stackTarget], o widget escolhido entra nessa pilha. */
     data class Widgets(val stackTarget: String? = null) : Sheet
     data object Hidden : Sheet
@@ -532,7 +535,21 @@ fun LauncherRoot(
     }
 
     // Saiu da launcher (tela apagou, abriu app): apps protegidos voltam a pedir digital
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { unlockedUntil = 0L }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        unlockedUntil = 0L
+        // Tela apagou: deixa TUDO no estado final já agora. Assim, ao desbloquear, o primeiro quadro
+        // já é a tela inicial pronta — nada aparece "depois" (era isso que fazia a imagem saltar).
+        if (!cameFromApp) {
+            ripple = null
+            popup = null
+            scope.launch {
+                openBlur.snapTo(0f)
+                homeEnter.snapTo(1f)
+                Backdrop.settle.snapTo(1f)
+                backdropFade.snapTo(1f)
+            }
+        }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         ripple = null
         scope.launch { openBlur.snapTo(0f) }
@@ -549,12 +566,11 @@ fun LauncherRoot(
                 }
             }
         } else {
-            scope.launch { homeEnter.snapTo(1f) }
-            // Desbloqueio com fundo próprio: deixa a transição do sistema aparecer e só depois mostra a cópia
-            if (ownBackdrop) scope.launch {
-                backdropFade.snapTo(0f)
-                delay(180)
-                backdropFade.animateTo(1f, tween(420))
+            // Desbloqueio: sem nenhuma animação nem revelação atrasada do vidro/fundo
+            scope.launch {
+                homeEnter.snapTo(1f)
+                Backdrop.settle.snapTo(1f)
+                backdropFade.snapTo(1f)
             }
         }
     }
@@ -574,7 +590,7 @@ fun LauncherRoot(
 
     // Desfoque do sistema (só no Vidro fosco)
     val overlayLevel = animateFloatAsState(
-        if (sheet != null || (openFolder != null && folderDragFrom == null) || newFolder != null) 1f else 0f,
+        if ((sheet != null && sheet != Sheet.Grid) || (openFolder != null && folderDragFrom == null) || newFolder != null) 1f else 0f,
         animationSpec = tween(280), label = "overlay",
     )
     // Desfoque dos apps (Android 12+): atrás da gaveta e atrás de uma pasta aberta
@@ -741,6 +757,7 @@ fun LauncherRoot(
                     onIconSwipeUp = if (s.iconSwipeUp) { id -> iconSwipe(id) } else null,
                     dockDetach = dockDetach,
                     stackCurrent = stackCurrent,
+                    gridGuides = sheet == Sheet.Grid,
                     today = {
                         if (s.leftPage == LeftPage.Google) GoogleFeedPage(feed, onSettings = { showSettings = true })
                         else TodayPage(state, focusActive, onToggleFocus = { toggleFocus() }, onOpenApp = { launchApp(it, Rect()) })
@@ -849,6 +866,7 @@ fun LauncherRoot(
                 Sheet.HomeMenu -> {
                     SheetTitle("Tela inicial")
                     ActionRow(Icons.Filled.Add, "Adicionar widget") { sheet = Sheet.Widgets() }
+                    ActionRow(Icons.Filled.Menu, "Grade da tela inicial") { sheet = Sheet.Grid }
                     ActionRow(Icons.Filled.Home, "Adicionar página") {
                         vm.addPage(); sheet = null
                         scope.launch { delay(120); goToReal(curState.pageCount - 1 + curToday) }
@@ -859,6 +877,7 @@ fun LauncherRoot(
                     ActionRow(Icons.Filled.Face, "Papel de parede") { sheet = null; SystemActions.pickWallpaper(context) }
                     ActionRow(Icons.Filled.Settings, "Ajustes da launcher") { sheet = null; showSettings = true }
                 }
+                Sheet.Grid -> GridSheetContent(s, vm)
                 is Sheet.PickFolder -> PickFolderContent(state) { fid ->
                     vm.addToFolder(fid, sh.appKeys); selection = null; sheet = null
                 }

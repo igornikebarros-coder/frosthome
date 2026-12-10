@@ -12,8 +12,8 @@ android {
         applicationId = "com.igor.frosthome"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "5.2"
+        versionCode = 19
+        versionName = "5.4"
     }
 
     // Chave fixa: assim cada APK novo do GitHub instala por cima do anterior
@@ -67,4 +67,6 @@ dependencies {
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
+    // Login com Google (autorização para Drive/Gmail, sem senha na launcher)
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
 }

@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.ShaderBrush
@@ -84,6 +85,13 @@ object Backdrop {
     private var parX = 0f
     private var parY = 0f
 
+    /**
+     * 0..1 — quanto do papel de parede copiado aparece nos painéis.
+     * Ao desbloquear, o sistema faz zoom no papel de parede de verdade; a cópia parada dentro
+     * do vidro ficaria "descolada" (o bug da transição). Então ela some e volta quando o zoom acaba.
+     */
+    val settle = androidx.compose.animation.core.Animatable(1f)
+
     /** Mudar este número faz os painéis de vidro se redesenharem (quando algo se move). */
     val tick = mutableIntStateOf(0)
     fun bump() { tick.intValue++ }
@@ -99,6 +107,7 @@ object Backdrop {
     }
 
     private var listening = false
+    private var lastWallpaperId = -2
 
     val available get() = sharpShader != null
 
@@ -181,11 +190,19 @@ object Backdrop {
         if (listening || Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
         listening = true
         val app = context.applicationContext
+        lastWallpaperId = runCatching { WallpaperManager.getInstance(app).getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-1)
         runCatching {
             WallpaperManager.getInstance(app).addOnColorsChangedListener(
                 { _, which ->
-                    // Só o papel de parede da tela inicial importa; ignorar o da tela de bloqueio
-                    if (which and WallpaperManager.FLAG_SYSTEM != 0) requestReload()
+                    // Só o papel de parede da tela inicial importa; ignorar o da tela de bloqueio.
+                    // A Samsung avisa "cores mudaram" até ao desbloquear: só relê se a imagem trocou mesmo.
+                    if (which and WallpaperManager.FLAG_SYSTEM != 0) {
+                        val id = runCatching { WallpaperManager.getInstance(app).getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-1)
+                        if (id == -1 || id != lastWallpaperId) {
+                            lastWallpaperId = id
+                            requestReload()
+                        }
+                    }
                 },
                 Handler(Looper.getMainLooper()),
             )
@@ -264,6 +281,9 @@ fun Modifier.backdropWindow(): Modifier {
         .drawBehind {
             val b = bmp ?: return@drawBehind
             Backdrop.tick.intValue
+            val a = Backdrop.settle.value
+            if (a <= 0.01f) return@drawBehind
+            paint.alpha = (a * 255).toInt()
             val pos = coords[0]?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Zero
             // lido só no desenho: mexer o fundo (profundidade) não recompõe a tela
             val local = Matrix(Backdrop.matrix).apply { postTranslate(-pos.x, -pos.y) }
@@ -396,7 +416,14 @@ fun Modifier.liquidGlass(shape: Shape, params: LiquidParams, touch: Boolean = fa
                 shader.setFloatUniform("uDispersion", params.dispersion)
                 shader.setFloatUniform("uTint", params.tint)
                 shader.setFloatUniform("uTouch", touchPos[0], touchPos[1], press.value)
-                if (clip != null) clipPath(clip) { drawRect(brush) } else drawRect(brush)
+                val a = Backdrop.settle.value
+                if (a <= 0.01f) {
+                    // Durante o zoom do desbloqueio: só um véu leve, sem a cópia do papel de parede
+                    if (clip != null) clipPath(clip) { drawRect(Color.White.copy(alpha = 0.06f)) }
+                    else drawRect(Color.White.copy(alpha = 0.06f))
+                    return@onDrawBehind
+                }
+                if (clip != null) clipPath(clip) { drawRect(brush, alpha = a) } else drawRect(brush, alpha = a)
             }
         }
 }

@@ -35,6 +35,9 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         widgets = WidgetController(this)
+        // Os widgets ficam sempre "ouvindo": se parassem ao apagar a tela, todos se redesenhariam
+        // ao desbloquear (o tremido/branco na transição da tela de bloqueio)
+        widgets.start()
         feed = GoogleFeed(this)
         useHighestRefreshRate()
         pendingWidgetId = savedInstanceState?.getInt(KEY_PENDING, -1) ?: -1
@@ -52,15 +55,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        widgets.start()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        widgets.stop()
-    }
 
     override fun onResume() {
         super.onResume()
@@ -83,6 +77,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (!isChangingConfigurations) widgets.stop()
         feed.disconnect()
         super.onDestroy()
     }

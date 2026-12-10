@@ -127,7 +127,11 @@ class Store(context: Context) {
         if (type != "frosthome-theme" && type != "frosthome-backup") return null
         // O backup automático é deste aparelho (pasta escolhida aqui): não vem do arquivo
         val settings = settingsFrom(o.optJSONObject("settings") ?: JSONObject())
-            .copy(autoBackup = current.settings.autoBackup, backupUri = current.settings.backupUri)
+            .copy(
+                autoBackup = current.settings.autoBackup, backupUri = current.settings.backupUri,
+                googleEmail = current.settings.googleEmail, googleName = current.settings.googleName,
+                googleDrive = current.settings.googleDrive, googleGmail = current.settings.googleGmail,
+            )
         if (type == "frosthome-theme") return current.copy(settings = settings)
         val keptWidgets = current.home.filter { Ids.isHostWidget(it.id) }
         current.copy(
@@ -243,6 +247,10 @@ class Store(context: Context) {
         put("privateApps", JSONArray(st.privateApps.toList()))
         put("autoBackup", st.autoBackup)
         put("backupUri", st.backupUri)
+        put("googleEmail", st.googleEmail)
+        put("googleName", st.googleName)
+        put("googleDrive", st.googleDrive)
+        put("googleGmail", st.googleGmail)
         put("drawerBlur", st.drawerBlur)
         put("folderBlur", st.folderBlur)
         put("infinitePages", st.infinitePages)
@@ -379,6 +387,10 @@ class Store(context: Context) {
             privateApps = strings(o.optJSONArray("privateApps")?.toString()).toSet(),
             autoBackup = o.optBoolean("autoBackup", d.autoBackup),
             backupUri = o.optString("backupUri", d.backupUri),
+            googleEmail = o.optString("googleEmail", d.googleEmail),
+            googleName = o.optString("googleName", d.googleName),
+            googleDrive = o.optBoolean("googleDrive", d.googleDrive),
+            googleGmail = o.optBoolean("googleGmail", d.googleGmail),
             dockShape = enumOr(o.optString("dockShape"), d.dockShape),
             dockMaxIcons = o.optInt("dockMaxIcons", d.dockMaxIcons),
             dockCorner = o.optInt("dockCorner", d.dockCorner),

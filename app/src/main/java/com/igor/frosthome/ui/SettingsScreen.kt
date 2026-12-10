@@ -1,5 +1,15 @@
 package com.igor.frosthome.ui
 
+import androidx.compose.runtime.derivedStateOf
+import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Settings
 import android.Manifest
 import android.app.Activity
 import android.app.TimePickerDialog
@@ -141,6 +151,7 @@ import com.igor.frosthome.system.NotificationHub
 import com.igor.frosthome.system.NotificationStats
 import com.igor.frosthome.system.Shortcuts
 import com.igor.frosthome.system.SystemActions
+import com.igor.frosthome.system.GoogleAccount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -162,6 +173,7 @@ private enum class Page(val title: String) {
     Notifications("Notificações e uso"),
     Privacy("Privacidade e foco"),
     Backup("Backup e temas"),
+    Google("Conta Google"),
     System("Sistema e permissões"),
 }
 
@@ -169,7 +181,10 @@ private enum class Page(val title: String) {
 @Composable
 fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> Unit) {
     var page by remember { mutableStateOf(Page.Hub) }
+    /** Grupo para destacar ao abrir a página (vindo da busca). */
+    var highlight by remember { mutableStateOf<String?>(null) }
     BackHandler {
+        highlight = null
         page = when (page) {
             Page.Hub -> { onClose(); Page.Hub }
             Page.IconPacks -> Page.Icons
@@ -201,21 +216,23 @@ fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> U
                 },
                 label = "settings",
             ) { p ->
-                val back = { page = if (p == Page.IconPacks) Page.Icons else Page.Hub }
+                val back = { highlight = null; page = if (p == Page.IconPacks) Page.Icons else Page.Hub }
+                val hl = highlight
                 when (p) {
-                    Page.Hub -> HubPage(state, vm, onBack = onClose, onOpen = { page = it })
-                    Page.Appearance -> SubPage(p.title, back) { appearance(state, vm) }
-                    Page.Icons -> SubPage(p.title, back) { icons(state, vm) { page = Page.IconPacks } }
+                    Page.Hub -> HubPage(state, vm, onBack = onClose, onOpen = { pg, g -> highlight = g; page = pg })
+                    Page.Appearance -> SubPage(p.title, back, hl) { appearance(state, vm) }
+                    Page.Icons -> SubPage(p.title, back, hl) { icons(state, vm) { page = Page.IconPacks } }
                     Page.IconPacks -> IconPackPage(state, vm, back)
-                    Page.Home -> SubPage(p.title, back) { home(state, vm) }
-                    Page.Drawer -> SubPage(p.title, back) { drawer(state, vm) }
-                    Page.Dock -> SubPage(p.title, back) { dock(state, vm) }
-                    Page.Folders -> SubPage(p.title, back) { folders(state, vm) }
-                    Page.Gestures -> SubPage(p.title, back) { gestures(state, vm) }
+                    Page.Home -> SubPage(p.title, back, hl) { home(state, vm) }
+                    Page.Drawer -> SubPage(p.title, back, hl) { drawer(state, vm) }
+                    Page.Dock -> SubPage(p.title, back, hl) { dock(state, vm) }
+                    Page.Folders -> SubPage(p.title, back, hl) { folders(state, vm) }
+                    Page.Gestures -> SubPage(p.title, back, hl) { gestures(state, vm) }
                     Page.Notifications -> NotificationsPage(state, back)
-                    Page.Privacy -> SubPage(p.title, back) { privacy(state, vm) }
-                    Page.Backup -> SubPage(p.title, back) { backup(state, vm) }
-                    Page.System -> SubPage(p.title, back) { system() }
+                    Page.Privacy -> SubPage(p.title, back, hl) { privacy(state, vm) }
+                    Page.Backup -> SubPage(p.title, back, hl) { backup(state, vm) }
+                    Page.Google -> SubPage(p.title, back, hl) { google(state, vm) }
+                    Page.System -> SubPage(p.title, back, hl) { system() }
                 }
             }
         }
@@ -224,25 +241,98 @@ fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> U
 
 // ===================== estrutura =====================
 
-private class SectionScope {
+private class SectionScope(val highlight: String? = null) {
     val items = mutableListOf<@Composable () -> Unit>()
+    val titles = mutableListOf<String?>()
     fun group(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
-        items.add { Group(title, content) }
+        val flash = title != null && title == highlight
+        titles.add(title)
+        items.add { Group(title, flash, content) }
     }
-    fun custom(content: @Composable () -> Unit) { items.add(content) }
+    fun custom(content: @Composable () -> Unit) { titles.add(null); items.add(content) }
 }
 
+/**
+ * Página no estilo One UI: título grande no alto (fácil de alcançar com o polegar),
+ * que encolhe para a barra de cima ao rolar.
+ */
 @Composable
-private fun SubPage(title: String, onBack: () -> Unit, build: SectionScope.() -> Unit) {
-    val scope = SectionScope().apply(build)
+private fun SubPage(title: String, onBack: () -> Unit, highlight: String? = null, build: SectionScope.() -> Unit) {
+    val scope = SectionScope(highlight).apply(build)
     val listState = rememberLazyListState()
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemScrollOffset + listState.firstVisibleItemIndex * 100000 }.collect { Backdrop.bump() }
     }
-    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 32.dp)) {
-        item { TopBar(title, onBack) }
+    // Veio da busca: rola até o grupo
+    LaunchedEffect(highlight) {
+        val i = scope.titles.indexOf(highlight)
+        if (highlight != null && i >= 0) {
+            delay(280)
+            listState.animateScrollToItem(i + 1, scrollOffset = -120)
+        }
+    }
+    CollapsingPage(title, onBack, listState) {
         items(scope.items.size) { i -> scope.items[i]() }
-        item { Spacer(Modifier.navigationBarsPadding()) }
+    }
+}
+
+@Composable
+private fun CollapsingPage(
+    title: String,
+    onBack: () -> Unit,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    subtitle: String? = null,
+    header: (@Composable () -> Unit)? = null,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    val bigH = 210.dp
+    // 0 = título grande visível · 1 = título foi para a barra de cima
+    val collapse by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) 1f
+            else (listState.firstVisibleItemScrollOffset / with(density) { (bigH * 0.6f).toPx() }).coerceIn(0f, 1f)
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 32.dp)) {
+            item {
+                Column(
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .height(bigH)
+                        .graphicsLayer { alpha = 1f - collapse; translationY = collapse * 40f },
+                ) {
+                    Text(title, style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+                    if (subtitle != null) Text(
+                        subtitle, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+            if (header != null) item { header() }
+            content()
+            item { Spacer(Modifier.navigationBarsPadding()) }
+        }
+        // Barra de cima (fixa)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = collapse))
+                .statusBarsPadding()
+                .height(56.dp)
+                .padding(start = 4.dp, end = 16.dp),
+        ) {
+            IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Voltar") }
+            Text(
+                title, style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(start = 4.dp).graphicsLayer { alpha = collapse },
+            )
+        }
     }
 }
 
@@ -255,19 +345,31 @@ private fun TopBar(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Group(title: String?, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+private fun Group(title: String?, flash: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    // Destaque rápido quando a busca trouxe você até aqui
+    val glow = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(flash) {
+        if (flash) {
+            delay(500)
+            repeat(2) {
+                glow.animateTo(1f, tween(260)); glow.animateTo(0f, tween(420))
+            }
+        }
+    }
+    val accent = MaterialTheme.colorScheme.primary
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
         if (title != null) {
             Text(
-                title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 6.dp),
+                title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 18.dp, top = 12.dp, bottom = 8.dp),
             )
         }
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(2.dp, accent.copy(alpha = glow.value * 0.8f), RoundedCornerShape(28.dp))
                 .padding(vertical = 6.dp),
             content = content,
         )
@@ -279,80 +381,175 @@ private fun Group(title: String?, content: @Composable ColumnScope.() -> Unit) {
 private data class Category(val page: Page, val icon: ImageVector, val color: Color, val subtitle: String)
 
 @Composable
-private fun HubPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> Unit, onOpen: (Page) -> Unit) {
+private fun HubPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> Unit, onOpen: (Page, String?) -> Unit) {
     val s = state.settings
     val groups = listOf(
         listOf(
-            Category(Page.Appearance, Icons.Filled.Star, Color(0xFF7FA7FF), "Estilo, cores, Liquid Glass, profundidade"),
-            Category(Page.Icons, Icons.Filled.Favorite, Color(0xFFFF8FB1), "Pacotes, formato, temáticos, animação"),
+            Category(Page.Appearance, Icons.Filled.Star, Color(0xFF5B7CFA), "Estilo, cores, Liquid Glass, tom por horário"),
+            Category(Page.Icons, Icons.Filled.Favorite, Color(0xFFF2557A), "Pacotes, formato, temáticos, animação"),
         ),
         listOf(
-            Category(Page.Home, Icons.Filled.Home, Color(0xFF6FD3A5), "Páginas, grade, transições, página Hoje"),
-            Category(Page.Drawer, Icons.Filled.Menu, Color(0xFFFFB86B), "Abas, sugestões, busca universal"),
-            Category(Page.Dock, Icons.Filled.KeyboardArrowUp, Color(0xFF9FD0FF), "Estilo, formato e tamanho"),
-            Category(Page.Folders, Icons.Filled.Create, Color(0xFFC6A6FF), "Formato, como abrem, tamanho"),
+            Category(Page.Home, Icons.Filled.Home, Color(0xFF1DB386), "Grade, páginas, widgets, página Hoje"),
+            Category(Page.Drawer, Icons.Filled.Menu, Color(0xFFFF8A2B), "Abas, sugestões, busca universal"),
+            Category(Page.Dock, Icons.Filled.KeyboardArrowUp, Color(0xFF2E9BF0), "Estilo, formato e tamanho"),
+            Category(Page.Folders, Icons.Filled.Create, Color(0xFF9B6BFF), "Formato, como abrem, tamanho"),
         ),
         listOf(
-            Category(Page.Gestures, Icons.Filled.ThumbUp, Color(0xFFFFD36B), "Dois dedos, pinça, toque duplo"),
-            Category(Page.Notifications, Icons.Filled.Notifications, Color(0xFFFF9C8A), "Contadores, estatísticas, tempo de uso"),
-            Category(Page.Privacy, Icons.Filled.Lock, Color(0xFF8FE3D9), "Apps ocultos e modo foco"),
+            Category(Page.Gestures, Icons.Filled.ThumbUp, Color(0xFFF2B01E), "Dois dedos, pinça, toque duplo"),
+            Category(Page.Notifications, Icons.Filled.Notifications, Color(0xFFFF6150), "Contadores, estatísticas, tempo de uso"),
+            Category(Page.Privacy, Icons.Filled.Lock, Color(0xFF14B3A6), "Apps ocultos, protegidos e modo foco"),
         ),
         listOf(
-            Category(Page.Backup, Icons.Filled.Share, Color(0xFFB4C7FF), "Exportar e importar temas e layout"),
-            Category(Page.System, Icons.Filled.Build, Color(0xFFBFC6D4), "Launcher padrão, permissões e erros"),
+            Category(Page.Google, Icons.Filled.AccountCircle, Color(0xFF4285F4), "Entrar, Drive, Gmail"),
+            Category(Page.Backup, Icons.Filled.Share, Color(0xFF6D7DF2), "Backup automático, temas e layout"),
+            Category(Page.System, Icons.Filled.Build, Color(0xFF7D8696), "Launcher padrão, permissões e erros"),
         ),
     )
+    var query by remember { mutableStateOf("") }
+    val results = remember(query) {
+        val q = query.trim().norm()
+        if (q.isEmpty()) emptyList()
+        else {
+            val words = q.split(" ").filter { it.isNotBlank() }
+            (SettingsIndex + Page.entries.filter { it != Page.Hub }.map { SearchEntry(it.title, it, null) })
+                .filter { e ->
+                    val hay = (e.label + " " + e.page.title + " " + (e.group ?: "")).norm()
+                    words.all { it in hay }
+                }
+                .sortedBy { if (it.label.norm().startsWith(q)) 0 else 1 }
+                .take(30)
+        }
+    }
     val listState = rememberLazyListState()
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemScrollOffset + listState.firstVisibleItemIndex * 100000 }.collect { Backdrop.bump() }
     }
-    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 32.dp)) {
-        item {
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 16.dp, top = 8.dp)) {
-                IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "Fechar") }
-                Text("Ajustes", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 16.dp, top = 6.dp))
-                Text(
-                    "FrostHome ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, bottom = 12.dp),
-                )
+    CollapsingPage(
+        title = "Ajustes",
+        onBack = onBack,
+        listState = listState,
+        subtitle = "FrostHome ${BuildConfig.VERSION_NAME}",
+        header = {
+            Column(Modifier.padding(horizontal = 14.dp)) {
+                SearchPill(query) { query = it }
+                Spacer(Modifier.height(10.dp))
+                AccountCard(s) { onOpen(Page.Google, null) }
             }
-        }
-        // Cartão de destaque: prévia + troca rápida de estilo
-        item {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                PreviewBackground(Modifier.height(180.dp), horizontalPadding = 0) {
-                    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.size(width = 190.dp, height = 70.dp).glass(RoundedCornerShape(26.dp), strength = 1.2f),
-                        ) { Text(s.uiStyle.label, color = Color.White, fontWeight = FontWeight.SemiBold) }
-                        Spacer(Modifier.height(14.dp))
+        },
+    ) {
+        if (query.isNotBlank()) {
+            item {
+                Group(if (results.isEmpty()) "Nada encontrado" else "${results.size} resultados") {
+                    results.forEach { e ->
+                        val cat = groups.flatten().firstOrNull { it.page == e.page }
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.glass(RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpen(if (e.page == Page.IconPacks) Page.Icons else e.page, e.group) }
+                                .padding(horizontal = 16.dp, vertical = 11.dp),
                         ) {
-                            state.dock.take(4).mapNotNull { state.apps[it.removePrefix("a:")] }.ifEmpty { state.apps.values.take(4) }.forEach {
-                                Image(it.icon, null, Modifier.size(36.dp))
+                            CategoryIcon(cat?.icon ?: Icons.Filled.Settings, cat?.color ?: Color(0xFF7D8696), 34.dp)
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(e.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    listOfNotNull(e.page.title, e.group?.takeIf { it != e.label }).joinToString(" › "),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
                 }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 10.dp),
-                ) {
-                    UiStyle.entries.forEach { u ->
-                        FilterChip(selected = s.uiStyle == u, onClick = { vm.updateSettings { it.copy(uiStyle = u) } }, label = { Text(u.label) })
+            }
+        } else {
+            // Troca rápida de estilo, com prévia
+            item {
+                Group("Estilo rápido") {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        UiStyle.entries.forEach { u ->
+                            FilterChip(selected = s.uiStyle == u, onClick = { vm.updateSettings { it.copy(uiStyle = u) } }, label = { Text(u.label) })
+                        }
                     }
                 }
             }
-        }
-        items(groups.size) { gi ->
-            Group(null) {
-                groups[gi].forEach { c -> CategoryRow(c) { onOpen(c.page) } }
+            items(groups.size) { gi ->
+                Group(null) { groups[gi].forEach { c -> CategoryRow(c) { onOpen(c.page, null) } } }
             }
         }
     }
+}
+
+@Composable
+private fun SearchPill(value: String, onChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .padding(horizontal = 18.dp, vertical = 4.dp),
+    ) {
+        Icon(Icons.Filled.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
+            if (value.isEmpty()) Text("Buscar nos ajustes", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+            androidx.compose.foundation.text.BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (value.isNotEmpty()) {
+            IconButton(onClick = { onChange("") }) { Icon(Icons.Filled.Close, "Limpar") }
+        }
+    }
+}
+
+/** Cartão da conta Google no topo dos Ajustes (como o cartão da conta Samsung na One UI). */
+@Composable
+private fun AccountCard(s: Settings, onClick: () -> Unit) {
+    val logged = s.googleEmail.isNotEmpty()
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        if (logged) GoogleAvatar(s.googleName.ifBlank { s.googleEmail }, 48.dp)
+        else CategoryIcon(Icons.Filled.AccountCircle, Color(0xFF4285F4), 48.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(if (logged) s.googleName.ifBlank { "Conta Google" } else "Entrar com Google", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (logged) s.googleEmail else "Backup no Drive, foto no Hoje e Gmail",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(Icons.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Ícone colorido em "squircle", estilo One UI. */
+@Composable
+private fun CategoryIcon(icon: ImageVector, color: Color, size: androidx.compose.ui.unit.Dp) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.32f)).background(color),
+    ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(size * 0.55f)) }
 }
 
 @Composable
@@ -361,10 +558,7 @@ private fun CategoryRow(c: Category, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(42.dp).clip(CircleShape).background(c.color.copy(alpha = 0.22f)),
-        ) { Icon(c.icon, null, tint = c.color, modifier = Modifier.size(22.dp)) }
+        CategoryIcon(c.icon, c.color, 40.dp)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(c.page.title, style = MaterialTheme.typography.titleMedium)
@@ -375,6 +569,111 @@ private fun CategoryRow(c: Category, onClick: () -> Unit) {
 }
 
 // ===================== categorias =====================
+
+
+/** Opções que a busca dos Ajustes encontra: (nome, página, grupo onde está). */
+private data class SearchEntry(val label: String, val page: Page, val group: String?)
+
+private val SettingsIndex = listOf(
+    SearchEntry("Estilo da interface", Page.Appearance, "Estilo"),
+    SearchEntry("Trocar o tom automaticamente", Page.Appearance, "Estilo"),
+    SearchEntry("Tom do vidro", Page.Appearance, "Estilo"),
+    SearchEntry("Claro a partir de", Page.Appearance, "Estilo"),
+    SearchEntry("Escuro a partir de", Page.Appearance, "Estilo"),
+    SearchEntry("Intensidade do vidro", Page.Appearance, "Estilo"),
+    SearchEntry("Desfoque do papel de parede", Page.Appearance, "Estilo"),
+    SearchEntry("Transparência do vidro", Page.Appearance, "Estilo"),
+    SearchEntry("Predefinições", Page.Appearance, "Liquid Glass"),
+    SearchEntry("Refração", Page.Appearance, "Liquid Glass"),
+    SearchEntry("Fosco", Page.Appearance, "Liquid Glass"),
+    SearchEntry("Brilho da borda", Page.Appearance, "Liquid Glass"),
+    SearchEntry("Escurecimento", Page.Appearance, "Liquid Glass"),
+    SearchEntry("Dispersão de cor", Page.Appearance, "Liquid Glass"),
+    SearchEntry("Reagir ao toque", Page.Appearance, "Liquid Glass"),
+    SearchEntry("Efeito", Page.Appearance, "Profundidade do papel de parede"),
+    SearchEntry("Pacote de ícones", Page.Icons, "Aparência dos ícones"),
+    SearchEntry("Formato", Page.Icons, "Aparência dos ícones"),
+    SearchEntry("Ícones temáticos (Material You)", Page.Icons, "Aparência dos ícones"),
+    SearchEntry("Tamanho", Page.Icons, "Aparência dos ícones"),
+    SearchEntry("Mostrar nomes", Page.Icons, "Aparência dos ícones"),
+    SearchEntry("Animação ao abrir app", Page.Icons, "Comportamento"),
+    SearchEntry("Contador de notificações", Page.Icons, "Comportamento"),
+    SearchEntry("Deslizar para cima no ícone", Page.Icons, "Comportamento"),
+    SearchEntry("Colunas", Page.Home, "Grade"),
+    SearchEntry("Linhas", Page.Home, "Grade"),
+    SearchEntry("Margem das laterais", Page.Home, "Grade"),
+    SearchEntry("Espaço em volta dos widgets", Page.Home, "Grade"),
+    SearchEntry("Transição", Page.Home, "Páginas"),
+    SearchEntry("Indicador de páginas", Page.Home, "Páginas"),
+    SearchEntry("Tela infinita", Page.Home, "Páginas"),
+    SearchEntry("Adicionar página", Page.Home, "Páginas"),
+    SearchEntry("Mostrar", Page.Home, "À esquerda da primeira página"),
+    SearchEntry("Ícones em onda ao trocar de página", Page.Home, "Animações"),
+    SearchEntry("Ao abrir um app", Page.Home, "Animações"),
+    SearchEntry("Cor do desfoque ao abrir", Page.Home, "Animações"),
+    SearchEntry("Densidade do desfoque", Page.Home, "Animações"),
+    SearchEntry("Ao voltar para a tela inicial", Page.Home, "Animações"),
+    SearchEntry("24 horas", Page.Home, "Relógio"),
+    SearchEntry("Colunas", Page.Drawer, "Layout"),
+    SearchEntry("Abas automáticas", Page.Drawer, "Layout"),
+    SearchEntry("Sugestões no topo", Page.Drawer, "Layout"),
+    SearchEntry("Ordenar de A a Z", Page.Drawer, "Layout"),
+    SearchEntry("Buscar nos contatos", Page.Drawer, "Busca universal"),
+    SearchEntry("Buscar na web e Play Store", Page.Drawer, "Busca universal"),
+    SearchEntry("Mostrar dock", Page.Dock, "Dock"),
+    SearchEntry("Estilo", Page.Dock, "Dock"),
+    SearchEntry("Formato", Page.Dock, "Dock"),
+    SearchEntry("Máximo de apps", Page.Dock, "Dock"),
+    SearchEntry("Altura do dock", Page.Dock, "Dock"),
+    SearchEntry("Arredondamento", Page.Dock, "Dock"),
+    SearchEntry("Tamanho dos ícones", Page.Dock, "Dock"),
+    SearchEntry("Nomes dos apps", Page.Dock, "Dock"),
+    SearchEntry("Abrir como", Page.Folders, "Ao abrir"),
+    SearchEntry("Colunas", Page.Folders, "Ao abrir"),
+    SearchEntry("Largura", Page.Folders, "Ao abrir"),
+    SearchEntry("Altura máxima", Page.Folders, "Ao abrir"),
+    SearchEntry("Ícones dentro da pasta", Page.Folders, "Novas pastas"),
+    SearchEntry("Permissão de gestos (Acessibilidade)", Page.Gestures, "Permissão"),
+    SearchEntry("Pedir digital para ver", Page.Privacy, "Apps ocultos"),
+    SearchEntry("Escolher apps ocultos", Page.Privacy, "Apps ocultos"),
+    SearchEntry("Pedir digital para abrir", Page.Privacy, "Apps protegidos"),
+    SearchEntry("Ligado agora", Page.Privacy, "Modo foco"),
+    SearchEntry("Apps que distraem", Page.Privacy, "Modo foco"),
+    SearchEntry("Ligar automaticamente", Page.Privacy, "Modo foco"),
+    SearchEntry("Começa", Page.Privacy, "Modo foco"),
+    SearchEntry("Termina", Page.Privacy, "Modo foco"),
+    SearchEntry("Dias", Page.Privacy, "Modo foco"),
+    SearchEntry("Backup automático", Page.Backup, "Backup automático"),
+    SearchEntry("Pasta do backup", Page.Backup, "Backup automático"),
+    SearchEntry("Restaurar o último backup automático", Page.Backup, "Backup automático"),
+    SearchEntry("Exportar tema", Page.Backup, "Exportar"),
+    SearchEntry("Fazer backup completo", Page.Backup, "Exportar"),
+    SearchEntry("Importar tema ou backup", Page.Backup, "Importar"),
+    SearchEntry("Último erro", Page.System, "Relatório de erros"),
+    SearchEntry("Definir como launcher padrão", Page.System, "Launcher"),
+    SearchEntry("Papel de parede", Page.System, "Launcher"),
+    SearchEntry("Atalhos dos apps", Page.System, "Permissões"),
+    SearchEntry("Acesso a notificações", Page.System, "Permissões"),
+    SearchEntry("Acesso ao uso", Page.System, "Permissões"),
+    SearchEntry("Acessibilidade (gestos)", Page.System, "Permissões"),
+    SearchEntry("Localização aproximada", Page.System, "Permissões"),
+    SearchEntry("Calendário", Page.System, "Permissões"),
+    SearchEntry("Contatos", Page.System, "Permissões"),
+    SearchEntry("Ler papel de parede", Page.System, "Permissões"),
+    SearchEntry("Entrar com Google", Page.Google, "Conta"),
+    SearchEntry("Backup no Google Drive", Page.Google, "Google Drive"),
+    SearchEntry("Restaurar do Google Drive", Page.Google, "Google Drive"),
+    SearchEntry("Gmail na página Hoje", Page.Google, "Página Hoje"),
+    SearchEntry("Sair da conta Google", Page.Google, "Conta"),
+    SearchEntry("Contadores de notificações por app", Page.Notifications, null),
+    SearchEntry("Tempo de tela por app", Page.Notifications, null),
+    SearchEntry("Pilha de widgets (segure um widget → Empilhar)", Page.Home, null),
+    SearchEntry("Pacotes de ícones instalados", Page.IconPacks, null),
+)
+
+/** Busca sem acento e sem diferenciar maiúsculas. */
+private fun String.norm(): String =
+    java.text.Normalizer.normalize(lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
 
 private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
@@ -489,8 +788,8 @@ private fun SectionScope.icons(state: LauncherState, vm: LauncherViewModel, open
 private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
     group("Grade") {
-        ChoiceRow("Colunas", null) { listOf(4, 5, 6).forEach { n -> Chip(s.homeColumns == n, "$n") { vm.updateSettings { it.copy(homeColumns = n) } } } }
-        ChoiceRow("Linhas", null) { listOf(5, 6, 7, 8).forEach { n -> Chip(s.homeRows == n, "$n") { vm.updateSettings { it.copy(homeRows = n) } } } }
+        ChoiceRow("Colunas", null) { (3..7).forEach { n -> Chip(s.homeColumns == n, "$n") { vm.updateSettings { it.copy(homeColumns = n) } } } }
+        ChoiceRow("Linhas", null) { (4..9).forEach { n -> Chip(s.homeRows == n, "$n") { vm.updateSettings { it.copy(homeRows = n) } } } }
         SliderRow("Margem das laterais", "${s.gridMargin} dp", s.gridMargin.toFloat(), 0f..32f) { v ->
             vm.updateSettings { it.copy(gridMargin = v.roundToInt()) }
         }
@@ -770,6 +1069,112 @@ private fun SectionScope.backup(state: LauncherState, vm: LauncherViewModel) {
         }
         NavRow("Importar tema ou backup", "Arquivo .json da FrostHome") { open.launch(arrayOf("application/json", "text/plain", "*/*")) }
         Hint("Dica: mande o arquivo de tema para um amigo — ele importa e fica com a mesma cara.")
+    }
+}
+
+private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
+    val s = state.settings
+    val logged = s.googleEmail.isNotEmpty()
+    custom {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val connect = rememberGoogleConnect()
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(20.dp),
+        ) {
+            if (logged) {
+                GoogleAvatar(s.googleName.ifBlank { s.googleEmail }, 84.dp)
+                Spacer(Modifier.height(12.dp))
+                Text(s.googleName.ifBlank { "Conta Google" }, style = MaterialTheme.typography.titleLarge)
+                Text(s.googleEmail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Icon(Icons.Filled.AccountCircle, null, tint = Color(0xFF4285F4), modifier = Modifier.size(72.dp))
+                Spacer(Modifier.height(10.dp))
+                Text("Entre com sua conta Google", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                Text(
+                    "Sua foto e nome na página Hoje, backup do layout no Google Drive e e-mails não lidos do Gmail. A launcher nunca vê sua senha.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp),
+                )
+                Button(onClick = { googleSignIn(context, vm, connect, scope) }) { Text("Entrar com Google") }
+            }
+        }
+    }
+    if (!logged) {
+        group("Antes do primeiro login") {
+            Hint(
+                "Como o FrostHome não está na Play Store, o Google pede um \"ID do cliente OAuth\" do tipo Android, " +
+                    "criado uma vez no Google Cloud Console com o pacote com.igor.frosthome e o SHA-1 da chave do APK. " +
+                    "Sem isso o login mostra \"Falta configurar o ID do cliente\"."
+            )
+            val context = LocalContext.current
+            NavRow("Copiar o SHA-1 da chave", "57:0D:91:50:18:C5:A3:08:1B:EA:AE:47:4C:5B:CF:7B:A7:DE:D9:9F") {
+                val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("SHA-1", "57:0D:91:50:18:C5:A3:08:1B:EA:AE:47:4C:5B:CF:7B:A7:DE:D9:9F"))
+                Toast.makeText(context, "SHA-1 copiado", Toast.LENGTH_SHORT).show()
+            }
+        }
+        return
+    }
+    group("Google Drive") {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val connect = rememberGoogleConnect()
+        var last by remember { mutableStateOf(GoogleAccount.lastDriveBackup(context)) }
+        SwitchRow("Backup no Google Drive", "Salva o layout e o visual sozinho a cada mudança (só o arquivo da launcher)", s.googleDrive) { b ->
+            if (b) connect(listOf(GoogleAccount.DRIVE)) {
+                vm.updateSettings { st -> st.copy(googleDrive = true) }
+                scope.launch {
+                    val ok = vm.backupToDrive()
+                    last = GoogleAccount.lastDriveBackup(context)
+                    Toast.makeText(context, if (ok) "Backup salvo no Drive" else "Não foi possível salvar no Drive", Toast.LENGTH_SHORT).show()
+                }
+            } else vm.updateSettings { st -> st.copy(googleDrive = false) }
+        }
+        NavRow(
+            "Fazer backup agora",
+            if (last > 0) "Último: " + SimpleDateFormat("dd/MM 'às' HH:mm", Locale("pt", "BR")).format(Date(last)) else "Ainda não foi feito",
+        ) {
+            connect(listOf(GoogleAccount.DRIVE)) {
+                scope.launch {
+                    val ok = vm.backupToDrive()
+                    last = GoogleAccount.lastDriveBackup(context)
+                    Toast.makeText(context, if (ok) "Backup salvo no Drive" else "Não foi possível salvar no Drive", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        NavRow("Restaurar do Google Drive", "Volta páginas, pastas, abas, dock e visual (num celular novo também)") {
+            connect(listOf(GoogleAccount.DRIVE)) {
+                scope.launch {
+                    val ok = vm.restoreFromDrive()
+                    Toast.makeText(context, if (ok) "Backup restaurado!" else "Nenhum backup no Drive desta conta", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    group("Página Hoje") {
+        val connect = rememberGoogleConnect()
+        SwitchRow("Gmail na página Hoje", "Quantos e-mails não lidos e os mais recentes", s.googleGmail) { b ->
+            if (b) connect(listOf(GoogleAccount.GMAIL)) { vm.updateSettings { st -> st.copy(googleGmail = true) } }
+            else vm.updateSettings { st -> st.copy(googleGmail = false) }
+        }
+        Hint("A agenda do Google já aparece no cartão Agenda (vem do calendário do celular). A foto e o nome aparecem na saudação.")
+    }
+    group("Conta") {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val connect = rememberGoogleConnect()
+        NavRow("Atualizar foto e nome", null) { googleSignIn(context, vm, connect, scope) }
+        NavRow("Sair da conta Google", "A launcher esquece a conta neste aparelho") {
+            GoogleAccount.clear(context)
+            GooglePhotoVersion.value.intValue++
+            vm.updateSettings { it.copy(googleEmail = "", googleName = "", googleDrive = false, googleGmail = false) }
+        }
+        Hint("Para tirar o acesso de vez: myaccount.google.com → Segurança → Apps de terceiros.")
     }
 }
 

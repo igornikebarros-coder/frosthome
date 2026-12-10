@@ -462,11 +462,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Grava o backup alguns segundos depois da última mudança (várias mudanças seguidas = 1 gravação). */
     private fun scheduleBackup(delayMs: Long = 20_000) {
         val st = _state.value.settings
-        if (!st.autoBackup || st.backupUri.isEmpty()) return
+        val local = st.autoBackup && st.backupUri.isNotEmpty()
+        val drive = st.googleDrive && st.googleEmail.isNotEmpty()
+        if (!local && !drive) return
         backupJob?.cancel()
         backupJob = viewModelScope.launch {
             delay(delayMs)
-            backupNow()
+            if (local) backupNow()
+            if (drive) backupToDrive()
         }
     }
 
@@ -476,6 +479,23 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (uri.isEmpty() || !st.loaded) return false
         val json = export(full = true)
         return withContext(Dispatchers.IO) { AutoBackup.write(getApplication<Application>(), uri, json) }
+    }
+
+    /** Envia o backup para o Google Drive (sem mostrar tela; precisa já ter permitido). */
+    suspend fun backupToDrive(): Boolean {
+        val st = _state.value
+        if (!st.loaded) return false
+        val app = getApplication<Application>()
+        val token = com.igor.frosthome.system.GoogleAccount.silentToken(app, listOf(com.igor.frosthome.system.GoogleAccount.DRIVE)) ?: return false
+        return com.igor.frosthome.system.GoogleAccount.uploadBackup(app, token, export(full = true))
+    }
+
+    /** Restaura o backup do Google Drive. */
+    suspend fun restoreFromDrive(): Boolean {
+        val app = getApplication<Application>()
+        val token = com.igor.frosthome.system.GoogleAccount.silentToken(app, listOf(com.igor.frosthome.system.GoogleAccount.DRIVE)) ?: return false
+        val json = com.igor.frosthome.system.GoogleAccount.downloadBackup(token) ?: return false
+        return import(json)
     }
 
     /** Restaura o último backup automático da pasta escolhida. */

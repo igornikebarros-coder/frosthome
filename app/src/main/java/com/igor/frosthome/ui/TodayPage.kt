@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.igor.frosthome.data.Agenda
 import com.igor.frosthome.data.AppInfo
 import com.igor.frosthome.data.CalendarEvent
+import com.igor.frosthome.system.GoogleAccount
 import com.igor.frosthome.data.LauncherState
 import com.igor.frosthome.data.Reminders
 import com.igor.frosthome.data.ScreenTime
@@ -106,12 +107,46 @@ fun TodayPage(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
-            Text(if (name.isEmpty()) greeting else "$greeting, $name", style = LabelStyle, fontSize = 30.sp, fontWeight = FontWeight.Light)
-            Text(
-                SimpleDateFormat("EEEE, d 'de' MMMM", locale).format(Date()).replaceFirstChar { it.uppercase() },
-                style = LabelStyle, fontSize = 15.sp,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(if (name.isEmpty()) greeting else "$greeting, $name", style = LabelStyle, fontSize = 30.sp, fontWeight = FontWeight.Light)
+                Text(
+                    SimpleDateFormat("EEEE, d 'de' MMMM", locale).format(Date()).replaceFirstChar { it.uppercase() },
+                    style = LabelStyle, fontSize = 15.sp,
+                )
+            }
+            // Foto da conta Google
+            if (state.settings.googleEmail.isNotEmpty()) {
+                GoogleAvatar(state.settings.googleName.ifBlank { state.settings.googleEmail }, 48.dp)
+            }
+        }
+
+        // Gmail (com a conta Google conectada)
+        if (state.settings.googleGmail && state.settings.googleEmail.isNotEmpty()) {
+            val inbox by produceState<GoogleAccount.Inbox?>(null, refresh) {
+                val token = GoogleAccount.silentToken(context, listOf(GoogleAccount.GMAIL))
+                value = token?.let { GoogleAccount.inbox(it) }
+            }
+            TodayCard("Gmail") {
+                val box = inbox
+                val openGmail = {
+                    val i = context.packageManager.getLaunchIntentForPackage("com.google.android.gm")
+                    if (i != null) runCatching { context.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+                when {
+                    box == null -> Text("Carregando… (precisa de internet)", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                    box.unread == 0 -> Text("Nenhum e-mail não lido 🎉", color = Color.White, fontSize = 15.sp)
+                    else -> Column(Modifier.fillMaxWidth().clickable { openGmail() }) {
+                        Text("${box.unread} não lidos", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Light)
+                        box.latest.forEach { m ->
+                            Column(Modifier.padding(top = 8.dp)) {
+                                Text(m.from, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(m.subject, color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Clima

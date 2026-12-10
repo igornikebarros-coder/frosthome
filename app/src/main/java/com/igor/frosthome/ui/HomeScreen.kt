@@ -16,6 +16,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -136,6 +137,8 @@ fun HomeScreen(
     dockDetach: GridDetach,
     /** Pilha → widget mostrado agora (para configurar/arrastar o certo). */
     stackCurrent: HashMap<String, Int>,
+    /** Mostra as células (enquanto ajusta a grade). */
+    gridGuides: Boolean = false,
     today: @Composable () -> Unit,
 ) {
     val s = state.settings
@@ -351,6 +354,7 @@ fun HomeScreen(
                             widgets = widgets,
                             widgetViews = widgetViews,
                             stackCurrent = stackCurrent,
+                            gridGuides = gridGuides,
                             drag = drag,
                             pressedId = pressedId,
                             resizingId = resizingId,
@@ -452,6 +456,7 @@ private fun CellGrid(
     widgets: WidgetController,
     widgetViews: HashMap<Int, View>,
     stackCurrent: HashMap<String, Int>,
+    gridGuides: Boolean,
     drag: HomeDragState,
     pressedId: String?,
     resizingId: String?,
@@ -464,6 +469,23 @@ private fun CellGrid(
         val ch = maxHeight / rows
         val pageW = constraints.maxWidth.toFloat()
         val motion = s.pageIconMotion
+
+        // Células marcadas enquanto ajusta a grade
+        val guides by animateFloatAsState(if (gridGuides) 1f else 0f, tween(220), label = "guides")
+        if (guides > 0f) {
+            for (gy in 0 until rows) for (gx in 0 until cols) {
+                Box(
+                    Modifier
+                        .offset(cw * gx, ch * gy)
+                        .size(cw, ch)
+                        .padding(3.dp)
+                        .graphicsLayer { alpha = guides }
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                )
+            }
+        }
 
         // Onde o item vai cair
         val t = drag.target
