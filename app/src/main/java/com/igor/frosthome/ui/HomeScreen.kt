@@ -152,6 +152,11 @@ fun HomeScreen(
     val items by rememberUpdatedState(state.home)
     val curCols by rememberUpdatedState(cols)
     val curRows by rememberUpdatedState(rows)
+    // Margem da grade: a tela inteira desliza, mas ícones e widgets não encostam na borda
+    val padH = s.gridMargin.dp
+    val padTop = 8.dp
+    val curPad by rememberUpdatedState(with(LocalDensity.current) { Offset(padH.toPx(), padTop.toPx()) })
+    val outerTopLeft = remember { arrayOf(Offset.Zero) }
     val curToday by rememberUpdatedState(todayOffset)
     val curMap by rememberUpdatedState(pageMap)
     val curResizing by rememberUpdatedState(resizingId)
@@ -213,16 +218,22 @@ fun HomeScreen(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .onGloballyPositioned { drag.area = it.boundsInWindow() }
+                .onGloballyPositioned {
+                    val b = it.boundsInWindow()
+                    outerTopLeft[0] = b.topLeft
+                    drag.area = androidx.compose.ui.geometry.Rect(b.left + curPad.x, b.top + curPad.y, b.right - curPad.x, b.bottom)
+                }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (drag.active || pagerState.isScrollInProgress || curResizing != null) return@awaitEachGesture
                         val page = curMap.real(pagerState.currentPage) - curToday
                         if (page < 0) return@awaitEachGesture
-                        val cw = size.width / curCols.toFloat()
-                        val ch = size.height / curRows.toFloat()
-                        val item = HomeGrid.itemAt(items, page, (down.position.x / cw).toInt(), (down.position.y / ch).toInt())
+                        val cw = (size.width - 2 * curPad.x) / curCols.toFloat()
+                        val ch = (size.height - curPad.y) / curRows.toFloat()
+                        val inGrid = down.position - curPad
+                        if (inGrid.x < 0f || inGrid.y < 0f) return@awaitEachGesture
+                        val item = HomeGrid.itemAt(items, page, (inGrid.x / cw).toInt(), (inGrid.y / ch).toInt())
                             ?: return@awaitEachGesture
                         val isIcon = Ids.isIcon(item.id)
                         if (isIcon) down.consume()
@@ -272,7 +283,7 @@ fun HomeScreen(
 
                         // Segurou: menu, ou arrastar se mover
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        val grab = down.position - Offset(item.x * cw, item.y * ch)
+                        val grab = inGrid - Offset(item.x * cw, item.y * ch)
                         var dragging = false
                         while (true) {
                             val ev = awaitPointerEvent(PointerEventPass.Initial)
@@ -291,12 +302,12 @@ fun HomeScreen(
                                     runCatching { widgetViews[wid]?.drawToBitmap()?.asImageBitmap() }.getOrNull()
                                 } else null
                                 drag.start(
-                                    item, DragSource.Home, drag.area.topLeft + c.position, grab,
+                                    item, DragSource.Home, outerTopLeft[0] + c.position, grab,
                                     IntSize((item.w * cw).toInt(), (item.h * ch).toInt()), snap,
                                 )
                             }
                             if (dragging) {
-                                drag.move(drag.area.topLeft + c.position, curMap.real(pagerState.currentPage) - curToday, items, curCols, curRows, 28.dp.toPx())
+                                drag.move(outerTopLeft[0] + c.position, curMap.real(pagerState.currentPage) - curToday, items, curCols, curRows, 28.dp.toPx())
                             }
                         }
                         pressedId = null
@@ -448,7 +459,7 @@ private fun CellGrid(
     val s = state.settings
     val cols = s.homeColumns
     val rows = s.homeRows
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(start = s.gridMargin.dp, end = s.gridMargin.dp, top = 8.dp)) {
         val cw = maxWidth / cols
         val ch = maxHeight / rows
         val pageW = constraints.maxWidth.toFloat()
@@ -515,9 +526,16 @@ private fun CellGrid(
                         }
                         item.id == Ids.CLOCK -> ClockWidget(s.clock24h, ch * item.h)
                         item.id == Ids.SEARCH -> SearchWidget()
-                        Ids.isWidget(item.id) -> WidgetCell(Ids.widgetId(item.id), widgets, widgetViews)
-                        Ids.isStack(item.id) -> state.stacks[Ids.raw(item.id)]?.let { ids ->
-                            StackCell(Ids.raw(item.id), ids, widgets, widgetViews, stackCurrent)
+                        Ids.isHostWidget(item.id) -> {
+                            // Proporção parecida com a da One UI (células quase quadradas): o widget
+                            // não fica esticado na vertical; espaço em volta para não colar em nada
+                            val natH = minOf(ch * item.h, cw * 1.12f * item.h)
+                            Box(Modifier.fillMaxWidth().height(natH).padding(s.widgetGap.dp)) {
+                                if (Ids.isWidget(item.id)) WidgetCell(Ids.widgetId(item.id), widgets, widgetViews)
+                                else state.stacks[Ids.raw(item.id)]?.let { ids ->
+                                    StackCell(Ids.raw(item.id), ids, widgets, widgetViews, stackCurrent)
+                                }
+                            }
                         }
                     }
                     if (resizingId == item.id) {

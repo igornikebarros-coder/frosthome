@@ -491,6 +491,12 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
     group("Grade") {
         ChoiceRow("Colunas", null) { listOf(4, 5, 6).forEach { n -> Chip(s.homeColumns == n, "$n") { vm.updateSettings { it.copy(homeColumns = n) } } } }
         ChoiceRow("Linhas", null) { listOf(5, 6, 7, 8).forEach { n -> Chip(s.homeRows == n, "$n") { vm.updateSettings { it.copy(homeRows = n) } } } }
+        SliderRow("Margem das laterais", "${s.gridMargin} dp", s.gridMargin.toFloat(), 0f..32f) { v ->
+            vm.updateSettings { it.copy(gridMargin = v.roundToInt()) }
+        }
+        SliderRow("Espaço em volta dos widgets", "${s.widgetGap} dp", s.widgetGap.toFloat(), 0f..16f) { v ->
+            vm.updateSettings { it.copy(widgetGap = v.roundToInt()) }
+        }
         Hint("Segure e arraste ícones e widgets para qualquer lugar. Encoste na borda para mudar de página.")
     }
     group("Páginas") {

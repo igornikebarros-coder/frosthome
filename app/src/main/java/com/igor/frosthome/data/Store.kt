@@ -251,6 +251,8 @@ class Store(context: Context) {
         put("drawerColumns", st.drawerColumns)
         put("homeColumns", st.homeColumns)
         put("homeRows", st.homeRows)
+        put("gridMargin", st.gridMargin)
+        put("widgetGap", st.widgetGap)
         put("iconSizeDp", st.iconSizeDp)
         put("showLabels", st.showLabels)
         put("pageTransition", st.pageTransition.name)
@@ -329,6 +331,8 @@ class Store(context: Context) {
             drawerColumns = o.optInt("drawerColumns", d.drawerColumns),
             homeColumns = o.optInt("homeColumns", d.homeColumns),
             homeRows = o.optInt("homeRows", d.homeRows),
+            gridMargin = o.optInt("gridMargin", d.gridMargin),
+            widgetGap = o.optInt("widgetGap", d.widgetGap),
             iconSizeDp = o.optInt("iconSizeDp", d.iconSizeDp),
             showLabels = o.optBoolean("showLabels", d.showLabels),
             pageTransition = enumOr(o.optString("pageTransition"), d.pageTransition),

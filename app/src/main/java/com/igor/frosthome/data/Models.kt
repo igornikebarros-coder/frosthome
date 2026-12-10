@@ -145,6 +145,10 @@ data class Settings(
     val drawerColumns: Int = 4,
     val homeColumns: Int = 4,
     val homeRows: Int = 6,
+    /** Margem da grade nas laterais da tela (dp). */
+    val gridMargin: Int = 14,
+    /** Espaço em volta de cada widget (dp). */
+    val widgetGap: Int = 6,
     val iconSizeDp: Int = 54,
     val showLabels: Boolean = true,
     // Páginas
