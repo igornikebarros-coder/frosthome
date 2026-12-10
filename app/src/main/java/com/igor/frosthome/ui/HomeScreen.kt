@@ -548,7 +548,14 @@ private fun CellGrid(
                         }
                         item.id == Ids.CLOCK -> ClockWidget(s.clock24h, ch * item.h)
                         item.id == Ids.SEARCH -> SearchWidget()
-                        item.id in GlassWidgetIds -> Box(Modifier.fillMaxSize().padding(s.widgetGap.dp)) {
+                        item.id in GlassWidgetIds -> Box(
+                            Modifier
+                                .fillMaxWidth()
+                                // mesma proporção dos widgets da Samsung, alinhado ao topo
+                                .height(if (s.widgetKeepRatio) minOf(ch * item.h, cw * 1.12f * item.h) else ch * item.h)
+                                .align(Alignment.TopCenter)
+                                .padding(s.widgetGap.dp)
+                        ) {
                             when (item.id) {
                                 Ids.WEATHER -> WeatherGlassWidget()
                                 Ids.BATTERY -> BatteryGlassWidget()
@@ -710,7 +717,7 @@ fun ClockWidget(is24h: Boolean, height: Dp) {
 }
 
 @Composable
-private fun SearchWidget() {
+internal fun SearchWidget() {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier

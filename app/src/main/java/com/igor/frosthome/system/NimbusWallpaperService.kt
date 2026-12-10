@@ -116,7 +116,7 @@ class NimbusWallpaperService : WallpaperService() {
     }
 
     companion object {
-        /** ~30 quadros por segundo: fluido sem gastar muita bateria. */
-        private const val FRAME_MS = 33L
+        /** ~24 quadros por segundo: as animações são lentas, então fica fluido e leve. */
+        private const val FRAME_MS = 42L
     }
 }

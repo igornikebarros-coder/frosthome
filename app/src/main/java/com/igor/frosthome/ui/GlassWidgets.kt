@@ -355,25 +355,29 @@ fun GreetingWeatherWidget(userName: String) {
     }
 }
 
+/** Valor que vai de [from] a 1 em loop; parado em [still] quando as animações estão pausadas. */
+@Composable
+private fun loop(ms: Int, motion: Boolean, label: String, still: Float, from: Float = 0f, reverse: Boolean = false): Float {
+    if (!motion) return still
+    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = label)
+    val v by inf.animateFloat(
+        from, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(ms, easing = androidx.compose.animation.core.LinearEasing),
+            if (reverse) androidx.compose.animation.core.RepeatMode.Reverse else androidx.compose.animation.core.RepeatMode.Restart,
+        ),
+        label = label,
+    )
+    return v
+}
+
 /** Desenho animado do tempo (fica atrás do texto). */
 @Composable
 private fun WeatherScene(sky: Sky, night: Boolean, partly: Boolean, modifier: Modifier) {
-    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "sky")
-    val fast by inf.animateFloat(
-        0f, 1f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1400, easing = androidx.compose.animation.core.LinearEasing)),
-        label = "fast",
-    )
-    val slow by inf.animateFloat(
-        0f, 1f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(24000, easing = androidx.compose.animation.core.LinearEasing)),
-        label = "slow",
-    )
-    val mid by inf.animateFloat(
-        0f, 1f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(5000, easing = androidx.compose.animation.core.LinearEasing)),
-        label = "mid",
-    )
+    val motion = LocalWidgetMotion.current
+    val fast = loop(1400, motion, "fast", still = 0.3f)
+    val slow = loop(24000, motion, "slow", still = 0.2f)
+    val mid = loop(5000, motion, "mid", still = 0.1f)
     androidx.compose.foundation.Canvas(modifier) {
         val W = size.width; val H = size.height
         val m = minOf(W, H)
@@ -507,12 +511,7 @@ fun YearProgressWidget() {
     val total = now.getActualMaximum(java.util.Calendar.DAY_OF_YEAR)
     val pct = day * 100 / total
     val year = now.get(java.util.Calendar.YEAR)
-    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "today")
-    val pulse by inf.animateFloat(
-        0.4f, 1f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100), androidx.compose.animation.core.RepeatMode.Reverse),
-        label = "pulse",
-    )
+    val pulse = loop(1100, LocalWidgetMotion.current, "pulse", still = 0.8f, from = 0.4f, reverse = true)
     GlassCard {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -550,4 +549,68 @@ fun YearProgressWidget() {
             }
         }
     }
+}
+
+// ======================= Galeria com prévia =======================
+
+/** Liga/desliga as animações dos widgets (desligadas quando a launcher não está em foco — ex.: tirando print). */
+val LocalWidgetMotion = androidx.compose.runtime.compositionLocalOf { true }
+
+private class GalleryItem(val id: String, val label: String, val w: Int, val h: Int, val wide: Boolean)
+
+/**
+ * Widgets do Nimbus com prévia ao vivo (o próprio widget em miniatura).
+ * Tocar adiciona na tela inicial.
+ */
+@Composable
+fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, onAdd: (String, Int, Int) -> Unit) {
+    val Ids = com.igor.frosthome.data.Ids
+    val gallery = listOf(
+        GalleryItem(Ids.GREETING, "Saudação e clima", cols, 2, true),
+        GalleryItem(Ids.YEAR, "Progresso do ano", 2, 2, false),
+        GalleryItem(Ids.WEATHER, "Clima", 2, 2, false),
+        GalleryItem(Ids.MUSIC, "Música", cols.coerceAtMost(4), 2, true),
+        GalleryItem(Ids.AGENDA, "Agenda", 2, 2, false),
+        GalleryItem(Ids.BATTERY, "Bateria", 2, 2, false),
+        GalleryItem(Ids.CLOCK, "Relógio", cols, 2, true),
+        GalleryItem(Ids.SEARCH, "Barra de busca", cols, 1, true),
+    )
+    Text(
+        "WIDGETS DO NIMBUS", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 20.dp, top = 6.dp, bottom = 6.dp),
+    )
+    androidx.compose.foundation.lazy.LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        items(gallery.size) { i ->
+            val g = gallery[i]
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier
+                        .size(width = if (g.wide) 280.dp else 150.dp, height = if (g.h == 1) 70.dp else 150.dp)
+                        .clip(RoundedCornerShape(26.dp))
+                ) {
+                    when (g.id) {
+                        Ids.GREETING -> GreetingWeatherWidget(userName)
+                        Ids.YEAR -> YearProgressWidget()
+                        Ids.WEATHER -> WeatherGlassWidget()
+                        Ids.MUSIC -> MusicGlassWidget()
+                        Ids.AGENDA -> AgendaGlassWidget()
+                        Ids.BATTERY -> BatteryGlassWidget()
+                        Ids.CLOCK -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ClockWidget(is24h, 110.dp) }
+                        Ids.SEARCH -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SearchWidget() }
+                    }
+                    // Camada por cima: o toque adiciona (a prévia não reage)
+                    Box(Modifier.matchParentSize().clickable { onAdd(g.id, g.w, g.h) })
+                }
+                Text(
+                    "${g.label} · ${g.w}×${g.h}", color = Color.White, fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
 }

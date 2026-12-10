@@ -12,8 +12,8 @@ android {
         applicationId = "com.igor.frosthome"
         minSdk = 26
         targetSdk = 34
-        versionCode = 25
-        versionName = "6.4"
+        versionCode = 26
+        versionName = "6.5"
     }
 
     // Chave fixa: assim cada APK novo do GitHub instala por cima do anterior
@@ -36,6 +36,14 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        // Igual à release, mas "depurável": o app Google só mostra o feed (Discover) em launchers
+        // depuráveis ou do sistema. Um pouco mais lenta que a release — use só se quiser o feed.
+        create("feed") {
+            initWith(getByName("release"))
+            isDebuggable = true
+            matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.getByName("debug")
         }
     }

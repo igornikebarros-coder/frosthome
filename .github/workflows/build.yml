@@ -21,9 +21,14 @@ jobs:
           gradle-version: "8.9"
 
       - name: Compilar APK otimizado (release)
-        run: gradle assembleRelease --stacktrace
+        run: gradle assembleRelease assembleFeed --stacktrace
 
       - uses: actions/upload-artifact@v4
         with:
           name: Nimbus-apk
           path: app/build/outputs/apk/release/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nimbus-feed-apk
+          path: app/build/outputs/apk/feed/*.apk

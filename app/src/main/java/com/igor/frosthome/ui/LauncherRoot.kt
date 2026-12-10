@@ -795,6 +795,8 @@ fun LauncherRoot(
                         }
                     }
             ) {
+                // Sem foco (ex.: tirando print, painel de notificações): animações dos widgets pausadas
+                androidx.compose.runtime.CompositionLocalProvider(LocalWidgetMotion provides androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused) {
                 HomeScreen(
                     state = state,
                     env = env,
@@ -821,6 +823,7 @@ fun LauncherRoot(
                         else TodayPage(state, focusActive, onToggleFocus = { toggleFocus() }, onOpenApp = { launchApp(it, Rect()) })
                     },
                 )
+                }
             }
         }
 
@@ -988,14 +991,7 @@ fun LauncherRoot(
                 }
                 is Sheet.Widgets -> {
                     if (sh.stackTarget == null) {
-                        ActionRow(Icons.Filled.Star, "Relógio do Nimbus") { sheet = null; vm.addToHome(Ids.CLOCK, s.homeColumns, 2) }
-                        ActionRow(Icons.Filled.Search, "Barra de busca do Nimbus") { sheet = null; vm.addToHome(Ids.SEARCH, s.homeColumns, 1) }
-                        ActionRow(Icons.Filled.Star, "Saudação com clima animado") { sheet = null; vm.addToHome(Ids.GREETING, s.homeColumns, 2) }
-                        ActionRow(Icons.Filled.Star, "Progresso do ano") { sheet = null; vm.addToHome(Ids.YEAR, 2, 2) }
-                        ActionRow(Icons.Filled.Star, "Clima em vidro") { sheet = null; vm.addToHome(Ids.WEATHER, 2, 2) }
-                        ActionRow(Icons.Filled.Star, "Bateria em vidro") { sheet = null; vm.addToHome(Ids.BATTERY, 2, 2) }
-                        ActionRow(Icons.Filled.Star, "Música em vidro") { sheet = null; vm.addToHome(Ids.MUSIC, s.homeColumns.coerceAtMost(4), 2) }
-                        ActionRow(Icons.Filled.Star, "Agenda em vidro") { sheet = null; vm.addToHome(Ids.AGENDA, 2, 2) }
+                        NimbusWidgetGallery(s.userName, s.clock24h, s.homeColumns) { id, w, h -> sheet = null; vm.addToHome(id, w, h) }
                     } else {
                         SheetTitle("Adicionar à pilha")
                     }

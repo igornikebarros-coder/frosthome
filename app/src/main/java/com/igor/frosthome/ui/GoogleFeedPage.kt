@@ -42,9 +42,10 @@ fun GoogleFeedPage(feed: GoogleFeed?, onSettings: () -> Unit) {
             Text(status.label, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp)
             Spacer(Modifier.height(10.dp))
             Text(
-                "O Google só mostra o feed em launchers autorizadas. Para funcionar aqui, instale um app " +
-                    "\"ponte\" do feed (bridge), como os usados pela Lawnchair, e mantenha o app Google atualizado. " +
-                    "O Nimbus encontra a ponte sozinha.",
+                "O app Google só mostra o feed em launchers do sistema ou \"depuráveis\". Duas saídas:\n" +
+                    "1) Instale o APK \"Nimbus-feed\" (gerado junto no GitHub Actions) por cima deste.\n" +
+                    "2) Ou instale o AIDL Bridge (github.com/amirzaidi/AIDLBridge) — o Nimbus usa a ponte sozinho.\n" +
+                    "Mantenha o app Google atualizado.",
                 color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp,
             )
             Spacer(Modifier.height(10.dp))
