@@ -766,6 +766,36 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
             com.igor.frosthome.data.Scene.entries.forEach { sc -> Chip(s.liveScene == sc, sc.label) { vm.updateSettings { it.copy(liveScene = sc) } } }
         }
         LivePreviews(s)
+        if (s.liveWallpaper) {
+            val context = LocalContext.current
+            val scope = rememberCoroutineScope()
+            var active by remember { mutableStateOf(com.igor.frosthome.data.LiveWallpaper.animatedActive(context)) }
+            androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                active = com.igor.frosthome.data.LiveWallpaper.animatedActive(context)
+            }
+            NavRow(
+                "Animado",
+                if (active) "Ligado: nuvens passando, estrelas piscando, água cintilando, chuva caindo" else "Toque para aplicar a versão com animação",
+            ) {
+                if (!active) {
+                    val i = android.content.Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER)
+                        .putExtra(android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, com.igor.frosthome.data.LiveWallpaper.serviceComponent(context))
+                    runCatching { context.startActivity(i) }.onFailure {
+                        Toast.makeText(context, "Escolha \"Nimbus Paisagem\" nos papéis de parede animados", Toast.LENGTH_LONG).show()
+                        runCatching { context.startActivity(android.content.Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)) }
+                    }
+                } else {
+                    // Volta para a imagem parada (gasta menos bateria)
+                    scope.launch {
+                        val st = s.copy()
+                        runCatching { android.app.WallpaperManager.getInstance(context).clear() }
+                        com.igor.frosthome.data.LiveWallpaper.update(context, st, force = true)
+                        active = com.igor.frosthome.data.LiveWallpaper.animatedActive(context)
+                        Toast.makeText(context, "Papel de parede parado aplicado", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
         NavRow("Nova paisagem", "Sorteia outro desenho das montanhas, colinas, nuvens…") {
             vm.updateSettings { it.copy(liveSeed = (it.liveSeed * 31 + 17) % 100_000) }
         }

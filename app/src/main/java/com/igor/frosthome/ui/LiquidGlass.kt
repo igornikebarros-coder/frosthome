@@ -116,6 +116,18 @@ object Backdrop {
     @SuppressLint("MissingPermission")
     private fun readWallpaper(context: Context): Bitmap? {
         val maxSide = 1600
+        // Papel de parede animado do Nimbus: o vidro usa um quadro da mesma paisagem
+        if (com.igor.frosthome.data.LiveWallpaper.animatedActive(context)) {
+            runCatching {
+                val st = com.igor.frosthome.data.Store(context).load().settings
+                val (w, h) = com.igor.frosthome.data.LiveWallpaper.screenSize(context)
+                val sc = min(1f, maxSide.toFloat() / max(w, h))
+                return com.igor.frosthome.data.LiveWallpaper.render(
+                    (w * sc).toInt(), (h * sc).toInt(), (com.igor.frosthome.data.LiveWallpaper.nowHour() * 4).toInt() / 4f,
+                    com.igor.frosthome.data.LiveWallpaper.currentSky(context, st), st.liveScene, st.liveSeed,
+                )
+            }
+        }
         val sys = runCatching { WallpaperManager.getInstance(context).drawable }.getOrNull()
         if (sys != null) {
             val w = sys.intrinsicWidth.coerceAtLeast(1)
@@ -198,7 +210,7 @@ object Backdrop {
                     // A Samsung avisa "cores mudaram" até ao desbloquear: só relê se a imagem trocou mesmo.
                     if (which and WallpaperManager.FLAG_SYSTEM != 0) {
                         val id = runCatching { WallpaperManager.getInstance(app).getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-1)
-                        if (id == -1 || id != lastWallpaperId) {
+                        if (id == -1 || id != lastWallpaperId || com.igor.frosthome.data.LiveWallpaper.animatedActive(app)) {
                             lastWallpaperId = id
                             requestReload()
                         }

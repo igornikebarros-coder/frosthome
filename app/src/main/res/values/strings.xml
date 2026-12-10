@@ -4,4 +4,6 @@
     <string name="accessibility_label">Nimbus gestos</string>
     <string name="accessibility_desc">Permite que o Nimbus bloqueie a tela com toque duplo e abra a barra de notificações. Nenhum conteúdo da tela é lido.</string>
     <string name="notification_label">Nimbus contador de notificações</string>
+    <string name="wallpaper_label">Nimbus Paisagem</string>
+    <string name="wallpaper_desc">Paisagem minimalista animada que muda com o horário e o clima.</string>
 </resources>
