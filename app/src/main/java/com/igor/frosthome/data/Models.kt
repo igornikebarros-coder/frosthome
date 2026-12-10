@@ -60,6 +60,8 @@ enum class OpenTint(val label: String) { Light("Claro"), Dark("Escuro")}
 enum class ReturnAnimation(val label: String) { Settle("Assentar"), Zoom("Aproximar"), Rise("Subir"), None("Nenhuma") }
 /** O que fica à esquerda da primeira página. */
 enum class LeftPage(val label: String) { Today("Página Hoje"), Google("Feed do Google"), None("Nada") }
+/** Troca automática do tom do vidro (claro de dia, escuro à noite). */
+enum class TintSchedule(val label: String) { Manual("Manual"), Time("Pelo horário"), System("Igual ao sistema") }
 /** Transparência dos painéis de vidro. */
 enum class GlassOpacity(val label: String, val factor: Float) { Low("Baixa", 1.7f), Medium("Média", 1f), High("Alta", 0.55f) }
 
@@ -106,6 +108,8 @@ data class Folder(
     val shape: FolderShape,
     val style: FolderStyle,
     val apps: List<String>,
+    /** Pede digital para abrir. */
+    val locked: Boolean = false,
 )
 
 /** Aba personalizada na gaveta. */
@@ -132,6 +136,9 @@ data class Settings(
     val glassOpacity: GlassOpacity = GlassOpacity.Medium,
     val blurTint: OpenTint = OpenTint.Dark, // estilo Desfoque: véu claro ou escuro
     val blurDensity: Int = 55,              // estilo Desfoque: 0..100
+    val tintSchedule: TintSchedule = TintSchedule.Manual,
+    val dayStart: Int = 7 * 60,
+    val nightStart: Int = 19 * 60,
     val drawerBlur: Int = 60, // 0..100: desfoque da tela inicial atrás da gaveta
     val folderBlur: Int = 70, // 0..100: desfoque de tudo atrás de uma pasta aberta
     // Grade
@@ -165,6 +172,11 @@ data class Settings(
     val searchContacts: Boolean = false,
     val searchWeb: Boolean = true,
     val protectHidden: Boolean = true,
+    /** Apps que pedem digital para abrir. */
+    val privateApps: Set<String> = emptySet(),
+    // Backup automático (pasta escolhida pelo usuário, via SAF)
+    val autoBackup: Boolean = false,
+    val backupUri: String = "",
     // Relógio
     val clock24h: Boolean = true,
     // Pastas
@@ -203,11 +215,16 @@ data class Settings(
 ) {
     fun iconKey() = listOf(iconPack, iconShape, themedIcons, themeColors)
     fun gesture(g: Gesture): String = gestures[g.name] ?: g.default
+
+    /** É "noite" agora, para o tom automático do vidro? */
+    fun isNightAt(minuteOfDay: Int): Boolean =
+        if (dayStart <= nightStart) minuteOfDay !in dayStart until nightStart
+        else minuteOfDay in nightStart until dayStart
 }
 
 /**
  * IDs de itens:
- *  "a:<app>"  "f:<pasta>"  "w:<widgetId>"  "c:clock" / "c:search" (widgets da FrostHome)
+ *  "a:<app>"  "f:<pasta>"  "w:<widgetId>"  "s:<pilha>"  "c:clock" / "c:search" (widgets da FrostHome)
  */
 object Ids {
     const val CLOCK = "c:clock"
@@ -215,9 +232,13 @@ object Ids {
     fun app(key: String) = "a:$key"
     fun folder(id: String) = "f:$id"
     fun widget(id: Int) = "w:$id"
+    fun stack(id: String) = "s:$id"
     fun isApp(id: String) = id.startsWith("a:")
     fun isFolder(id: String) = id.startsWith("f:")
     fun isWidget(id: String) = id.startsWith("w:")
+    fun isStack(id: String) = id.startsWith("s:")
+    /** Widget de verdade (sozinho ou numa pilha) — não vai para backup, é do aparelho. */
+    fun isHostWidget(id: String) = isWidget(id) || isStack(id)
     fun isBuiltin(id: String) = id.startsWith("c:")
     fun isIcon(id: String) = isApp(id) || isFolder(id)
     fun raw(id: String) = id.substring(2)
@@ -237,4 +258,6 @@ data class LauncherState(
     val hidden: Set<String> = emptySet(),
     val tabs: List<DrawerTab> = emptyList(),
     val overrides: Map<String, IconOverride> = emptyMap(),
+    /** Pilhas de widgets: id da pilha → ids dos widgets (na ordem). */
+    val stacks: Map<String, List<Int>> = emptyMap(),
 )

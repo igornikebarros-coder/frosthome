@@ -14,7 +14,7 @@ import com.igor.frosthome.data.Ids
 import kotlin.math.roundToInt
 
 /** De onde veio o item arrastado. */
-enum class DragSource { Home, Drawer, Dock }
+enum class DragSource { Home, Drawer, Dock, Folder }
 
 /**
  * Estado do arrastar-e-soltar da tela inicial (também recebe itens vindos da gaveta e do dock).

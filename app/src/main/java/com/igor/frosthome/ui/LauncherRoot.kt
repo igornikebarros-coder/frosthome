@@ -63,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -114,6 +115,7 @@ import com.igor.frosthome.data.OpenAnimation
 import com.igor.frosthome.data.OpenTint
 import com.igor.frosthome.data.Parallax
 import com.igor.frosthome.data.Settings
+import com.igor.frosthome.data.TintSchedule
 import com.igor.frosthome.data.UiStyle
 import com.igor.frosthome.system.AppShortcut
 import com.igor.frosthome.system.NotificationHub
@@ -136,7 +138,8 @@ private enum class Where { Drawer, Home, Dock, Folder }
 private sealed interface Sheet {
     data object HomeMenu : Sheet
     data class PickFolder(val appKeys: List<String>) : Sheet
-    data object Widgets : Sheet
+    /** Lista de widgets. Com [stackTarget], o widget escolhido entra nessa pilha. */
+    data class Widgets(val stackTarget: String? = null) : Sheet
     data object Hidden : Sheet
     data class TabEditor(val tab: DrawerTab?) : Sheet
     data class IconEditor(val appKey: String) : Sheet
@@ -202,6 +205,14 @@ fun LauncherRoot(
     val openBlur = remember { Animatable(0f) }
     var popup by remember { mutableStateOf<Popup?>(null) }
     var cameFromApp by remember { mutableStateOf(false) }
+    /** Pilha de widgets → widget que está aparecendo. */
+    val stackCurrent = remember { HashMap<String, Int>() }
+    /** Pasta de onde um app está sendo arrastado para fora (fica invisível, mas viva, até soltar). */
+    var folderDragFrom by remember { mutableStateOf<String?>(null) }
+    /** A pasta de onde saiu o app fica invisível até fechar de vez (sem "piscar" ao soltar). */
+    var folderGhost by remember { mutableStateOf(false) }
+    /** Depois da digital, apps/pastas protegidos abrem sem pedir de novo por um tempinho. */
+    var unlockedUntil by remember { mutableLongStateOf(0L) }
 
     val s = state.settings
     val settings by rememberUpdatedState(s)
@@ -242,8 +253,8 @@ fun LauncherRoot(
     }
 
     // Só muda quando apps/pastas/contadores mudam → reordenar não redesenha todos os ícones
-    val env = remember(state.apps, state.folders, badges, s.badgeStyle, locked) {
-        TileEnv(state.apps, state.folders, badges, s.badgeStyle, locked)
+    val env = remember(state.apps, state.folders, badges, s.badgeStyle, locked, s.privateApps) {
+        TileEnv(state.apps, state.folders, badges, s.badgeStyle, locked, s.privateApps)
     }
 
     // ---------- páginas ----------
@@ -298,7 +309,22 @@ fun LauncherRoot(
     }
 
     // ---------- ações ----------
+    /** Pede a digital (se ainda não pediu há pouco) e então executa [block]. */
+    fun withAuth(title: String, block: () -> Unit) {
+        val act = context as? Activity
+        if (System.currentTimeMillis() < unlockedUntil) { block(); return }
+        if (act == null) { unlockedUntil = System.currentTimeMillis() + 60_000; block(); return }
+        SystemActions.authenticate(act, title) {
+            unlockedUntil = System.currentTimeMillis() + 60_000
+            block()
+        }
+    }
+
     fun launchApp(app: AppInfo, bounds: Rect) {
+        if (app.key in settings.privateApps && System.currentTimeMillis() >= unlockedUntil) {
+            withAuth("Abrir ${app.label}") { launchApp(app, bounds) }
+            return
+        }
         vm.recordLaunch(app.key)
         cameFromApp = true
         popup = null
@@ -358,7 +384,10 @@ fun LauncherRoot(
 
     fun open(id: String, bounds: Rect) {
         if (Ids.isFolder(id)) {
-            showFolder(Ids.raw(id), if (bounds.isEmpty) null else Offset(bounds.exactCenterX(), bounds.exactCenterY()))
+            val f = state.folders[Ids.raw(id)]
+            val origin = if (bounds.isEmpty) null else Offset(bounds.exactCenterX(), bounds.exactCenterY())
+            if (f?.locked == true) withAuth("Abrir a pasta ${f.name}") { showFolder(f.id, origin) }
+            else showFolder(Ids.raw(id), origin)
             return
         }
         val app = state.apps[Ids.raw(id)] ?: return
@@ -401,7 +430,7 @@ fun LauncherRoot(
 
     fun closeAll() {
         sheet = null; openFolder = null; newFolder = null; selection = null; popup = null
-        resizingId = null; showSettings = false; drag.clear()
+        resizingId = null; showSettings = false; drag.clear(); folderDragFrom = null
         drawer.close()
         if (curMap.real(pagerState.currentPage) != curToday) goToReal(curToday)
     }
@@ -415,6 +444,29 @@ fun LauncherRoot(
         val overDock = drag.overDock
         val src = drag.source
         drag.clear()
+        if (src == DragSource.Folder) {
+            // App tirado de dentro da pasta: sai da pasta e vai para onde foi solto
+            val fid = folderDragFrom
+            folderDragFrom = null
+            openFolder = null
+            if (fid == null || !Ids.isApp(it.id)) return
+            val key = Ids.raw(it.id)
+            val st = curState
+            when {
+                overDock -> if (it.id !in st.dock && st.dock.size < st.settings.dockMaxIcons) {
+                    vm.removeFromFolder(fid, key); vm.addToDock(it.id)
+                } else Toast.makeText(context, "O dock está cheio", Toast.LENGTH_SHORT).show()
+                m != null -> if (m != Ids.folder(fid)) {
+                    vm.removeFromFolder(fid, key)
+                    vm.homeMerge(it.id, m)
+                }
+                t != null -> {
+                    vm.removeFromFolder(fid, key)
+                    vm.placeOnHome(it.id, t.page, t.x, t.y)
+                }
+            }
+            return
+        }
         when {
             overDock && Ids.isIcon(it.id) -> if (src != DragSource.Dock) vm.addToDock(it.id)
             m != null -> {
@@ -437,6 +489,21 @@ fun LauncherRoot(
         override fun onDrop(window: Offset) = curDrop()
     }
     val drawerDetach = remember { externalDetach(DragSource.Drawer) }
+    /** Arrastar um app para fora da pasta aberta: a pasta some e o app vai para a tela inicial/dock. */
+    val folderDetach = remember {
+        object : GridDetach {
+            override fun shouldDetach(id: String, window: Offset) = true
+            override fun onDetach(id: String, window: Offset, size: IntSize, grab: Offset) {
+                folderDragFrom = openFolder
+                folderGhost = true
+                if (drawer.isOpen) { drawer.close(); query = "" }
+                drag.start(HomeItem(id, homePage(), 0, 0), DragSource.Folder, window, grab, size)
+            }
+            override fun onMove(window: Offset) =
+                drag.move(window, homePage(), curState.home, settings.homeColumns, settings.homeRows, edgePx)
+            override fun onDrop(window: Offset) = curDrop()
+        }
+    }
     val dockDetach = remember { externalDetach(DragSource.Dock) }
 
     // ---------- efeitos ----------
@@ -464,6 +531,8 @@ fun LauncherRoot(
         }
     }
 
+    // Saiu da launcher (tela apagou, abriu app): apps protegidos voltam a pedir digital
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { unlockedUntil = 0L }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         ripple = null
         scope.launch { openBlur.snapTo(0f) }
@@ -505,12 +574,12 @@ fun LauncherRoot(
 
     // Desfoque do sistema (só no Vidro fosco)
     val overlayLevel = animateFloatAsState(
-        if (sheet != null || openFolder != null || newFolder != null) 1f else 0f,
+        if (sheet != null || (openFolder != null && folderDragFrom == null) || newFolder != null) 1f else 0f,
         animationSpec = tween(280), label = "overlay",
     )
     // Desfoque dos apps (Android 12+): atrás da gaveta e atrás de uma pasta aberta
     val folderLevel = animateFloatAsState(
-        if (openFolder?.let { it in state.folders } == true) 1f else 0f,
+        if (openFolder?.let { it in state.folders } == true && folderDragFrom == null) 1f else 0f,
         animationSpec = tween(260), label = "folderBlur",
     )
     val drawerBlurPx = with(density) { (s.drawerBlur / 100f * 30f).dp.toPx() }
@@ -671,6 +740,7 @@ fun LauncherRoot(
                     onDrop = { drop() },
                     onIconSwipeUp = if (s.iconSwipeUp) { id -> iconSwipe(id) } else null,
                     dockDetach = dockDetach,
+                    stackCurrent = stackCurrent,
                     today = {
                         if (s.leftPage == LeftPage.Google) GoogleFeedPage(feed, onSettings = { showSettings = true })
                         else TodayPage(state, focusActive, onToggleFocus = { toggleFocus() }, onOpenApp = { launchApp(it, Rect()) })
@@ -744,6 +814,10 @@ fun LauncherRoot(
         val shownFolder = retain(folder)
         val mode = s.folderOpenMode
         val maxGrid = (screenHeightDp * (if (mode == FolderOpenMode.FullScreen) 72 else s.folderHeightPct) / 100).dp
+        // Enquanto um app é arrastado para fora, a pasta fica invisível mas continua viva (o gesto é dela)
+        LaunchedEffect(openFolder) { if (openFolder != null) folderGhost = false }
+        val folderHidden by animateFloatAsState(if (folderGhost) 0f else 1f, tween(140), label = "folderOut")
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = folderHidden }) {
         FolderHost(
             visible = folder != null,
             mode = mode,
@@ -762,8 +836,10 @@ fun LauncherRoot(
                     onOpen = ::open,
                     onItemMenu = { id, b -> popup = Popup.Item(id, Where.Folder, b, shownFolder.id) },
                     onDissolve = { vm.dissolveFolder(shownFolder.id); openFolder = null },
+                    dragOut = folderDetach,
                 )
             }
+        }
         }
 
         // ---------- Painéis inferiores ----------
@@ -772,7 +848,7 @@ fun LauncherRoot(
             when (val sh = shownSheet) {
                 Sheet.HomeMenu -> {
                     SheetTitle("Tela inicial")
-                    ActionRow(Icons.Filled.Add, "Adicionar widget") { sheet = Sheet.Widgets }
+                    ActionRow(Icons.Filled.Add, "Adicionar widget") { sheet = Sheet.Widgets() }
                     ActionRow(Icons.Filled.Home, "Adicionar página") {
                         vm.addPage(); sheet = null
                         scope.launch { delay(120); goToReal(curState.pageCount - 1 + curToday) }
@@ -786,10 +862,14 @@ fun LauncherRoot(
                 is Sheet.PickFolder -> PickFolderContent(state) { fid ->
                     vm.addToFolder(fid, sh.appKeys); selection = null; sheet = null
                 }
-                Sheet.Widgets -> {
-                    ActionRow(Icons.Filled.Star, "Relógio da FrostHome") { sheet = null; vm.addToHome(Ids.CLOCK, s.homeColumns, 2) }
-                    ActionRow(Icons.Filled.Search, "Barra de busca da FrostHome") { sheet = null; vm.addToHome(Ids.SEARCH, s.homeColumns, 1) }
-                    WidgetPickerContent(widgets) { info -> sheet = null; onAddWidget(info) }
+                is Sheet.Widgets -> {
+                    if (sh.stackTarget == null) {
+                        ActionRow(Icons.Filled.Star, "Relógio da FrostHome") { sheet = null; vm.addToHome(Ids.CLOCK, s.homeColumns, 2) }
+                        ActionRow(Icons.Filled.Search, "Barra de busca da FrostHome") { sheet = null; vm.addToHome(Ids.SEARCH, s.homeColumns, 1) }
+                    } else {
+                        SheetTitle("Adicionar à pilha")
+                    }
+                    WidgetPickerContent(widgets) { info -> vm.stackTarget = sh.stackTarget; sheet = null; onAddWidget(info) }
                 }
                 Sheet.Hidden -> HiddenAppsContent(state, vm, onLaunch = { launchApp(it, Rect()) }, onClose = { sheet = null })
                 is Sheet.TabEditor -> TabEditorContent(sh.tab, state, vm, onDone = { sheet = null })
@@ -828,15 +908,37 @@ fun LauncherRoot(
                     onSelect = { id -> selection = setOf(id) },
                     onEditIcon = { key -> popup = null; sheet = Sheet.IconEditor(key) },
                     onLaunch = { app -> launchApp(app, pp.bounds) },
+                    onToggleProtect = { id ->
+                        popup = null
+                        if (Ids.isFolder(id)) {
+                            val f = state.folders[Ids.raw(id)]
+                            if (f != null) {
+                                if (f.locked) withAuth("Destrancar ${f.name}") { vm.setFolderLocked(f.id, false) }
+                                else vm.setFolderLocked(f.id, true)
+                            }
+                        } else {
+                            val key = Ids.raw(id)
+                            if (key in settings.privateApps) withAuth("Remover proteção") { vm.setAppPrivate(key, false) }
+                            else vm.setAppPrivate(key, true)
+                        }
+                    },
                 )
                 is Popup.Widget -> {
                     val item = pp.item
-                    val wid = if (Ids.isWidget(item.id)) Ids.widgetId(item.id) else -1
-                    val label = remember(item.id) {
-                        when (item.id) {
-                            Ids.CLOCK -> "Relógio"
-                            Ids.SEARCH -> "Busca"
-                            else -> widgets.info(wid)?.let { runCatching { it.loadLabel(context.packageManager) }.getOrNull() } ?: "Widget"
+                    val stackId = if (Ids.isStack(item.id)) Ids.raw(item.id) else null
+                    val stackIds = stackId?.let { state.stacks[it] }.orEmpty()
+                    val wid = when {
+                        Ids.isWidget(item.id) -> Ids.widgetId(item.id)
+                        stackId != null -> stackCurrent[stackId]?.takeIf { it in stackIds } ?: stackIds.firstOrNull() ?: -1
+                        else -> -1
+                    }
+                    val label = remember(item.id, wid) {
+                        val name = widgets.info(wid)?.let { runCatching { it.loadLabel(context.packageManager) }.getOrNull() }
+                        when {
+                            item.id == Ids.CLOCK -> "Relógio"
+                            item.id == Ids.SEARCH -> "Busca"
+                            stackId != null -> "Pilha · ${name ?: "widget"}"
+                            else -> name ?: "Widget"
                         }
                     }
                     Text(
@@ -848,7 +950,21 @@ fun LauncherRoot(
                     if (wid >= 0 && widgets.canReconfigure(wid)) {
                         PopupRow(Icons.Filled.Settings, "Configurar") { popup = null; onReconfigureWidget(wid) }
                     }
-                    PopupRow(Icons.Filled.Delete, "Remover", danger = true) {
+                    if (Ids.isHostWidget(item.id)) {
+                        PopupRow(Icons.Filled.Add, "Empilhar outro widget") { popup = null; sheet = Sheet.Widgets(stackTarget = item.id) }
+                    }
+                    if (stackId != null) {
+                        if (wid >= 0) PopupRow(Icons.Filled.Close, "Remover este widget", danger = true) {
+                            popup = null
+                            widgets.delete(wid)
+                            vm.removeFromStack(stackId, wid)
+                        }
+                        PopupRow(Icons.Filled.Delete, "Remover a pilha", danger = true) {
+                            popup = null
+                            if (resizingId == item.id) resizingId = null
+                            vm.deleteStack(stackId).forEach { widgets.delete(it) }
+                        }
+                    } else PopupRow(Icons.Filled.Delete, "Remover", danger = true) {
                         popup = null
                         if (resizingId == item.id) resizingId = null
                         if (wid >= 0) { widgets.delete(wid); vm.removeWidget(wid) } else vm.removeFromHome(item.id)
@@ -910,7 +1026,9 @@ fun LauncherRoot(
                     openBlur.snapTo(0f)
                 }
             }
-            val veil = if (s.openTint == OpenTint.Light) Color(0xFFF4F6FA) else Color(0xFF0A0D13)
+            // Com o tom automático, o véu acompanha o vidro (claro de dia, escuro à noite)
+            val veilLight = if (s.tintSchedule != TintSchedule.Manual) !LocalPalette.current.blurDark else s.openTint == OpenTint.Light
+            val veil = if (veilLight) Color(0xFFF4F6FA) else Color(0xFF0A0D13)
             val a = 0.15f + 0.6f * (s.openDensity / 100f)
             Canvas(Modifier.fillMaxSize()) {
                 val p = anim.value
@@ -954,6 +1072,7 @@ private fun ItemPopupContent(
     onSelect: (String) -> Unit,
     onEditIcon: (String) -> Unit,
     onLaunch: (AppInfo) -> Unit,
+    onToggleProtect: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val id = pp.id
@@ -983,8 +1102,9 @@ private fun ItemPopupContent(
                 PopupIconButton(Icons.Filled.Delete, "Remover", danger = true) { act { SystemActions.uninstall(context, app) } }
             }
 
-            // Notificações do app (até 2)
-            recent.filter { it.packageName == app.packageName }.take(2).forEach { n ->
+            // Notificações do app (até 2) — apps protegidos não mostram prévia
+            val isPrivate = app.key in state.settings.privateApps
+            recent.filter { it.packageName == app.packageName && !isPrivate }.take(2).forEach { n ->
                 Column(
                     Modifier
                         .padding(horizontal = 8.dp, vertical = 2.dp)
@@ -1000,7 +1120,7 @@ private fun ItemPopupContent(
             }
 
             // Atalhos do app
-            shortcuts.take(4).forEach { sc ->
+            shortcuts.take(if (isPrivate) 0 else 4).forEach { sc ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().clickable { Shortcuts.start(context, sc, pp.bounds); onClose() }.padding(horizontal = 16.dp, vertical = 9.dp),
@@ -1011,6 +1131,12 @@ private fun ItemPopupContent(
                 }
             }
             Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+        }
+
+        // Proteger com digital (app ou pasta)
+        val protectedNow = folder?.locked ?: (app != null && app.key in state.settings.privateApps)
+        PopupRow(Icons.Filled.Lock, if (protectedNow) "Tirar proteção da digital" else if (folder != null) "Trancar com digital" else "Proteger com digital") {
+            onToggleProtect(id)
         }
 
         val onHome = state.home.any { it.id == id }

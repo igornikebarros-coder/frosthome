@@ -16,7 +16,11 @@ import com.igor.frosthome.data.LaunchStats
 import com.igor.frosthome.data.LauncherState
 import com.igor.frosthome.data.Settings
 import com.igor.frosthome.data.Store
+import com.igor.frosthome.data.AutoBackup
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +63,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             hidden = saved.hidden,
             tabs = saved.tabs,
             overrides = saved.overrides,
+            stacks = saved.stacks,
         )
         refresh()
         repo.listen { refresh() }
@@ -70,7 +75,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             val apps = repo.loadApps(_state.value.settings, _state.value.overrides)
+            val wasLoaded = _state.value.loaded
             mutate { reconcile(it.copy(apps = apps, loaded = true)) }
+            // Backup diário mesmo sem mudanças
+            if (!wasLoaded && System.currentTimeMillis() - AutoBackup.lastTime(getApplication<Application>()) > 24 * 3600_000L) scheduleBackup(5_000)
             if (firstRun) {
                 firstRun = false
                 seed()
@@ -82,7 +90,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun mutate(persist: Boolean = true, block: (LauncherState) -> LauncherState) {
         _state.update(block)
-        if (persist && _state.value.loaded) store.save(_state.value)
+        if (persist && _state.value.loaded) {
+            store.save(_state.value)
+            scheduleBackup()
+        }
     }
 
     fun commit() = mutate { it }
@@ -93,6 +104,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val cols = s.settings.homeColumns
         val rows = s.settings.homeRows
         val visible = { key: String -> key in s.apps && key !in s.hidden }
+        val stacksIn = s.stacks.filterValues { it.isNotEmpty() }
 
         val folders = s.folders.mapValues { (_, f) -> f.copy(apps = f.apps.filter(visible).distinct()) }
             .filterValues { it.apps.isNotEmpty() }
@@ -113,6 +125,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         fun validPlaced(id: String) = when {
             Ids.isFolder(id) -> Ids.raw(id) in folders
             Ids.isApp(id) -> visible(Ids.raw(id))
+            Ids.isStack(id) -> Ids.raw(id) in stacksIn
             else -> true // widgets e widgets da FrostHome
         }
 
@@ -143,6 +156,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             dock = s.dock.filter { validPlaced(it) && Ids.isIcon(it) }.distinct()
                 .take(s.settings.dockMaxIcons.coerceAtMost(MAX_DOCK)),
             tabs = s.tabs.map { t -> t.copy(apps = t.apps.filter { it in s.apps }) },
+            stacks = stacksIn.filterKeys { k -> fixed.any { it.id == Ids.stack(k) } },
         )
     }
 
@@ -263,11 +277,72 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Página (da tela inicial) para onde a interface deve ir — ex.: onde um widget novo foi colocado. */
     val jumpToPage = _jumpToPage.asSharedFlow()
 
+    /** Se não for nulo, o próximo widget adicionado entra nesta pilha/widget (id da tela inicial). */
+    var stackTarget: String? = null
+
     fun addWidget(widgetId: Int, w: Int, h: Int) {
+        val target = stackTarget
+        stackTarget = null
+        if (target != null && addToStack(target, widgetId)) return
         addToHome(Ids.widget(widgetId), w, h)
         _state.value.home.firstOrNull { it.id == Ids.widget(widgetId) }?.let { _jumpToPage.tryEmit(it.page) }
     }
     fun removeWidget(widgetId: Int) = removeFromHome(Ids.widget(widgetId))
+
+    // ================= pilhas de widgets =================
+
+    /** Junta um widget novo a um widget (vira pilha) ou a uma pilha existente. */
+    private fun addToStack(targetId: String, widgetId: Int): Boolean {
+        val s = _state.value
+        val item = s.home.firstOrNull { it.id == targetId } ?: return false
+        when {
+            Ids.isStack(targetId) -> {
+                val sid = Ids.raw(targetId)
+                mutate { st -> st.copy(stacks = st.stacks + (sid to (st.stacks[sid].orEmpty() + widgetId))) }
+            }
+            Ids.isWidget(targetId) -> {
+                val sid = "k" + UUID.randomUUID().toString().take(7)
+                val first = Ids.widgetId(targetId)
+                mutate { st ->
+                    st.copy(
+                        stacks = st.stacks + (sid to listOf(first, widgetId)),
+                        home = st.home.map { if (it.id == targetId) item.copy(id = Ids.stack(sid)) else it },
+                    )
+                }
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    /** Tira um widget da pilha. Com um só sobrando, a pilha volta a ser um widget normal. */
+    fun removeFromStack(stackId: String, widgetId: Int) = mutate { s ->
+        val list = s.stacks[stackId].orEmpty() - widgetId
+        val sid = Ids.stack(stackId)
+        when (list.size) {
+            0 -> s.copy(stacks = s.stacks - stackId, home = s.home.filterNot { it.id == sid })
+            1 -> s.copy(
+                stacks = s.stacks - stackId,
+                home = s.home.map { if (it.id == sid) it.copy(id = Ids.widget(list[0])) else it },
+            )
+            else -> s.copy(stacks = s.stacks + (stackId to list))
+        }
+    }
+
+    /** Remove a pilha inteira; devolve os widgets para a launcher apagar do sistema. */
+    fun deleteStack(stackId: String): List<Int> {
+        val ids = _state.value.stacks[stackId].orEmpty()
+        mutate { s -> s.copy(stacks = s.stacks - stackId, home = s.home.filterNot { it.id == Ids.stack(stackId) }) }
+        return ids
+    }
+
+    // ================= privacidade =================
+
+    fun setAppPrivate(appKey: String, isPrivate: Boolean) = updateSettings { st ->
+        st.copy(privateApps = if (isPrivate) st.privateApps + appKey else st.privateApps - appKey)
+    }
+
+    fun setFolderLocked(folderId: String, locked: Boolean) = updateFolder(folderId) { it.copy(locked = locked) }
 
     // ================= dock =================
 
@@ -380,6 +455,36 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun export(full: Boolean): String = store.export(_state.value, full)
+
+    // ---------- backup automático ----------
+    private var backupJob: Job? = null
+
+    /** Grava o backup alguns segundos depois da última mudança (várias mudanças seguidas = 1 gravação). */
+    private fun scheduleBackup(delayMs: Long = 20_000) {
+        val st = _state.value.settings
+        if (!st.autoBackup || st.backupUri.isEmpty()) return
+        backupJob?.cancel()
+        backupJob = viewModelScope.launch {
+            delay(delayMs)
+            backupNow()
+        }
+    }
+
+    suspend fun backupNow(): Boolean {
+        val st = _state.value
+        val uri = st.settings.backupUri
+        if (uri.isEmpty() || !st.loaded) return false
+        val json = export(full = true)
+        return withContext(Dispatchers.IO) { AutoBackup.write(getApplication<Application>(), uri, json) }
+    }
+
+    /** Restaura o último backup automático da pasta escolhida. */
+    suspend fun restoreAutoBackup(): Boolean {
+        val uri = _state.value.settings.backupUri
+        if (uri.isEmpty()) return false
+        val json = withContext(Dispatchers.IO) { AutoBackup.readLatest(getApplication<Application>(), uri) } ?: return false
+        return import(json)
+    }
 
     fun import(json: String): Boolean {
         val next = store.import(json, _state.value) ?: return false

@@ -45,6 +45,11 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -129,6 +134,8 @@ fun HomeScreen(
     onDrop: () -> Unit,
     onIconSwipeUp: ((String) -> Unit)?,
     dockDetach: GridDetach,
+    /** Pilha → widget mostrado agora (para configurar/arrastar o certo). */
+    stackCurrent: HashMap<String, Int>,
     today: @Composable () -> Unit,
 ) {
     val s = state.settings
@@ -275,8 +282,13 @@ fun HomeScreen(
                             if (!dragging && (c.position - down.position).getDistance() > viewConfiguration.touchSlop) {
                                 dragging = true
                                 pressedId = null
-                                val snap = if (Ids.isWidget(item.id)) {
-                                    runCatching { widgetViews[Ids.widgetId(item.id)]?.drawToBitmap()?.asImageBitmap() }.getOrNull()
+                                val wid = when {
+                                    Ids.isWidget(item.id) -> Ids.widgetId(item.id)
+                                    Ids.isStack(item.id) -> stackCurrent[Ids.raw(item.id)] ?: state.stacks[Ids.raw(item.id)]?.firstOrNull() ?: -1
+                                    else -> -1
+                                }
+                                val snap = if (wid >= 0) {
+                                    runCatching { widgetViews[wid]?.drawToBitmap()?.asImageBitmap() }.getOrNull()
                                 } else null
                                 drag.start(
                                     item, DragSource.Home, drag.area.topLeft + c.position, grab,
@@ -327,6 +339,7 @@ fun HomeScreen(
                             vm = vm,
                             widgets = widgets,
                             widgetViews = widgetViews,
+                            stackCurrent = stackCurrent,
                             drag = drag,
                             pressedId = pressedId,
                             resizingId = resizingId,
@@ -427,6 +440,7 @@ private fun CellGrid(
     vm: LauncherViewModel,
     widgets: WidgetController,
     widgetViews: HashMap<Int, View>,
+    stackCurrent: HashMap<String, Int>,
     drag: HomeDragState,
     pressedId: String?,
     resizingId: String?,
@@ -502,6 +516,9 @@ private fun CellGrid(
                         item.id == Ids.CLOCK -> ClockWidget(s.clock24h, ch * item.h)
                         item.id == Ids.SEARCH -> SearchWidget()
                         Ids.isWidget(item.id) -> WidgetCell(Ids.widgetId(item.id), widgets, widgetViews)
+                        Ids.isStack(item.id) -> state.stacks[Ids.raw(item.id)]?.let { ids ->
+                            StackCell(Ids.raw(item.id), ids, widgets, widgetViews, stackCurrent)
+                        }
                     }
                     if (resizingId == item.id) {
                         ResizeFrame(item, cw, ch, cols, rows) { w, h, done -> vm.resizeHome(item.id, w, h, persist = done) }
@@ -668,7 +685,8 @@ private fun Dock(
         DockStyle.Transparent -> SurfaceKind.None
     }
     val iconSize = (s.iconSizeDp * s.dockIconScale / 100f).dp
-    val cellH = iconSize + (if (s.dockLabels) 24.dp else 6.dp)
+    // Altura exata do ícone (+ nome): nada fica cortado nem desalinhado
+    val cellH = iconSize + 8.dp + (if (s.dockLabels) 20.dp else 0.dp)
     val count = state.dock.size.coerceAtLeast(1)
     val highlight by animateFloatAsState(if (drag.overDock) 1.06f else 1f, spring(stiffness = 600f), label = "dockHi")
 
@@ -698,20 +716,131 @@ private fun Dock(
                 val gridMod = if (s.dockShape == DockShape.Pill) {
                     Modifier.width((iconSize + 22.dp) * count).height(cellH)
                 } else Modifier.fillMaxWidth().height(cellH)
-                ReorderableGrid(
-                    items = state.dock,
-                    columns = count,
-                    gridState = rememberLazyGridState(),
-                    scrollEnabled = false,
-                    modifier = gridMod,
-                    onMove = vm::moveDock,
-                    onDragFinished = vm::commit,
-                    onTap = onOpen,
-                    onLongPress = { id, b -> onItemMenu(id, true, b) },
-                    onSwipeUp = onSwipeUp,
-                    detach = detach,
-                ) { id, _, _ ->
-                    ItemTile(id, env, iconSize, showLabel = s.dockLabels)
+                BoxWithConstraints(gridMod) {
+                    // Muitos apps ou ícone grande: diminui o ícone para caber, em vez de cortar
+                    val fit = minOf(iconSize, maxWidth / count - 8.dp).coerceAtLeast(28.dp)
+                    ReorderableGrid(
+                        items = state.dock,
+                        columns = count,
+                        gridState = rememberLazyGridState(),
+                        scrollEnabled = false,
+                        modifier = Modifier.fillMaxSize(),
+                        onMove = vm::moveDock,
+                        onDragFinished = vm::commit,
+                        onTap = onOpen,
+                        onLongPress = { id, b -> onItemMenu(id, true, b) },
+                        onSwipeUp = onSwipeUp,
+                        detach = detach,
+                    ) { id, _, _ ->
+                        Box(Modifier.fillMaxWidth().height(cellH), contentAlignment = Alignment.Center) {
+                            ItemTile(id, env, fit, showLabel = s.dockLabels, compact = true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Pilha de widgets: vários widgets no mesmo espaço; desliza para cima/baixo para trocar.
+ * O gesto é lido antes do widget (passe Initial), então funciona até em widgets que são botões.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StackCell(
+    stackId: String,
+    ids: List<Int>,
+    widgets: WidgetController,
+    views: HashMap<Int, View>,
+    current: HashMap<String, Int>,
+) {
+    val pager = rememberPagerState { ids.size }
+    val scope = rememberCoroutineScope()
+    val curIds by rememberUpdatedState(ids)
+    LaunchedEffect(pager, ids) {
+        snapshotFlow { pager.currentPage }.collect { p -> curIds.getOrNull(p)?.let { current[stackId] = it } }
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .pointerInput(ids.size) {
+                if (ids.size < 2) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+                    var total = Offset.Zero
+                    var dragging = false
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) break
+                        // Segurou e começou a arrastar o widget inteiro: não é com a pilha
+                        if (!dragging && c.isConsumed) return@awaitEachGesture
+                        val d = c.positionChange()
+                        tracker.addPosition(c.uptimeMillis, c.position)
+                        if (!dragging) {
+                            total += d
+                            val slop = viewConfiguration.touchSlop
+                            if (abs(total.y) > slop && abs(total.y) > abs(total.x) * 1.2f) dragging = true
+                            else if (abs(total.x) > slop) return@awaitEachGesture
+                        }
+                        if (dragging) {
+                            c.consume()
+                            pager.dispatchRawDelta(-d.y)
+                        }
+                    }
+                    if (dragging) {
+                        val v = tracker.calculateVelocity().y
+                        val pos = pager.currentPage + pager.currentPageOffsetFraction
+                        val target = when {
+                            v < -500f -> kotlin.math.ceil(pos).toInt()
+                            v > 500f -> kotlin.math.floor(pos).toInt()
+                            else -> pos.roundToInt()
+                        }.coerceIn(0, curIds.size - 1)
+                        scope.launch { pager.animateScrollToPage(target, animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f)) }
+                    }
+                }
+            }
+    ) {
+        VerticalPager(
+            state = pager,
+            userScrollEnabled = false,
+            beyondViewportPageCount = 1,
+            key = { p -> ids.getOrElse(p) { p } },
+            modifier = Modifier.fillMaxSize(),
+        ) { p ->
+            val wid = ids.getOrNull(p)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val off = ((pager.currentPage - p) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
+                        val a = off.absoluteValue
+                        alpha = 1f - 0.6f * a
+                        val sc = 1f - 0.1f * a
+                        scaleX = sc; scaleY = sc
+                    }
+            ) {
+                if (wid != null) WidgetCell(wid, widgets, views)
+            }
+        }
+        if (ids.size > 1) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp),
+            ) {
+                repeat(ids.size) { i ->
+                    val sel = pager.currentPage == i
+                    val h by animateDpAsState(if (sel) 14.dp else 5.dp, spring(stiffness = 600f), label = "stackDot")
+                    Box(
+                        Modifier
+                            .size(width = 5.dp, height = h)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = if (sel) 0.9f else 0.4f))
+                    )
                 }
             }
         }

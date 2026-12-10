@@ -19,6 +19,7 @@ class Store(context: Context) {
         val hidden: Set<String>,
         val tabs: List<DrawerTab>,
         val overrides: Map<String, IconOverride>,
+        val stacks: Map<String, List<Int>>,
         val firstRun: Boolean,
     )
 
@@ -45,6 +46,7 @@ class Store(context: Context) {
             hidden = strings(prefs.getString("hidden", "[]")).toSet(),
             tabs = tabsFrom(JSONArray(prefs.getString("tabs", "[]") ?: "[]")),
             overrides = overridesFrom(JSONObject(prefs.getString("overrides", "{}") ?: "{}")),
+            stacks = stacksFrom(prefs.getString("stacks", "{}")),
             firstRun = firstRun,
         )
     }
@@ -93,6 +95,7 @@ class Store(context: Context) {
             .putString("hidden", JSONArray(s.hidden.toList()).toString())
             .putString("tabs", tabsJson(s.tabs).toString())
             .putString("overrides", overridesJson(s.overrides).toString())
+            .putString("stacks", stacksJson(s.stacks).toString())
             .apply()
     }
 
@@ -107,7 +110,7 @@ class Store(context: Context) {
         if (fullBackup) {
             o.put("drawer", JSONArray(s.drawer))
             o.put("dock", JSONArray(s.dock))
-            o.put("homeItems", homeJson(s.home.filterNot { Ids.isWidget(it.id) }))
+            o.put("homeItems", homeJson(s.home.filterNot { Ids.isHostWidget(it.id) }))
             o.put("pageCount", s.pageCount)
             o.put("folders", foldersJson(s.folders))
             o.put("hidden", JSONArray(s.hidden.toList()))
@@ -122,14 +125,16 @@ class Store(context: Context) {
         val o = JSONObject(json)
         val type = o.optString("type")
         if (type != "frosthome-theme" && type != "frosthome-backup") return null
+        // O backup automático é deste aparelho (pasta escolhida aqui): não vem do arquivo
         val settings = settingsFrom(o.optJSONObject("settings") ?: JSONObject())
+            .copy(autoBackup = current.settings.autoBackup, backupUri = current.settings.backupUri)
         if (type == "frosthome-theme") return current.copy(settings = settings)
-        val keptWidgets = current.home.filter { Ids.isWidget(it.id) }
+        val keptWidgets = current.home.filter { Ids.isHostWidget(it.id) }
         current.copy(
             settings = settings,
             drawer = o.optJSONArray("drawer")?.let { strings(it.toString()) } ?: current.drawer,
             dock = o.optJSONArray("dock")?.let { strings(it.toString()) } ?: current.dock,
-            home = (o.optJSONArray("homeItems")?.let(::homeFrom) ?: current.home.filterNot { Ids.isWidget(it.id) }) + keptWidgets,
+            home = (o.optJSONArray("homeItems")?.let(::homeFrom) ?: current.home.filterNot { Ids.isHostWidget(it.id) }) + keptWidgets,
             pageCount = o.optInt("pageCount", current.pageCount).coerceAtLeast(1),
             folders = o.optJSONArray("folders")?.let(::foldersFrom) ?: current.folders,
             hidden = o.optJSONArray("hidden")?.let { strings(it.toString()).toSet() } ?: current.hidden,
@@ -158,9 +163,24 @@ class Store(context: Context) {
 
     private fun foldersJson(f: Map<String, Folder>) = JSONArray().apply {
         f.values.forEach { x ->
-            put(JSONObject().put("id", x.id).put("name", x.name).put("shape", x.shape.name).put("style", x.style.name).put("apps", JSONArray(x.apps)))
+            put(
+                JSONObject().put("id", x.id).put("name", x.name).put("shape", x.shape.name).put("style", x.style.name)
+                    .put("apps", JSONArray(x.apps)).put("locked", x.locked)
+            )
         }
     }
+
+    private fun stacksJson(m: Map<String, List<Int>>) = JSONObject().apply {
+        m.forEach { (k, v) -> put(k, JSONArray(v)) }
+    }
+
+    private fun stacksFrom(json: String?): Map<String, List<Int>> = runCatching {
+        val o = JSONObject(json ?: "{}")
+        o.keys().asSequence().associateWith { k ->
+            val a = o.getJSONArray(k)
+            List(a.length()) { a.getInt(it) }
+        }.filterValues { it.isNotEmpty() }
+    }.getOrDefault(emptyMap())
 
     private fun foldersFrom(a: JSONArray): Map<String, Folder> = (0 until a.length()).mapNotNull { i ->
         runCatching {
@@ -171,6 +191,7 @@ class Store(context: Context) {
                 shape = enumOr(o.optString("shape"), FolderShape.Squircle),
                 style = enumOr(o.optString("style"), FolderStyle.Grid2),
                 apps = strings(o.optJSONArray("apps")?.toString()),
+                locked = o.optBoolean("locked", false),
             )
         }.getOrNull()
     }.associateBy { it.id }
@@ -216,6 +237,12 @@ class Store(context: Context) {
         put("glassOpacity", st.glassOpacity.name)
         put("blurTint", st.blurTint.name)
         put("blurDensity", st.blurDensity)
+        put("tintSchedule", st.tintSchedule.name)
+        put("dayStart", st.dayStart)
+        put("nightStart", st.nightStart)
+        put("privateApps", JSONArray(st.privateApps.toList()))
+        put("autoBackup", st.autoBackup)
+        put("backupUri", st.backupUri)
         put("drawerBlur", st.drawerBlur)
         put("folderBlur", st.folderBlur)
         put("infinitePages", st.infinitePages)
@@ -342,6 +369,12 @@ class Store(context: Context) {
             dockStyle = enumOr(o.optString("dockStyle").let { if (it == "Solid") "Blur" else it }, d.dockStyle),
             blurTint = enumOr(o.optString("blurTint"), d.blurTint),
             blurDensity = o.optInt("blurDensity", d.blurDensity),
+            tintSchedule = enumOr(o.optString("tintSchedule"), d.tintSchedule),
+            dayStart = o.optInt("dayStart", d.dayStart),
+            nightStart = o.optInt("nightStart", d.nightStart),
+            privateApps = strings(o.optJSONArray("privateApps")?.toString()).toSet(),
+            autoBackup = o.optBoolean("autoBackup", d.autoBackup),
+            backupUri = o.optString("backupUri", d.backupUri),
             dockShape = enumOr(o.optString("dockShape"), d.dockShape),
             dockMaxIcons = o.optInt("dockMaxIcons", d.dockMaxIcons),
             dockCorner = o.optInt("dockCorner", d.dockCorner),

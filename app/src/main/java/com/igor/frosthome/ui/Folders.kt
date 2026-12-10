@@ -19,6 +19,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.border
@@ -87,8 +89,26 @@ fun ColumnScope.FolderContent(
     onOpen: (String, Rect) -> Unit,
     onItemMenu: (String, Rect) -> Unit,
     onDissolve: () -> Unit,
+    /** Arrastar um app para fora da pasta (para a tela inicial ou o dock). */
+    dragOut: GridDetach? = null,
 ) {
     val st = state.settings
+    // Área da grade na janela: arrastar para fora dela (com folga) tira o app da pasta
+    val gridRect = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val margin = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
+    val detach = remember(dragOut, margin) {
+        dragOut?.let { out ->
+            object : GridDetach {
+                override fun shouldDetach(id: String, window: Offset): Boolean {
+                    val g = gridRect[0]
+                    return g.width > 0f && !g.inflate(margin).contains(window)
+                }
+                override fun onDetach(id: String, window: Offset, size: IntSize, grab: Offset) = out.onDetach(id, window, size, grab)
+                override fun onMove(window: Offset) = out.onMove(window)
+                override fun onDrop(window: Offset) = out.onDrop(window)
+            }
+        }
+    }
     var name by remember(folder.id) { mutableStateOf(folder.name) }
     var showLook by remember(folder.id) { mutableStateOf(false) }
     var adding by remember(folder.id) { mutableStateOf(false) }
@@ -141,12 +161,16 @@ fun ColumnScope.FolderContent(
         items = folder.apps.map(Ids::app),
         columns = st.folderColumns,
         gridState = rememberLazyGridState(),
-        modifier = Modifier.fillMaxWidth().heightIn(max = maxGridHeight),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxGridHeight)
+            .onGloballyPositioned { gridRect[0] = it.boundsInWindow() },
         verticalSpacing = 16.dp,
         onMove = { f, t -> vm.moveInFolder(folder.id, f, t) },
         onDragFinished = vm::commit,
         onTap = onOpen,
         onLongPress = onItemMenu,
+        detach = detach,
     ) { id, _, _ ->
         ItemTile(id, env, if (st.folderColumns >= 5) 46.dp else 52.dp, showLabel = true)
     }
@@ -187,6 +211,13 @@ fun ColumnScope.FolderContent(
         )
     }
 
+    if (!adding && dragOut != null) {
+        Text(
+            "Segure e arraste um app para fora para levá-lo à tela inicial ou ao dock",
+            color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        )
+    }
     Spacer(Modifier.height(8.dp))
     TextButton(onClick = onDissolve, modifier = Modifier.align(Alignment.CenterHorizontally)) {
         Text("Desfazer pasta", color = Color(0xFFFF9C9C))

@@ -129,6 +129,7 @@ import com.igor.frosthome.data.LeftPage
 import com.igor.frosthome.data.ReturnAnimation
 import com.igor.frosthome.data.OpenAnimation
 import com.igor.frosthome.data.OpenTint
+import com.igor.frosthome.data.TintSchedule
 import com.igor.frosthome.data.PageTransition
 import com.igor.frosthome.data.Parallax
 import com.igor.frosthome.data.ScreenTime
@@ -213,7 +214,7 @@ fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> U
                     Page.Gestures -> SubPage(p.title, back) { gestures(state, vm) }
                     Page.Notifications -> NotificationsPage(state, back)
                     Page.Privacy -> SubPage(p.title, back) { privacy(state, vm) }
-                    Page.Backup -> SubPage(p.title, back) { backup(vm) }
+                    Page.Backup -> SubPage(p.title, back) { backup(state, vm) }
                     Page.System -> SubPage(p.title, back) { system() }
                 }
             }
@@ -388,8 +389,24 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
             ThemeColors.entries.forEach { c -> ColorSwatch(c, s.themeColors == c) { vm.updateSettings { it.copy(themeColors = c) } } }
         }
         // Tom e intensidade: valem para o Vidro fosco, o Desfoque e os painéis por cima dos apps
-        ChoiceRow("Tom do vidro", "Claro deixa os painéis esbranquiçados; Escuro, escurecidos") {
-            OpenTint.entries.forEach { t -> Chip(s.blurTint == t, t.label) { vm.updateSettings { it.copy(blurTint = t) } } }
+        ChoiceRow("Trocar o tom automaticamente", "Vidro claro de dia e escuro à noite") {
+            TintSchedule.entries.forEach { t -> Chip(s.tintSchedule == t, t.label) { vm.updateSettings { it.copy(tintSchedule = t) } } }
+        }
+        when (s.tintSchedule) {
+            TintSchedule.Manual -> ChoiceRow("Tom do vidro", "Claro deixa os painéis esbranquiçados; Escuro, escurecidos") {
+                OpenTint.entries.forEach { t -> Chip(s.blurTint == t, t.label) { vm.updateSettings { it.copy(blurTint = t) } } }
+            }
+            TintSchedule.Time -> {
+                val context = LocalContext.current
+                NavRow("Claro a partir de", hhmm(s.dayStart)) {
+                    TimePickerDialog(context, { _, h, m -> vm.updateSettings { it.copy(dayStart = h * 60 + m) } }, s.dayStart / 60, s.dayStart % 60, true).show()
+                }
+                NavRow("Escuro a partir de", hhmm(s.nightStart)) {
+                    TimePickerDialog(context, { _, h, m -> vm.updateSettings { it.copy(nightStart = h * 60 + m) } }, s.nightStart / 60, s.nightStart % 60, true).show()
+                }
+                Hint("O véu ao abrir apps também acompanha o horário.")
+            }
+            TintSchedule.System -> Hint("Segue o modo escuro do aparelho (inclusive se ele liga sozinho ao anoitecer).")
         }
         SliderRow("Intensidade do vidro", "${s.blurDensity}%", s.blurDensity.toFloat(), 0f..100f) { v ->
             vm.updateSettings { it.copy(blurDensity = v.roundToInt()) }
@@ -625,6 +642,23 @@ private fun SectionScope.privacy(state: LauncherState, vm: LauncherViewModel) {
             }
         }
     }
+    group("Apps protegidos") {
+        val context = LocalContext.current
+        var picking by remember { mutableStateOf(false) }
+        NavRow("Pedir digital para abrir", "${s.privateApps.size} apps protegidos") {
+            val act = context as? Activity
+            // Mexer na lista também pede a digital (senão qualquer um tira a proteção)
+            if (s.privateApps.isNotEmpty() && act != null) SystemActions.authenticate(act, "Apps protegidos") { picking = true }
+            else picking = true
+        }
+        Hint("Pastas também podem ser trancadas: segure a pasta → Trancar com digital. Pasta trancada não mostra os apps no ícone.")
+        if (picking) {
+            AppPickerDialog("Apps protegidos", state.apps.values.toList(), s.privateApps, onDismiss = { picking = false }) { set ->
+                vm.updateSettings { it.copy(privateApps = set) }
+                picking = false
+            }
+        }
+    }
     group("Modo foco") {
         val context = LocalContext.current
         var picking by remember { mutableStateOf(false) }
@@ -656,7 +690,52 @@ private fun SectionScope.privacy(state: LauncherState, vm: LauncherViewModel) {
 
 private fun hhmm(min: Int) = "%02d:%02d".format(min / 60, min % 60)
 
-private fun SectionScope.backup(vm: LauncherViewModel) {
+private fun SectionScope.backup(state: LauncherState, vm: LauncherViewModel) {
+    val s = state.settings
+    group("Backup automático") {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+                vm.updateSettings { it.copy(backupUri = uri.toString(), autoBackup = true) }
+                scope.launch {
+                    val ok = vm.backupNow()
+                    Toast.makeText(context, if (ok) "Backup automático ligado" else "Não foi possível gravar nessa pasta", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        val folderName = remember(s.backupUri) { if (s.backupUri.isEmpty()) null else com.igor.frosthome.data.AutoBackup.folderName(context, s.backupUri) }
+        var last by remember { mutableStateOf(com.igor.frosthome.data.AutoBackup.lastTime(context)) }
+        SwitchRow("Backup automático", "Salva o layout sozinho a cada mudança e uma cópia por dia (guarda 7 dias)", s.autoBackup) { b ->
+            if (b && s.backupUri.isEmpty()) pickFolder.launch(null)
+            else vm.updateSettings { it.copy(autoBackup = b) }
+        }
+        NavRow("Pasta do backup", folderName ?: "Escolher pasta (ex.: Documentos ou uma pasta sincronizada com o Drive)") { pickFolder.launch(null) }
+        if (s.backupUri.isNotEmpty()) {
+            NavRow(
+                "Fazer backup agora",
+                if (last > 0) "Último: " + SimpleDateFormat("dd/MM 'às' HH:mm", Locale("pt", "BR")).format(Date(last)) else "Ainda não foi feito",
+            ) {
+                scope.launch {
+                    val ok = vm.backupNow()
+                    last = com.igor.frosthome.data.AutoBackup.lastTime(context)
+                    Toast.makeText(context, if (ok) "Backup salvo" else "Não foi possível salvar — escolha a pasta de novo", Toast.LENGTH_SHORT).show()
+                }
+            }
+            NavRow("Restaurar o último backup automático", "Volta páginas, pastas, abas, dock e visual") {
+                scope.launch {
+                    val ok = vm.restoreAutoBackup()
+                    Toast.makeText(context, if (ok) "Backup restaurado!" else "Nenhum backup encontrado na pasta", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        Hint("Os widgets não entram no backup (são ligados a este aparelho). Num celular novo, escolha a mesma pasta e toque em Restaurar.")
+    }
     group("Exportar") {
         val context = LocalContext.current
         var pending by remember { mutableStateOf("") }

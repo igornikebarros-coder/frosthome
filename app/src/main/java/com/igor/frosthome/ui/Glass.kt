@@ -15,7 +15,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,6 +102,22 @@ fun frostColorScheme(colors: ThemeColors, dark: Boolean): ColorScheme {
 @Composable
 fun FrostTheme(settings: Settings, content: @Composable () -> Unit) {
     val scheme = frostColorScheme(settings.themeColors, dark = true)
+    // Tom do vidro: manual, pelo horário (claro de dia, escuro à noite) ou igual ao modo do sistema
+    val systemDark = isSystemInDarkTheme()
+    var minute by remember { mutableIntStateOf(nowMinute()) }
+    if (settings.tintSchedule == com.igor.frosthome.data.TintSchedule.Time) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                minute = nowMinute()
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
+    }
+    val dark = when (settings.tintSchedule) {
+        com.igor.frosthome.data.TintSchedule.Manual -> settings.blurTint == com.igor.frosthome.data.OpenTint.Dark
+        com.igor.frosthome.data.TintSchedule.System -> systemDark
+        com.igor.frosthome.data.TintSchedule.Time -> settings.isNightAt(minute)
+    }
     val palette = Palette(
         style = settings.uiStyle,
         accent = scheme.primary,
@@ -106,12 +126,16 @@ fun FrostTheme(settings: Settings, content: @Composable () -> Unit) {
         liquid = settings.liquidParams(),
         liquidTouch = settings.liquidTouch,
         glassAlpha = settings.glassOpacity.factor,
-        blurDark = settings.blurTint == com.igor.frosthome.data.OpenTint.Dark,
+        blurDark = dark,
         blurDensity = settings.blurDensity / 100f,
     )
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalPalette provides palette, content = content)
     }
+}
+
+private fun nowMinute(): Int = java.util.Calendar.getInstance().let {
+    it.get(java.util.Calendar.HOUR_OF_DAY) * 60 + it.get(java.util.Calendar.MINUTE)
 }
 
 /** Tema da tela de Ajustes: Material 3 normal, acompanha modo claro/escuro do sistema. */

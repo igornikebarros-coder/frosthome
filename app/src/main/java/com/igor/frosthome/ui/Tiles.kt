@@ -58,6 +58,8 @@ data class TileEnv(
     val badgeStyle: BadgeStyle,
     /** Apps bloqueados pelo modo foco (aparecem apagados com cadeado). */
     val locked: Set<String> = emptySet(),
+    /** Apps que pedem digital para abrir (cadeado pequeno). */
+    val privateApps: Set<String> = emptySet(),
 ) {
     fun badgeForApp(app: AppInfo): Int = badges[app.packageName] ?: 0
     fun badgeForFolder(f: Folder): Int =
@@ -73,19 +75,25 @@ fun ItemTile(
     showLabel: Boolean,
     selected: Boolean = false,
     selectionMode: Boolean = false,
+    /** Sem espaço extra em cima (dock): o ícone fica centralizado. */
+    compact: Boolean = false,
 ) {
+    val pad = if (compact) Modifier.padding(4.dp) else Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)
     if (Ids.isFolder(id)) {
         val folder = env.folders[Ids.raw(id)] ?: return
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-            Box(Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)) {
+            Box(pad) {
                 FolderIcon(folder, env.apps, iconSize)
                 Badge(env.badgeForFolder(folder), env.badgeStyle, Modifier.align(Alignment.TopEnd))
             }
-            if (showLabel) Label(folder.name)
+            if (showLabel) Label(folder.name, compact)
         }
     } else {
         val app = env.apps[Ids.raw(id)] ?: return
-        AppTile(app, iconSize, showLabel, selected, selectionMode, env.badgeForApp(app), env.badgeStyle, app.key in env.locked)
+        AppTile(
+            app, iconSize, showLabel, selected, selectionMode, env.badgeForApp(app), env.badgeStyle,
+            locked = app.key in env.locked, isPrivate = app.key in env.privateApps, compact = compact,
+        )
     }
 }
 
@@ -99,13 +107,15 @@ fun AppTile(
     badge: Int = 0,
     badgeStyle: BadgeStyle = BadgeStyle.Off,
     locked: Boolean = false,
+    isPrivate: Boolean = false,
+    compact: Boolean = false,
 ) {
     val dim by animateFloatAsState(if ((selectionMode && !selected) || locked) 0.45f else 1f, label = "dim")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = dim },
     ) {
-        Box(Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)) {
+        Box(if (compact) Modifier.padding(4.dp) else Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)) {
             Image(app.icon, contentDescription = app.label, modifier = Modifier.size(iconSize))
             if (selectionMode) {
                 Box(
@@ -132,10 +142,25 @@ fun AppTile(
                 ) { Icon(Icons.Filled.Lock, "Bloqueado pelo modo foco", tint = Color.White, modifier = Modifier.size(12.dp)) }
             } else {
                 Badge(badge, badgeStyle, Modifier.align(Alignment.TopEnd))
+                if (isPrivate) PrivateMark(Modifier.align(Alignment.BottomEnd))
             }
         }
-        if (showLabel) Label(app.label)
+        if (showLabel) Label(app.label, compact)
     }
+}
+
+/** Cadeado pequeno: app/pasta protegido pela digital. */
+@Composable
+fun PrivateMark(modifier: Modifier = Modifier) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .offset(x = 3.dp, y = 3.dp)
+            .size(17.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f))
+            .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
+    ) { Icon(Icons.Filled.Lock, "Protegido", tint = Color.White, modifier = Modifier.size(10.dp)) }
 }
 
 /** Contador de notificações no canto do ícone. */
@@ -184,6 +209,11 @@ fun FolderIcon(folder: Folder, apps: Map<String, AppInfo>, size: Dp) {
         // Ícones pequenos não refratam o fundo (seria um shader por ícone a cada quadro ao rolar)
         modifier = Modifier.size(size).glass(shape, strength = 1.3f, sampleBackdrop = false),
     ) {
+        // Pasta trancada não mostra o que tem dentro
+        if (folder.locked) {
+            Icon(Icons.Filled.Lock, "Pasta trancada", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(size * 0.38f))
+            return@Box
+        }
         when (folder.style) {
             FolderStyle.Grid2 -> MiniGrid(icons.take(4), 2, size)
             FolderStyle.Grid3 -> MiniGrid(icons.take(9), 3, size)
@@ -274,7 +304,7 @@ private fun MiniSingle(icons: List<AppInfo>, size: Dp) {
 }
 
 @Composable
-fun Label(text: String) {
+fun Label(text: String, compact: Boolean = false) {
     Text(
         text,
         style = if (LocalPlainLabels.current || LocalOverlay.current) PlainLabelStyle else LabelStyle,
@@ -282,7 +312,7 @@ fun Label(text: String) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Center,
-        modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp).fillMaxWidth(),
+        modifier = Modifier.padding(top = if (compact) 2.dp else 6.dp, start = 2.dp, end = 2.dp).fillMaxWidth(),
     )
 }
 
