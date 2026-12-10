@@ -77,7 +77,7 @@ fun ItemTile(
     if (Ids.isFolder(id)) {
         val folder = env.folders[Ids.raw(id)] ?: return
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-            Box {
+            Box(Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)) {
                 FolderIcon(folder, env.apps, iconSize)
                 Badge(env.badgeForFolder(folder), env.badgeStyle, Modifier.align(Alignment.TopEnd))
             }
@@ -105,7 +105,7 @@ fun AppTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = dim },
     ) {
-        Box {
+        Box(Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)) {
             Image(app.icon, contentDescription = app.label, modifier = Modifier.size(iconSize))
             if (selectionMode) {
                 Box(
