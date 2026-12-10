@@ -79,7 +79,7 @@ class HomeDragState {
         val fx = ((finger.x - area.left) / cw).toInt()
         val fy = ((finger.y - area.top) / ch).toInt()
         val under = HomeGrid.itemAt(items, page, fx, fy, exclude = it.id)
-        if (Ids.isApp(it.id) && under != null && Ids.isIcon(under.id)) {
+        if (Ids.isApp(it.id) && under != null && (Ids.isApp(under.id) || Ids.isFolder(under.id))) {
             mergeTarget = under.id
             target = null
             return

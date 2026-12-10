@@ -472,7 +472,7 @@ private fun searchApps(state: LauncherState, query: String, focusActive: Boolean
 /** Busca universal: apps, calculadora, contatos, ajustes do sistema e web. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SearchResults(
+internal fun SearchResults(
     state: LauncherState,
     env: TileEnv,
     query: String,

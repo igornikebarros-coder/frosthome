@@ -20,6 +20,7 @@ class Store(context: Context) {
         val tabs: List<DrawerTab>,
         val overrides: Map<String, IconOverride>,
         val stacks: Map<String, List<Int>>,
+        val pairs: Map<String, Pair<String, String>>,
         val firstRun: Boolean,
     )
 
@@ -47,6 +48,7 @@ class Store(context: Context) {
             tabs = tabsFrom(JSONArray(prefs.getString("tabs", "[]") ?: "[]")),
             overrides = overridesFrom(JSONObject(prefs.getString("overrides", "{}") ?: "{}")),
             stacks = stacksFrom(prefs.getString("stacks", "{}")),
+            pairs = pairsFrom(prefs.getString("pairs", "{}")),
             firstRun = firstRun,
         )
     }
@@ -96,6 +98,7 @@ class Store(context: Context) {
             .putString("tabs", tabsJson(s.tabs).toString())
             .putString("overrides", overridesJson(s.overrides).toString())
             .putString("stacks", stacksJson(s.stacks).toString())
+            .putString("pairs", pairsJson(s.pairs).toString())
             .apply()
     }
 
@@ -116,6 +119,7 @@ class Store(context: Context) {
             o.put("hidden", JSONArray(s.hidden.toList()))
             o.put("tabs", tabsJson(s.tabs))
             o.put("overrides", overridesJson(s.overrides.mapValues { it.value.copy(image = null) }))
+            o.put("pairs", pairsJson(s.pairs))
         }
         return o.toString(2)
     }
@@ -141,6 +145,7 @@ class Store(context: Context) {
             home = (o.optJSONArray("homeItems")?.let(::homeFrom) ?: current.home.filterNot { Ids.isHostWidget(it.id) }) + keptWidgets,
             pageCount = o.optInt("pageCount", current.pageCount).coerceAtLeast(1),
             folders = o.optJSONArray("folders")?.let(::foldersFrom) ?: current.folders,
+            pairs = o.optJSONObject("pairs")?.let { pairsFrom(it.toString()) } ?: current.pairs,
             hidden = o.optJSONArray("hidden")?.let { strings(it.toString()).toSet() } ?: current.hidden,
             tabs = o.optJSONArray("tabs")?.let(::tabsFrom) ?: current.tabs,
             overrides = o.optJSONObject("overrides")?.let(::overridesFrom) ?: current.overrides,
@@ -173,6 +178,18 @@ class Store(context: Context) {
             )
         }
     }
+
+    private fun pairsJson(m: Map<String, Pair<String, String>>) = JSONObject().apply {
+        m.forEach { (k, v) -> put(k, JSONArray(listOf(v.first, v.second))) }
+    }
+
+    private fun pairsFrom(json: String?): Map<String, Pair<String, String>> = runCatching {
+        val o = JSONObject(json ?: "{}")
+        o.keys().asSequence().mapNotNull { k ->
+            val a = o.getJSONArray(k)
+            if (a.length() == 2) k to (a.getString(0) to a.getString(1)) else null
+        }.toMap()
+    }.getOrDefault(emptyMap())
 
     private fun stacksJson(m: Map<String, List<Int>>) = JSONObject().apply {
         m.forEach { (k, v) -> put(k, JSONArray(v)) }
@@ -251,6 +268,13 @@ class Store(context: Context) {
         put("googleName", st.googleName)
         put("googleDrive", st.googleDrive)
         put("googleGmail", st.googleGmail)
+        put("liveWallpaper", st.liveWallpaper)
+        put("liveScene", st.liveScene.name)
+        put("liveSeed", st.liveSeed)
+        put("liveWeather", st.liveWeather)
+        put("liveLock", st.liveLock)
+        put("oneHandSwipe", st.oneHandSwipe)
+        put("iconGestures", JSONObject(st.iconGestures as Map<*, *>))
         put("drawerBlur", st.drawerBlur)
         put("folderBlur", st.folderBlur)
         put("infinitePages", st.infinitePages)
@@ -391,6 +415,13 @@ class Store(context: Context) {
             googleName = o.optString("googleName", d.googleName),
             googleDrive = o.optBoolean("googleDrive", d.googleDrive),
             googleGmail = o.optBoolean("googleGmail", d.googleGmail),
+            liveWallpaper = o.optBoolean("liveWallpaper", d.liveWallpaper),
+            liveScene = enumOr(o.optString("liveScene"), d.liveScene),
+            liveSeed = o.optInt("liveSeed", d.liveSeed),
+            liveWeather = o.optBoolean("liveWeather", d.liveWeather),
+            liveLock = o.optBoolean("liveLock", d.liveLock),
+            oneHandSwipe = o.optBoolean("oneHandSwipe", d.oneHandSwipe),
+            iconGestures = o.optJSONObject("iconGestures")?.let { g -> g.keys().asSequence().associateWith { g.optString(it) } } ?: d.iconGestures,
             dockShape = enumOr(o.optString("dockShape"), d.dockShape),
             dockMaxIcons = o.optInt("dockMaxIcons", d.dockMaxIcons),
             dockCorner = o.optInt("dockCorner", d.dockCorner),

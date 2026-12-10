@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "FrostHome"
+rootProject.name = "Nimbus"
 include(":app")

@@ -44,7 +44,7 @@ fun GoogleFeedPage(feed: GoogleFeed?, onSettings: () -> Unit) {
             Text(
                 "O Google só mostra o feed em launchers autorizadas. Para funcionar aqui, instale um app " +
                     "\"ponte\" do feed (bridge), como os usados pela Lawnchair, e mantenha o app Google atualizado. " +
-                    "A FrostHome encontra a ponte sozinha.",
+                    "O Nimbus encontra a ponte sozinha.",
                 color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp,
             )
             Spacer(Modifier.height(10.dp))

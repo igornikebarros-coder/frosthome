@@ -60,6 +60,8 @@ data class TileEnv(
     val locked: Set<String> = emptySet(),
     /** Apps que pedem digital para abrir (cadeado pequeno). */
     val privateApps: Set<String> = emptySet(),
+    /** Apps em pares. */
+    val pairs: Map<String, Pair<String, String>> = emptyMap(),
 ) {
     fun badgeForApp(app: AppInfo): Int = badges[app.packageName] ?: 0
     fun badgeForFolder(f: Folder): Int =
@@ -79,6 +81,16 @@ fun ItemTile(
     compact: Boolean = false,
 ) {
     val pad = if (compact) Modifier.padding(4.dp) else Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)
+    if (Ids.isPair(id)) {
+        val pair = env.pairs[Ids.raw(id)] ?: return
+        val a = env.apps[pair.first] ?: return
+        val b = env.apps[pair.second] ?: return
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            Box(pad) { PairIcon(a, b, iconSize) }
+            if (showLabel) Label("${a.label.take(8)} | ${b.label.take(8)}", compact)
+        }
+        return
+    }
     if (Ids.isFolder(id)) {
         val folder = env.folders[Ids.raw(id)] ?: return
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -146,6 +158,21 @@ fun AppTile(
             }
         }
         if (showLabel) Label(app.label, compact)
+    }
+}
+
+/** Ícone de par de apps: dois ícones na diagonal, num quadrado de vidro. */
+@Composable
+fun PairIcon(a: AppInfo, b: AppInfo, size: Dp) {
+    Box(
+        Modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.28f))
+            .background(Color.White.copy(alpha = 0.16f))
+            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(size * 0.28f)),
+    ) {
+        Image(a.icon, a.label, modifier = Modifier.size(size * 0.58f).align(Alignment.TopStart).offset(size * 0.06f, size * 0.06f))
+        Image(b.icon, b.label, modifier = Modifier.size(size * 0.58f).align(Alignment.BottomEnd).offset(-size * 0.06f, -size * 0.06f))
     }
 }
 

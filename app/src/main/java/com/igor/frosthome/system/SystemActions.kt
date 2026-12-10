@@ -33,6 +33,29 @@ object SystemActions {
         }
     }
 
+    /**
+     * Abre dois apps em tela dividida: o primeiro normal e o segundo "ao lado"
+     * (FLAG_ACTIVITY_LAUNCH_ADJACENT). Em aparelhos que não aceitam, abre só o primeiro.
+     */
+    fun launchPair(context: Context, top: AppInfo, bottom: AppInfo) {
+        launch(context, top)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            runCatching {
+                val i = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    component = bottom.component
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or
+                            Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                    )
+                }
+                context.startActivity(i)
+            }.onFailure {
+                Toast.makeText(context, "Este aparelho não abriu a tela dividida", Toast.LENGTH_SHORT).show()
+            }
+        }, 450)
+    }
+
     fun appInfo(context: Context, app: AppInfo) {
         runCatching {
             context.getSystemService(LauncherApps::class.java)
@@ -80,7 +103,7 @@ object SystemActions {
     }
 
     private fun needAccessibility(context: Context, what: String) {
-        Toast.makeText(context, "Ative \"FrostHome gestos\" em Acessibilidade para $what", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "Ative \"Nimbus gestos\" em Acessibilidade para $what", Toast.LENGTH_LONG).show()
         openAccessibilitySettings(context)
     }
 
@@ -132,7 +155,7 @@ object SystemActions {
         } else {
             Toast.makeText(
                 context,
-                "Ative \"FrostHome gestos\" em Acessibilidade para bloquear com toque duplo",
+                "Ative \"Nimbus gestos\" em Acessibilidade para bloquear com toque duplo",
                 Toast.LENGTH_LONG
             ).show()
             openAccessibilitySettings(context)
@@ -142,6 +165,18 @@ object SystemActions {
     fun openAccessibilitySettings(context: Context) = start(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     fun openHomeSettings(context: Context) = start(context, Intent(Settings.ACTION_HOME_SETTINGS))
     fun openAlarms(context: Context) = start(context, Intent(AlarmClock.ACTION_SHOW_ALARMS))
+    fun openCalendar(context: Context) = start(
+        context,
+        Intent(Intent.ACTION_VIEW, android.provider.CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build()),
+    )
+    /** Abre um app de clima, se houver (Samsung, Google ou o navegador com a previsão). */
+    fun openWeather(context: Context) {
+        val pm = context.packageManager
+        val pkg = listOf("com.sec.android.daemonapp", "com.google.android.apps.weather", "com.miui.weather2")
+            .firstOrNull { pm.getLaunchIntentForPackage(it) != null }
+        if (pkg != null) start(context, pm.getLaunchIntentForPackage(pkg)!!)
+        else webSearch(context, "previsão do tempo")
+    }
     fun pickWallpaper(context: Context) =
         start(context, Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Papel de parede"))
 

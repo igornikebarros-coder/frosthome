@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -121,6 +122,8 @@ import com.igor.frosthome.data.UiStyle
 import com.igor.frosthome.system.AppShortcut
 import com.igor.frosthome.system.NotificationHub
 import com.igor.frosthome.system.Shortcuts
+import com.igor.frosthome.data.Actions
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import com.igor.frosthome.system.SystemActions
 import com.igor.frosthome.widgets.WidgetController
 import kotlinx.coroutines.Dispatchers
@@ -141,6 +144,12 @@ private sealed interface Sheet {
     data class PickFolder(val appKeys: List<String>) : Sheet
     /** Opções de grade da tela inicial (com a tela visível atrás). */
     data object Grid : Sheet
+    /** Escolher o segundo app de um par. */
+    data class PairWith(val first: String) : Sheet
+    /** O que o deslizar para cima no ícone faz. */
+    data class IconGesture(val appKey: String) : Sheet
+    /** Escolher o app que o gesto do ícone abre. */
+    data class IconGestureApp(val appKey: String) : Sheet
     /** Lista de widgets. Com [stackTarget], o widget escolhido entra nessa pilha. */
     data class Widgets(val stackTarget: String? = null) : Sheet
     data object Hidden : Sheet
@@ -216,6 +225,11 @@ fun LauncherRoot(
     var folderGhost by remember { mutableStateOf(false) }
     /** Depois da digital, apps/pastas protegidos abrem sem pedir de novo por um tempinho. */
     var unlockedUntil by remember { mutableLongStateOf(0L) }
+    /** Busca rápida (Spotlight) aberta. */
+    var spotlight by remember { mutableStateOf(false) }
+    /** Modo uma mão: a tela inicial desce para o polegar alcançar o topo. */
+    var oneHand by remember { mutableStateOf(false) }
+    val oneHandShift = animateFloatAsState(if (oneHand) 1f else 0f, spring(dampingRatio = 0.82f, stiffness = 380f), label = "oneHand")
 
     val s = state.settings
     val settings by rememberUpdatedState(s)
@@ -256,8 +270,8 @@ fun LauncherRoot(
     }
 
     // Só muda quando apps/pastas/contadores mudam → reordenar não redesenha todos os ícones
-    val env = remember(state.apps, state.folders, badges, s.badgeStyle, locked, s.privateApps) {
-        TileEnv(state.apps, state.folders, badges, s.badgeStyle, locked, s.privateApps)
+    val env = remember(state.apps, state.folders, badges, s.badgeStyle, locked, s.privateApps, state.pairs) {
+        TileEnv(state.apps, state.folders, badges, s.badgeStyle, locked, s.privateApps, state.pairs)
     }
 
     // ---------- páginas ----------
@@ -328,6 +342,7 @@ fun LauncherRoot(
             withAuth("Abrir ${app.label}") { launchApp(app, bounds) }
             return
         }
+        oneHand = false
         vm.recordLaunch(app.key)
         cameFromApp = true
         popup = null
@@ -386,6 +401,12 @@ fun LauncherRoot(
     }
 
     fun open(id: String, bounds: Rect) {
+        if (Ids.isPair(id)) {
+            val pr = state.pairs[Ids.raw(id)] ?: return
+            val a = state.apps[pr.first]; val b = state.apps[pr.second]
+            if (a != null && b != null) SystemActions.launchPair(context, a, b)
+            return
+        }
         if (Ids.isFolder(id)) {
             val f = state.folders[Ids.raw(id)]
             val origin = if (bounds.isEmpty) null else Offset(bounds.exactCenterX(), bounds.exactCenterY())
@@ -421,13 +442,30 @@ fun LauncherRoot(
             code == "today" -> if (curToday == 1) goToReal(0)
             code == "settings" -> showSettings = true
             code == "focus" -> toggleFocus()
+            code == "spotlight" -> spotlight = true
+            code == "one_hand" -> oneHand = !oneHand
         }
     }
 
     fun iconSwipe(id: String) {
         when {
-            Ids.isFolder(id) -> state.folders[Ids.raw(id)]?.apps?.firstOrNull()?.let { k -> state.apps[k]?.let { launchApp(it, Rect()) } }
-            Ids.isApp(id) -> popup = Popup.Item(id, Where.Home, Rect())
+            Ids.isFolder(id) -> if (settings.iconSwipeUp) state.folders[Ids.raw(id)]?.apps?.firstOrNull()?.let { k -> state.apps[k]?.let { launchApp(it, Rect()) } }
+            Ids.isApp(id) -> {
+                val g = settings.iconGestures[Ids.raw(id)]
+                when {
+                    g == null -> if (settings.iconSwipeUp) popup = Popup.Item(id, Where.Home, Rect())
+                    g.startsWith("sc:") -> {
+                        val (pkg, scId) = g.removePrefix("sc:").split("|", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+                        val app = state.apps[Ids.raw(id)]
+                        scope.launch {
+                            val sc = app?.let { withContext(Dispatchers.IO) { Shortcuts.forApp(context, it) } }
+                                ?.firstOrNull { it.info.id == scId && it.info.`package` == pkg }
+                            if (sc != null) Shortcuts.start(context, sc) else app?.let { launchApp(it, Rect()) }
+                        }
+                    }
+                    else -> perform(g)
+                }
+            }
         }
     }
 
@@ -534,9 +572,20 @@ fun LauncherRoot(
         }
     }
 
+    // Papel de parede vivo: confere a cada minuto se a cena mudou (horário a cada 15 min ou o tempo lá fora)
+    LaunchedEffect(s.liveWallpaper, s.liveScene, s.liveSeed, s.liveWeather, s.liveLock) {
+        if (!s.liveWallpaper) return@LaunchedEffect
+        while (true) {
+            com.igor.frosthome.data.LiveWallpaper.update(context, s)
+            delay(60_000)
+        }
+    }
+
     // Saiu da launcher (tela apagou, abriu app): apps protegidos voltam a pedir digital
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         unlockedUntil = 0L
+        oneHand = false
+        spotlight = false
         // Tela apagou: deixa TUDO no estado final já agora. Assim, ao desbloquear, o primeiro quadro
         // já é a tela inicial pronta — nada aparece "depois" (era isso que fazia a imagem saltar).
         if (!cameFromApp) {
@@ -590,7 +639,7 @@ fun LauncherRoot(
 
     // Desfoque do sistema (só no Vidro fosco)
     val overlayLevel = animateFloatAsState(
-        if ((sheet != null && sheet != Sheet.Grid) || (openFolder != null && folderDragFrom == null) || newFolder != null) 1f else 0f,
+        if ((sheet != null && sheet != Sheet.Grid) || (openFolder != null && folderDragFrom == null) || newFolder != null || spotlight) 1f else 0f,
         animationSpec = tween(280), label = "overlay",
     )
     // Desfoque dos apps (Android 12+): atrás da gaveta e atrás de uma pasta aberta
@@ -679,6 +728,10 @@ fun LauncherRoot(
                                     c.consume()
                                     when {
                                         inDock && dockAction != "drawer" -> if (!fired && total.y < -60.dp.toPx()) { fired = true; perform(dockAction) }
+                                        // Modo uma mão: puxar para baixo perto do rodapé (dock)
+                                        !drawer.isOpen && !draggingDrawer && dy > 0 && settings.oneHandSwipe && down.position.y > size.height * 0.72f ->
+                                            if (!fired) { fired = true; oneHand = !oneHand }
+                                        oneHand && !draggingDrawer && dy < 0 -> if (!fired) { fired = true; oneHand = false }
                                         !drawer.isOpen && !draggingDrawer && dy > 0 -> if (!fired) { fired = true; perform(settings.gesture(Gesture.SwipeDown)) }
                                         !fired -> { draggingDrawer = true; drawer.dragBy(dy) }
                                     }
@@ -726,7 +779,7 @@ fun LauncherRoot(
                             ReturnAnimation.None -> Triple(1f, 1f, 0f)
                         }
                         alpha = (1f - p) * enterAlpha * (if (folderSnapshot != null) 1f - folderLevel.value else 1f)
-                        translationY = enterY
+                        translationY = enterY + oneHandShift.value * size.height * 0.4f
                         val sc = (1f - 0.07f * p) * enterScale
                         scaleX = sc; scaleY = sc
                         // Com a gaveta toda aberta a tela inicial nem é desenhada: sem desfoque à toa
@@ -754,7 +807,7 @@ fun LauncherRoot(
                     onWidgetMenu = { item, b -> popup = Popup.Widget(item, b) },
                     onSearch = { perform("search") },
                     onDrop = { drop() },
-                    onIconSwipeUp = if (s.iconSwipeUp) { id -> iconSwipe(id) } else null,
+                    onIconSwipeUp = if (s.iconSwipeUp || s.iconGestures.isNotEmpty()) { id -> iconSwipe(id) } else null,
                     dockDetach = dockDetach,
                     stackCurrent = stackCurrent,
                     gridGuides = sheet == Sheet.Grid,
@@ -763,6 +816,23 @@ fun LauncherRoot(
                         else TodayPage(state, focusActive, onToggleFocus = { toggleFocus() }, onOpenApp = { launchApp(it, Rect()) })
                     },
                 )
+            }
+        }
+
+        // Modo uma mão: o espaço de cima mostra a hora e um toque volta ao normal
+        if (oneHandShift.value > 0.01f) {
+            Box(
+                contentAlignment = Alignment.BottomCenter,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.4f * oneHandShift.value)
+                    .graphicsLayer { alpha = oneHandShift.value }
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { oneHand = false },
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 18.dp)) {
+                    ClockWidget(s.clock24h, 120.dp)
+                    Text("Toque aqui ou deslize para cima para voltar", style = LabelStyle, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                }
             }
         }
 
@@ -826,6 +896,18 @@ fun LauncherRoot(
         }
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = folderLevel.value }.background(Color.Black.copy(alpha = 0.28f)))
 
+        // ---------- Spotlight ----------
+        SpotlightOverlay(
+            visible = spotlight,
+            state = state,
+            vm = vm,
+            env = env,
+            focusActive = focusActive,
+            onOpen = ::open,
+            onLong = { id, b -> spotlight = false; popup = Popup.Item(id, Where.Drawer, b) },
+            onClose = { spotlight = false },
+        )
+
         // ---------- Pasta aberta ----------
         val folder = openFolder?.let { state.folders[it] }
         val shownFolder = retain(folder)
@@ -878,13 +960,35 @@ fun LauncherRoot(
                     ActionRow(Icons.Filled.Settings, "Ajustes da launcher") { sheet = null; showSettings = true }
                 }
                 Sheet.Grid -> GridSheetContent(s, vm)
+                is Sheet.PairWith -> {
+                    val first = state.apps[sh.first]
+                    if (first != null) AppChooserContent("Par com ${first.label}: escolha o segundo app",
+                        state.apps.values.filter { it.key != sh.first && it.key !in state.hidden }) { b ->
+                        sheet = null
+                        vm.createPair(first.key, b.key)
+                        Toast.makeText(context, "Par criado: toque para abrir os dois em tela dividida", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                is Sheet.IconGesture -> state.apps[sh.appKey]?.let { app ->
+                    IconGestureContent(app, state, onPick = { code -> vm.setIconGesture(app.key, code); sheet = null }) {
+                        sheet = Sheet.IconGestureApp(app.key)
+                    }
+                }
+                is Sheet.IconGestureApp -> AppChooserContent("Deslizar para cima abre…",
+                    state.apps.values.filter { it.key != sh.appKey && it.key !in state.hidden }) { b ->
+                    vm.setIconGesture(sh.appKey, "app:${b.key}"); sheet = null
+                }
                 is Sheet.PickFolder -> PickFolderContent(state) { fid ->
                     vm.addToFolder(fid, sh.appKeys); selection = null; sheet = null
                 }
                 is Sheet.Widgets -> {
                     if (sh.stackTarget == null) {
-                        ActionRow(Icons.Filled.Star, "Relógio da FrostHome") { sheet = null; vm.addToHome(Ids.CLOCK, s.homeColumns, 2) }
-                        ActionRow(Icons.Filled.Search, "Barra de busca da FrostHome") { sheet = null; vm.addToHome(Ids.SEARCH, s.homeColumns, 1) }
+                        ActionRow(Icons.Filled.Star, "Relógio do Nimbus") { sheet = null; vm.addToHome(Ids.CLOCK, s.homeColumns, 2) }
+                        ActionRow(Icons.Filled.Search, "Barra de busca do Nimbus") { sheet = null; vm.addToHome(Ids.SEARCH, s.homeColumns, 1) }
+                        ActionRow(Icons.Filled.Star, "Clima em vidro") { sheet = null; vm.addToHome(Ids.WEATHER, 2, 2) }
+                        ActionRow(Icons.Filled.Star, "Bateria em vidro") { sheet = null; vm.addToHome(Ids.BATTERY, 2, 2) }
+                        ActionRow(Icons.Filled.Star, "Música em vidro") { sheet = null; vm.addToHome(Ids.MUSIC, s.homeColumns.coerceAtMost(4), 2) }
+                        ActionRow(Icons.Filled.Star, "Agenda em vidro") { sheet = null; vm.addToHome(Ids.AGENDA, 2, 2) }
                     } else {
                         SheetTitle("Adicionar à pilha")
                     }
@@ -918,8 +1022,21 @@ fun LauncherRoot(
             width = if (shownPopup is Popup.Widget) 200.dp else 236.dp,
         ) {
             when (val pp = shownPopup) {
-                is Popup.Item -> ItemPopupContent(
+                is Popup.Item -> if (Ids.isPair(pp.id)) {
+                    val pr = state.pairs[Ids.raw(pp.id)]
+                    val a = pr?.let { state.apps[it.first] }
+                    val b = pr?.let { state.apps[it.second] }
+                    if (a != null && b != null) PairMenuContent(a, b,
+                        onSwap = { popup = null; vm.swapPair(Ids.raw(pp.id)) },
+                        onRemove = {
+                            popup = null
+                            if (pp.where == Where.Dock) vm.removeFromDock(pp.id) else vm.removeFromHome(pp.id)
+                        },
+                    )
+                } else ItemPopupContent(
                     pp, state, vm,
+                    onPair = { key -> popup = null; sheet = Sheet.PairWith(key) },
+                    onIconGesture = { key -> popup = null; sheet = Sheet.IconGesture(key) },
                     onClose = { popup = null },
                     onOpenFolder = { showFolder(it, null, delayMs = 170) }, // espera o card fechar antes da "foto"
                     onNewFolder = { newFolder = it },
@@ -956,6 +1073,10 @@ fun LauncherRoot(
                         when {
                             item.id == Ids.CLOCK -> "Relógio"
                             item.id == Ids.SEARCH -> "Busca"
+                            item.id == Ids.WEATHER -> "Clima"
+                            item.id == Ids.BATTERY -> "Bateria"
+                            item.id == Ids.MUSIC -> "Música"
+                            item.id == Ids.AGENDA -> "Agenda"
                             stackId != null -> "Pilha · ${name ?: "widget"}"
                             else -> name ?: "Widget"
                         }
@@ -1079,6 +1200,11 @@ fun LauncherRoot(
 }
 
 /** Card compacto do ícone: notificações, atalhos do app, ações rápidas e a lista de opções. */
+private fun iconGestureLabel(code: String, state: LauncherState): String = when {
+    code.startsWith("sc:") -> "atalho do app"
+    else -> Actions.label(code, state.apps)
+}
+
 @Composable
 private fun ItemPopupContent(
     pp: Popup.Item,
@@ -1092,6 +1218,8 @@ private fun ItemPopupContent(
     onEditIcon: (String) -> Unit,
     onLaunch: (AppInfo) -> Unit,
     onToggleProtect: (String) -> Unit,
+    onPair: (String) -> Unit,
+    onIconGesture: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val id = pp.id
@@ -1156,6 +1284,15 @@ private fun ItemPopupContent(
         val protectedNow = folder?.locked ?: (app != null && app.key in state.settings.privateApps)
         PopupRow(Icons.Filled.Lock, if (protectedNow) "Tirar proteção da digital" else if (folder != null) "Trancar com digital" else "Proteger com digital") {
             onToggleProtect(id)
+        }
+
+        if (app != null) {
+            PopupRow(Icons.Filled.Add, "Criar par de apps (tela dividida)") { onPair(app.key) }
+            val g = state.settings.iconGestures[app.key]
+            PopupRow(
+                Icons.Filled.KeyboardArrowUp,
+                if (g == null) "Gesto: deslizar para cima" else "Gesto: " + iconGestureLabel(g, state),
+            ) { onIconGesture(app.key) }
         }
 
         val onHome = state.home.any { it.id == id }

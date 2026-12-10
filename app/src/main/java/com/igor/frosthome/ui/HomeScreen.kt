@@ -548,6 +548,14 @@ private fun CellGrid(
                         }
                         item.id == Ids.CLOCK -> ClockWidget(s.clock24h, ch * item.h)
                         item.id == Ids.SEARCH -> SearchWidget()
+                        item.id in GlassWidgetIds -> Box(Modifier.fillMaxSize().padding(s.widgetGap.dp)) {
+                            when (item.id) {
+                                Ids.WEATHER -> WeatherGlassWidget()
+                                Ids.BATTERY -> BatteryGlassWidget()
+                                Ids.MUSIC -> MusicGlassWidget()
+                                Ids.AGENDA -> AgendaGlassWidget()
+                            }
+                        }
                         Ids.isHostWidget(item.id) -> {
                             // Proporção parecida com a da One UI (células quase quadradas): o widget
                             // não fica esticado na vertical; espaço em volta para não colar em nada

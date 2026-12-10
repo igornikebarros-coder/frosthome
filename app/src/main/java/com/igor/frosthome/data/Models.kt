@@ -67,7 +67,7 @@ enum class GlassOpacity(val label: String, val factor: Float) { Low("Baixa", 1.7
 
 /** Gestos configuráveis e a ação padrão de cada um. */
 enum class Gesture(val label: String, val default: String) {
-    SwipeDown("Deslizar para baixo", "notifications"),
+    SwipeDown("Deslizar para baixo", "spotlight"),
     DoubleTap("Toque duplo", "lock"),
     TwoUp("Dois dedos para cima", "drawer"),
     TwoDown("Dois dedos para baixo", "quick_settings"),
@@ -82,6 +82,8 @@ object Actions {
         "none" to "Nada",
         "drawer" to "Abrir gaveta",
         "search" to "Abrir busca",
+        "spotlight" to "Spotlight (busca rápida)",
+        "one_hand" to "Modo uma mão",
         "notifications" to "Notificações",
         "quick_settings" to "Configurações rápidas",
         "lock" to "Bloquear tela",
@@ -186,6 +188,16 @@ data class Settings(
     val googleName: String = "",
     val googleDrive: Boolean = false,
     val googleGmail: Boolean = false,
+    // Papel de parede vivo (paisagem minimalista por horário e clima)
+    val liveWallpaper: Boolean = false,
+    val liveScene: Scene = Scene.Mountains,
+    val liveSeed: Int = 7,
+    val liveWeather: Boolean = true,
+    val liveLock: Boolean = true,
+    /** Modo uma mão: puxar para baixo perto do dock desce a tela. */
+    val oneHandSwipe: Boolean = true,
+    /** Gesto de deslizar para cima em cada app: chave do app → ação ("app:x", "sc:pacote|id" ou ação). */
+    val iconGestures: Map<String, String> = emptyMap(),
     // Relógio
     val clock24h: Boolean = true,
     // Pastas
@@ -242,6 +254,13 @@ object Ids {
     fun folder(id: String) = "f:$id"
     fun widget(id: Int) = "w:$id"
     fun stack(id: String) = "s:$id"
+    fun pair(id: String) = "p:$id"
+    fun isPair(id: String) = id.startsWith("p:")
+    // Widgets próprios em vidro
+    const val WEATHER = "c:weather"
+    const val BATTERY = "c:battery"
+    const val MUSIC = "c:music"
+    const val AGENDA = "c:agenda"
     fun isApp(id: String) = id.startsWith("a:")
     fun isFolder(id: String) = id.startsWith("f:")
     fun isWidget(id: String) = id.startsWith("w:")
@@ -249,7 +268,7 @@ object Ids {
     /** Widget de verdade (sozinho ou numa pilha) — não vai para backup, é do aparelho. */
     fun isHostWidget(id: String) = isWidget(id) || isStack(id)
     fun isBuiltin(id: String) = id.startsWith("c:")
-    fun isIcon(id: String) = isApp(id) || isFolder(id)
+    fun isIcon(id: String) = isApp(id) || isFolder(id) || isPair(id)
     fun raw(id: String) = id.substring(2)
     fun widgetId(id: String) = id.substring(2).toIntOrNull() ?: -1
 }
@@ -269,4 +288,6 @@ data class LauncherState(
     val overrides: Map<String, IconOverride> = emptyMap(),
     /** Pilhas de widgets: id da pilha → ids dos widgets (na ordem). */
     val stacks: Map<String, List<Int>> = emptyMap(),
+    /** Apps em pares (abrem em tela dividida): id → (app de cima, app de baixo). */
+    val pairs: Map<String, Pair<String, String>> = emptyMap(),
 )

@@ -126,6 +126,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             Ids.isFolder(id) -> Ids.raw(id) in folders
             Ids.isApp(id) -> visible(Ids.raw(id))
             Ids.isStack(id) -> Ids.raw(id) in stacksIn
+            Ids.isPair(id) -> s.pairs[Ids.raw(id)]?.let { (a, b) -> visible(a) && visible(b) } == true
             else -> true // widgets e widgets da FrostHome
         }
 
@@ -157,6 +158,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 .take(s.settings.dockMaxIcons.coerceAtMost(MAX_DOCK)),
             tabs = s.tabs.map { t -> t.copy(apps = t.apps.filter { it in s.apps }) },
             stacks = stacksIn.filterKeys { k -> fixed.any { it.id == Ids.stack(k) } },
+            pairs = s.pairs.filterKeys { k -> fixed.any { it.id == Ids.pair(k) } || Ids.pair(k) in s.dock },
         )
     }
 
@@ -334,6 +336,27 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val ids = _state.value.stacks[stackId].orEmpty()
         mutate { s -> s.copy(stacks = s.stacks - stackId, home = s.home.filterNot { it.id == Ids.stack(stackId) }) }
         return ids
+    }
+
+    // ================= apps em pares =================
+
+    /** Cria um par (abre os dois em tela dividida) e coloca na tela inicial. */
+    fun createPair(top: String, bottom: String) {
+        val id = "q" + UUID.randomUUID().toString().take(7)
+        _state.update { it.copy(pairs = it.pairs + (id to (top to bottom))) }
+        addToHome(Ids.pair(id))
+        _state.value.home.firstOrNull { it.id == Ids.pair(id) }?.let { _jumpToPage.tryEmit(it.page) }
+    }
+
+    fun swapPair(id: String) = mutate { s ->
+        val p = s.pairs[id] ?: return@mutate s
+        s.copy(pairs = s.pairs + (id to (p.second to p.first)))
+    }
+
+    // ================= gestos por ícone =================
+
+    fun setIconGesture(appKey: String, action: String?) = updateSettings { st ->
+        st.copy(iconGestures = if (action == null) st.iconGestures - appKey else st.iconGestures + (appKey to action))
     }
 
     // ================= privacidade =================

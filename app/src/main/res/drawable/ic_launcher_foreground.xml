@@ -1,22 +1,51 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Ícone: casinha em vidro fosco sobre azul -->
+<!-- Ícone Nimbus: nuvem atrás de um prisma de vidro que reflete as cores -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- placa de vidro -->
-    <path
-        android:fillColor="#40FFFFFF"
-        android:strokeColor="#90FFFFFF"
-        android:strokeWidth="1.5"
-        android:pathData="M36,30h36a8,8 0,0 1,8 8v32a8,8 0,0 1,-8 8h-36a8,8 0,0 1,-8 -8v-32a8,8 0,0 1,8 -8z" />
-    <!-- brilho -->
-    <path
-        android:fillColor="#30FFFFFF"
-        android:pathData="M36,31h36a7,7 0,0 1,7 7v6c-14,-4 -36,-4 -50,4v-10a7,7 0,0 1,7 -7z" />
-    <!-- casa -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M54,41l14,11.5v14.5a2,2 0,0 1,-2 2h-8v-9h-8v9h-8a2,2 0,0 1,-2 -2v-14.5z" />
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.8" android:scaleY="0.8" android:translateY="-2">
+        <!-- Nuvem -->
+        <path android:fillColor="#EBFFFFFF"
+            android:pathData="M24,84 C16,84 14,72 22,70 C21,61 32,57 37,62 C40,51 58,50 61,62 C70,60 76,68 72,75 C80,76 80,84 72,84 Z" />
+        <!-- Vidro do prisma -->
+        <path android:pathData="M50.62,31.13 Q54.00,25.00 57.38,31.13 L77.62,67.87 Q81.00,74.00 74.00,74.00 L34.00,74.00 Q27.00,74.00 30.38,67.87 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="34" android:startY="28" android:endX="76" android:endY="76">
+                    <item android:offset="0" android:color="#BFFFFFFF" />
+                    <item android:offset="0.55" android:color="#47FFFFFF" />
+                    <item android:offset="1" android:color="#80FFFFFF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <!-- Cores refratadas dentro do vidro -->
+        <group>
+            <clip-path android:pathData="M50.62,31.13 Q54.00,25.00 57.38,31.13 L77.62,67.87 Q81.00,74.00 74.00,74.00 L34.00,74.00 Q27.00,74.00 30.38,67.87 Z" />
+            <path android:pathData="M20,20 h70 v60 h-70 z">
+                <aapt:attr name="android:fillColor">
+                    <gradient android:type="linear" android:startX="38" android:startY="74" android:endX="74" android:endY="46">
+                        <item android:offset="0" android:color="#00FF7EB3" />
+                        <item android:offset="0.3" android:color="#8CFF8FB1" />
+                        <item android:offset="0.5" android:color="#8CFFE27A" />
+                        <item android:offset="0.7" android:color="#8C7AF0C8" />
+                        <item android:offset="0.9" android:color="#8C7AB8FF" />
+                        <item android:offset="1" android:color="#007AB8FF" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+        </group>
+        <!-- Borda brilhante -->
+        <path android:pathData="M50.62,31.13 Q54.00,25.00 57.38,31.13 L77.62,67.87 Q81.00,74.00 74.00,74.00 L34.00,74.00 Q27.00,74.00 30.38,67.87 Z" android:strokeWidth="2.4" android:strokeLineJoin="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="27" android:startY="25" android:endX="81" android:endY="74">
+                    <item android:offset="0" android:color="#FFFFFFFF" />
+                    <item android:offset="0.5" android:color="#FFE9F1FF" />
+                    <item android:offset="1" android:color="#FFFFD6F5" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <!-- Reflexo -->
+        <path android:pathData="M51.5,35 L37,62" android:strokeColor="#F2FFFFFF"
+            android:strokeWidth="2" android:strokeLineCap="round" />
+    </group>
 </vector>

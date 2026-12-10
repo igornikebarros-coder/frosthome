@@ -10,6 +10,9 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.aspectRatio
 import android.Manifest
 import android.app.Activity
 import android.app.TimePickerDialog
@@ -428,7 +431,7 @@ private fun HubPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> U
         title = "Ajustes",
         onBack = onBack,
         listState = listState,
-        subtitle = "FrostHome ${BuildConfig.VERSION_NAME}",
+        subtitle = "Nimbus ${BuildConfig.VERSION_NAME}",
         header = {
             Column(Modifier.padding(horizontal = 14.dp)) {
                 SearchPill(query) { query = it }
@@ -575,6 +578,12 @@ private fun CategoryRow(c: Category, onClick: () -> Unit) {
 private data class SearchEntry(val label: String, val page: Page, val group: String?)
 
 private val SettingsIndex = listOf(
+    SearchEntry("Papel de parede vivo (paisagem por horário e clima)", Page.Appearance, "Papel de parede vivo"),
+    SearchEntry("Nova paisagem", Page.Appearance, "Papel de parede vivo"),
+    SearchEntry("Modo uma mão", Page.Gestures, "Mais gestos"),
+    SearchEntry("Gesto por app (deslizar no ícone)", Page.Gestures, "Mais gestos"),
+    SearchEntry("Apps em pares (tela dividida)", Page.Gestures, "Mais gestos"),
+    SearchEntry("Spotlight (busca rápida)", Page.Gestures, "Na tela inicial"),
     SearchEntry("Estilo da interface", Page.Appearance, "Estilo"),
     SearchEntry("Trocar o tom automaticamente", Page.Appearance, "Estilo"),
     SearchEntry("Tom do vidro", Page.Appearance, "Estilo"),
@@ -746,6 +755,23 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
             SwitchRow("Reagir ao toque", "O vidro afunda e balança onde você toca", s.liquidTouch) { b -> vm.updateSettings { it.copy(liquidTouch = b) } }
         }
     }
+    group("Papel de parede vivo") {
+        SwitchRow("Paisagem que muda com o dia", "Céu, sol e lua seguem o horário; nuvens, chuva e neve seguem o clima", s.liveWallpaper) { b ->
+            vm.updateSettings { it.copy(liveWallpaper = b) }
+        }
+        ChoiceRow("Paisagem", null) {
+            com.igor.frosthome.data.Scene.entries.forEach { sc -> Chip(s.liveScene == sc, sc.label) { vm.updateSettings { it.copy(liveScene = sc) } } }
+        }
+        LivePreviews(s)
+        NavRow("Nova paisagem", "Sorteia outro desenho das montanhas, colinas, nuvens…") {
+            vm.updateSettings { it.copy(liveSeed = (it.liveSeed * 31 + 17) % 100_000) }
+        }
+        SwitchRow("Seguir o clima", "Usa a previsão do tempo (precisa de localização aproximada)", s.liveWeather) { b ->
+            vm.updateSettings { it.copy(liveWeather = b) }
+        }
+        SwitchRow("Também na tela de bloqueio", null, s.liveLock) { b -> vm.updateSettings { it.copy(liveLock = b) } }
+        Hint("Fica salvo como papel de parede do sistema, então o vidro, os ícones temáticos e a tela de bloqueio combinam com ele.")
+    }
     group("Profundidade do papel de parede") {
         ChoiceRow("Efeito", "Ao inclinar funciona no Liquid Glass (a launcher desenha o fundo)") {
             Parallax.entries.forEach { p -> Chip(s.parallax == p, p.label) { vm.updateSettings { it.copy(parallax = p) } } }
@@ -913,6 +939,34 @@ private fun SectionScope.folders(state: LauncherState, vm: LauncherViewModel) {
     }
 }
 
+/** Três prévias da paisagem: agora, fim de tarde e noite. */
+@Composable
+private fun LivePreviews(s: Settings) {
+    val shots = listOf(
+        "Agora" to com.igor.frosthome.data.LiveWallpaper.nowHour(),
+        "Pôr do sol" to 18.4f,
+        "Noite" to 22f,
+    )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        shots.forEach { (label, hour) ->
+            val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, s.liveScene, s.liveSeed, hour) {
+                value = withContext(Dispatchers.Default) {
+                    com.igor.frosthome.data.LiveWallpaper.preview(s, hour).asImageBitmap()
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                Box(Modifier.fillMaxWidth().aspectRatio(270f / 585f).clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.2f))) {
+                    bmp?.let { Image(it, label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                }
+                Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
 private fun SectionScope.gestures(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
     group("Na tela inicial") {
@@ -926,6 +980,15 @@ private fun SectionScope.gestures(state: LauncherState, vm: LauncherViewModel) {
                 editing = null
             }
         }
+    }
+    group("Mais gestos") {
+        SwitchRow("Modo uma mão", "Puxe para baixo perto do dock: a tela desce para o polegar alcançar o topo", s.oneHandSwipe) { b ->
+            vm.updateSettings { it.copy(oneHandSwipe = b) }
+        }
+        SwitchRow("Deslizar para cima no ícone", "Abre o menu do app (ou o gesto escolhido para ele)", s.iconSwipeUp) { b ->
+            vm.updateSettings { it.copy(iconSwipeUp = b) }
+        }
+        Hint("Gesto por app: segure um ícone → \"Gesto: deslizar para cima\" e escolha um atalho do app, uma ação ou outro app. Apps em pares: segure um ícone → \"Criar par de apps\".")
     }
     group("Permissão") {
         val context = LocalContext.current
@@ -1067,7 +1130,7 @@ private fun SectionScope.backup(state: LauncherState, vm: LauncherViewModel) {
                 Toast.makeText(context, if (ok) "Importado!" else "Arquivo inválido", Toast.LENGTH_SHORT).show()
             }
         }
-        NavRow("Importar tema ou backup", "Arquivo .json da FrostHome") { open.launch(arrayOf("application/json", "text/plain", "*/*")) }
+        NavRow("Importar tema ou backup", "Arquivo .json do Nimbus") { open.launch(arrayOf("application/json", "text/plain", "*/*")) }
         Hint("Dica: mande o arquivo de tema para um amigo — ele importa e fica com a mesma cara.")
     }
 }
@@ -1107,7 +1170,7 @@ private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
     if (!logged) {
         group("Antes do primeiro login") {
             Hint(
-                "Como o FrostHome não está na Play Store, o Google pede um \"ID do cliente OAuth\" do tipo Android, " +
+                "Como o Nimbus não está na Play Store, o Google pede um \"ID do cliente OAuth\" do tipo Android, " +
                     "criado uma vez no Google Cloud Console com o pacote com.igor.frosthome e o SHA-1 da chave do APK. " +
                     "Sem isso o login mostra \"Falta configurar o ID do cliente\"."
             )
