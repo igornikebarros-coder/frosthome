@@ -79,9 +79,15 @@ class GoogleFeed(private val activity: Activity) {
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             overlay = service
+            detail = "Serviço conectado (${name?.packageName})"
             attach()
             // Se o feed não responder em alguns segundos, provavelmente o Google recusou
-            main.postDelayed({ if (status == Status.Connecting) status = Status.Blocked }, 4000)
+            main.postDelayed({
+                if (status == Status.Connecting) {
+                    status = Status.Blocked
+                    detail = "Conectou em ${name?.packageName}, mas o feed não respondeu"
+                }
+            }, 5000)
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -116,7 +122,7 @@ class GoogleFeed(private val activity: Activity) {
         bound = runCatching {
             activity.bindService(intent(pkg), connection, Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT)
         }.getOrDefault(false)
-        if (!bound) status = Status.Blocked
+        if (!bound) { status = Status.Blocked; detail = "Não foi possível conectar em $pkg" }
     }
 
     fun disconnect() {
@@ -130,16 +136,52 @@ class GoogleFeed(private val activity: Activity) {
         provider = null
     }
 
-    /** Entrega a janela da launcher ao feed (precisa do token da janela). */
+    /** Último passo que deu errado (aparece na página do feed para ajudar a descobrir o problema). */
+    var detail by mutableStateOf("")
+        private set
+
+    /**
+     * Entrega a janela da launcher ao feed (precisa do token da janela).
+     * As versões atuais do app Google usam o "windowAttached2" (com um Bundle); as antigas,
+     * o "windowAttached". Manda o novo primeiro e, se não houver resposta, tenta o antigo.
+     */
     fun attach() {
-        val attrs = activity.window?.attributes ?: return
-        if (attrs.token == null || overlay == null) return
-        call(4) {
-            writeInt(1)
-            attrs.writeToParcel(this, 0)
-            writeStrongBinder(callback)
-            writeInt(OPTIONS)
+        val attrs = activity.window?.attributes
+        if (attrs?.token == null) { detail = "Janela ainda sem token"; return }
+        if (overlay == null) return
+        val bundle = android.os.Bundle().apply {
+            putParcelable("layout_params", attrs)
+            putParcelable("configuration", activity.resources.configuration)
+            putInt("client_options", OPTIONS)
         }
+        call(14) {
+            writeInt(1)
+            bundle.writeToParcel(this, 0)
+            writeStrongBinder(callback)
+        }
+        setState(resumed = true)
+        detail = "Pedido enviado (v2)"
+        main.postDelayed({
+            if (status == Status.Connecting && overlay != null) {
+                call(4) {
+                    writeInt(1)
+                    attrs.writeToParcel(this, 0)
+                    writeStrongBinder(callback)
+                    writeInt(OPTIONS)
+                }
+                call(8) {}
+                detail = "Pedido enviado (v1)"
+            }
+        }, 1500)
+    }
+
+    /** Estado da launcher para o feed: 1 = iniciada, 2 = em primeiro plano. */
+    private fun setState(resumed: Boolean) = call(16) { writeInt(if (resumed) 3 else 1) }
+
+    /** Desconecta e conecta de novo (botão "Tentar de novo"). */
+    fun retry() {
+        disconnect()
+        main.postDelayed({ connect() }, 300)
     }
 
     fun detach(changingConfig: Boolean) = call(5) { writeInt(if (changingConfig) 1 else 0) }
@@ -149,8 +191,8 @@ class GoogleFeed(private val activity: Activity) {
     fun endScroll() { if (scrolling) { scrolling = false; call(3) {} } }
     fun open() = call(9) { writeInt(1) }
     fun close() = call(6) { writeInt(1) }
-    fun resume() = call(8) {}
-    fun pause() = call(7) {}
+    fun resume() { call(8) {}; setState(resumed = true) }
+    fun pause() { call(7) {}; setState(resumed = false) }
 
     private inline fun call(code: Int, write: Parcel.() -> Unit) {
         val b = overlay ?: return

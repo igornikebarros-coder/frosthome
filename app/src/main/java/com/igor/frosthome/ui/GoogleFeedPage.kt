@@ -40,6 +40,13 @@ fun GoogleFeedPage(feed: GoogleFeed?, onSettings: () -> Unit) {
             Text("Feed do Google", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Text(status.label, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp)
+            val prov = feed?.provider
+            val info = listOfNotNull(
+                prov?.let { "Provedor: $it" },
+                feed?.detail?.takeIf { it.isNotBlank() },
+                "Nimbus " + (if (com.igor.frosthome.BuildConfig.DEBUG) "feed (depurável)" else "normal (não depurável)"),
+            ).joinToString("\n")
+            Text(info, color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
             Spacer(Modifier.height(10.dp))
             Text(
                 "O app Google só mostra o feed em launchers do sistema ou \"depuráveis\". Duas saídas:\n" +
@@ -49,8 +56,13 @@ fun GoogleFeedPage(feed: GoogleFeed?, onSettings: () -> Unit) {
                 color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp,
             )
             Spacer(Modifier.height(10.dp))
-            TextButton(onClick = onSettings, modifier = Modifier.glass(RoundedCornerShape(50))) {
-                Text("Abrir ajustes", color = Color.White)
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { feed?.retry() }, modifier = Modifier.glass(RoundedCornerShape(50))) {
+                    Text("Tentar de novo", color = Color.White)
+                }
+                TextButton(onClick = onSettings, modifier = Modifier.glass(RoundedCornerShape(50))) {
+                    Text("Abrir ajustes", color = Color.White)
+                }
             }
         }
     }
