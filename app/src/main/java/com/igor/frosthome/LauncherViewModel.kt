@@ -394,6 +394,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setFolderLocked(folderId: String, locked: Boolean) = updateFolder(folderId) { it.copy(locked = locked) }
+    fun setFolderStyle(folderId: String, style: FolderStyle) = updateFolder(folderId) { it.copy(style = style) }
 
     // ================= dock =================
 

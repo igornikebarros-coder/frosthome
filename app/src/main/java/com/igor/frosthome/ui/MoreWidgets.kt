@@ -66,7 +66,7 @@ private fun NoWeather() {
  * o fundo é o mesmo vidro dos outros widgets.
  */
 @Composable
-fun GreetingClearWidget(userName: String, wide: Boolean) {
+fun GreetingClearWidget(userName: String, wide: Boolean, animated: Boolean = false) {
     val context = LocalContext.current
     val minute = rememberTicker(60_000L)
     val hour = remember(minute) { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
@@ -75,13 +75,23 @@ fun GreetingClearWidget(userName: String, wide: Boolean) {
     val name = userName.trim().substringBefore(" ")
     GlassCard(onClick = { SystemActions.openWeather(context) }) {
         val x = w
+        // Versão animada: sol, nuvens, chuva ou neve se mexendo por cima do vidro (sem o céu pintado)
+        if (animated) {
+            val code = x?.code
+            WeatherScene(
+                com.igor.frosthome.data.LiveWallpaper.skyFromCode(code),
+                night = hour < 6 || hour >= 20,
+                partly = code == 1 || code == 2,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         if (!wide) Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     Text("$greeting,", style = LabelStyle, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                     Text(name.ifEmpty { "você" }, style = LabelStyle, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (x != null) Text(x.emoji, fontSize = 26.sp)
+                if (x != null && !animated) Text(x.emoji, fontSize = 26.sp)
             }
             Spacer(Modifier.weight(1f))
             Text(if (x != null) "${x.temp}°" else "--°", style = LabelStyle, fontSize = 40.sp, fontWeight = FontWeight.Light)
@@ -92,7 +102,7 @@ fun GreetingClearWidget(userName: String, wide: Boolean) {
                     Text(if (name.isEmpty()) greeting else "$greeting, $name", style = LabelStyle, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(x?.description ?: "Carregando o clima…", color = Soft, fontSize = 14.sp)
                 }
-                if (x != null) Text(x.emoji, fontSize = 34.sp)
+                if (x != null && !animated) Text(x.emoji, fontSize = 34.sp)
             }
             Spacer(Modifier.weight(1f))
             if (x != null) Row(verticalAlignment = Alignment.Bottom) {

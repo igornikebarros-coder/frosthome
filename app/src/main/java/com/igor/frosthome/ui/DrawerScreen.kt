@@ -411,7 +411,7 @@ fun DrawerScreen(
                                 .clip(RoundedCornerShape(16.dp))
                                 .combinedClickable(onClick = { onTap(id, rect[0]) }, onLongClick = { onLong(id, rect[0]) })
                                 .padding(vertical = 6.dp),
-                        ) { ItemTile(id, env, s.iconSizeDp.dp, s.showLabels) }
+                        ) { ItemTile(id, env, s.iconSizeDp.dp, s.drawerLabels) }
                     }
                     repeat((s.drawerColumns - suggestions.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
                 }
@@ -484,7 +484,7 @@ fun DrawerScreen(
                         }
                 ) {
                     ItemTile(
-                        id, env, s.iconSizeDp.dp, s.showLabels,
+                        id, env, s.iconSizeDp.dp, s.drawerLabels,
                         selected = selection?.contains(id) == true,
                         selectionMode = selection != null,
                     )
@@ -571,7 +571,7 @@ internal fun SearchResults(
                                 .clip(RoundedCornerShape(16.dp))
                                 .combinedClickable(onClick = { onTap(id, rect[0]) }, onLongClick = { onLong(id, rect[0]) })
                                 .padding(vertical = 4.dp),
-                        ) { ItemTile(id, env, s.iconSizeDp.dp, s.showLabels) }
+                        ) { ItemTile(id, env, s.iconSizeDp.dp, s.drawerLabels) }
                     }
                     repeat(s.drawerColumns - row.size) { Spacer(Modifier.weight(1f)) }
                 }

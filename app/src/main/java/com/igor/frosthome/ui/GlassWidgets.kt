@@ -98,6 +98,8 @@ val GlassWidgetIds = setOf(
     com.igor.frosthome.data.Ids.COUNTDOWN,
     com.igor.frosthome.data.Ids.PHOTOS,
     com.igor.frosthome.data.Ids.DEVICES,
+    com.igor.frosthome.data.Ids.WEATHER_ANIM,
+    com.igor.frosthome.data.Ids.WEATHER_ANIM_WIDE,
 )
 
 /** Arredondamento dos widgets (Ajustes → Tela inicial). O Compose limita ao tamanho, então
@@ -131,6 +133,8 @@ fun GlassWidgetById(id: String, userName: String) {
         Ids.COUNTDOWN -> CountdownWidget()
         Ids.PHOTOS -> PhotosWidget()
         Ids.DEVICES -> DevicesBatteryWidget()
+        Ids.WEATHER_ANIM -> GreetingClearWidget(userName, wide = false, animated = true)
+        Ids.WEATHER_ANIM_WIDE -> GreetingClearWidget(userName, wide = true, animated = true)
     }
 }
 
@@ -155,6 +159,7 @@ fun glassWidgetLabel(id: String): String = when (id) {
     com.igor.frosthome.data.Ids.COUNTDOWN -> "Contagem regressiva"
     com.igor.frosthome.data.Ids.PHOTOS -> "Fotos"
     com.igor.frosthome.data.Ids.DEVICES -> "Bateria dos aparelhos"
+    com.igor.frosthome.data.Ids.WEATHER_ANIM, com.igor.frosthome.data.Ids.WEATHER_ANIM_WIDE -> "Clima animado"
     else -> "Widget"
 }
 
@@ -400,7 +405,7 @@ fun GreetingWeatherWidget(userName: String, compact: Boolean = false) {
     val (top, bot) = com.igor.frosthome.data.LiveWallpaper.skyFor(hour, sky)
     val greeting = when (hour.toInt()) { in 5..11 -> "Bom dia"; in 12..17 -> "Boa tarde"; else -> "Boa noite" }
     val name = userName.trim().substringBefore(" ")
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(LocalWidgetCorner.current)
     Box(
         Modifier
             .fillMaxSize()
@@ -457,7 +462,7 @@ private fun loop(ms: Int, motion: Boolean, label: String, still: Float, from: Fl
 
 /** Desenho animado do tempo (fica atrás do texto). */
 @Composable
-private fun WeatherScene(sky: Sky, night: Boolean, partly: Boolean, modifier: Modifier) {
+internal fun WeatherScene(sky: Sky, night: Boolean, partly: Boolean, modifier: Modifier) {
     val motion = LocalWidgetMotion.current
     val fast = loop(1400, motion, "fast", still = 0.3f)
     val slow = loop(24000, motion, "slow", still = 0.2f)
@@ -656,6 +661,8 @@ fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, only: Set<S
         GalleryItem(Ids.GREETING_SMALL, "Saudação e clima", 2, 2, false),
         GalleryItem(Ids.GREETING_CLEAR, "Saudação transparente", 2, 2, false),
         GalleryItem(Ids.GREETING_CLEAR_WIDE, "Saudação transparente", cols, 2, true),
+        GalleryItem(Ids.WEATHER_ANIM, "Clima animado transparente", 2, 2, false),
+        GalleryItem(Ids.WEATHER_ANIM_WIDE, "Clima animado transparente", cols, 2, true),
         GalleryItem(Ids.WEATHER_HOURLY, "Clima por hora", cols, 2, true),
         GalleryItem(Ids.WEATHER_WEEK, "Próximos dias", cols, 2, true),
         GalleryItem(Ids.WEATHER_DETAILS, "Detalhes do clima", 2, 2, false),
@@ -679,35 +686,48 @@ fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, only: Set<S
         GalleryItem(Ids.CLOCK, "Relógio", cols, 2, true),
         GalleryItem(Ids.SEARCH, "Barra de busca", cols, 1, true),
     ).filter { only == null || it.id in only }
-    Text(
-        "WIDGETS DO NIMBUS", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 20.dp, top = 6.dp, bottom = 6.dp),
-    )
-    androidx.compose.foundation.lazy.LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        items(gallery.size) { i ->
-            val g = gallery[i]
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    Modifier
-                        .size(width = if (g.wide) 280.dp else 150.dp, height = if (g.h == 1) 70.dp else 150.dp)
-                        .clip(RoundedCornerShape(26.dp))
-                ) {
-                    when (g.id) {
-                        Ids.CLOCK -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ClockWidget(is24h, 110.dp) }
-                        Ids.SEARCH -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SearchWidget() }
-                        else -> GlassWidgetById(g.id, userName)
+    // Separados por tipo, cada tipo numa fileira
+    fun cat(id: String) = when (id) {
+        Ids.WEATHER, Ids.WEATHER_HOURLY, Ids.WEATHER_WEEK, Ids.WEATHER_DETAILS, Ids.WEATHER_PILL,
+        Ids.WEATHER_ANIM, Ids.WEATHER_ANIM_WIDE -> "Clima"
+        Ids.GREETING, Ids.GREETING_SMALL, Ids.GREETING_CLEAR, Ids.GREETING_CLEAR_WIDE -> "Saudação"
+        Ids.CLOCK, Ids.ANALOG, Ids.MONTH, Ids.AGENDA, Ids.YEAR, Ids.COUNTDOWN -> "Relógio e datas"
+        Ids.QUICK, Ids.BATTERY, Ids.DEVICES, Ids.REMINDERS, Ids.MUSIC -> "Ferramentas"
+        Ids.CONTACTS, Ids.PHOTOS -> "Pessoas e fotos"
+        else -> "Busca"
+    }
+    val order = listOf("Clima", "Saudação", "Relógio e datas", "Ferramentas", "Pessoas e fotos", "Busca")
+    val byCat = gallery.groupBy { cat(it.id) }
+    order.filter { byCat.containsKey(it) }.forEach { c ->
+        val list = byCat.getValue(c)
+        Text(
+            c.uppercase(), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 6.dp),
+        )
+        androidx.compose.foundation.lazy.LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            items(list.size) { i ->
+                val g = list[i]
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier
+                            .size(width = if (g.wide) 280.dp else 150.dp, height = if (g.h == 1) 70.dp else 150.dp)
+                            .clip(RoundedCornerShape(26.dp))
+                    ) {
+                        when (g.id) {
+                            Ids.CLOCK -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ClockWidget(is24h, 110.dp) }
+                            Ids.SEARCH -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SearchWidget() }
+                            else -> GlassWidgetById(g.id, userName)
+                        }
+                        // Camada por cima: o toque adiciona (a prévia não reage)
+                        Box(Modifier.matchParentSize().clickable { onAdd(g.id, g.w, g.h) })
                     }
-                    // Camada por cima: o toque adiciona (a prévia não reage)
-                    Box(Modifier.matchParentSize().clickable { onAdd(g.id, g.w, g.h) })
+                    Text(g.label, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text("${g.w}×${g.h}", color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp)
                 }
-                Text(
-                    "${g.label} · ${g.w}×${g.h}", color = Color.White, fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
             }
         }
     }

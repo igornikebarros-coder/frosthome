@@ -333,8 +333,8 @@ fun LauncherRoot(
     }
 
     // Só muda quando apps/pastas/contadores mudam → reordenar não redesenha todos os ícones
-    val env = remember(state.apps, state.folders, badges, s.badgeStyle, locked, s.privateApps, state.pairs) {
-        TileEnv(state.apps, state.folders, badges, s.badgeStyle, locked, s.privateApps, state.pairs)
+    val env = remember(state.apps, state.folders, badges, s.badgeStyle, locked, s.privateApps, state.pairs, s.folderNames, s.folderIconScale, s.folderBg) {
+        TileEnv(state.apps, state.folders, badges, s.badgeStyle, locked, s.privateApps, state.pairs, s.folderNames, s.folderIconScale / 100f, s.folderBg)
     }
 
     // ---------- páginas ----------
@@ -1168,6 +1168,7 @@ fun LauncherRoot(
                     pp, state, vm,
                     onPair = { key -> popup = null; sheet = Sheet.PairWith(key) },
                     onIconGesture = { key -> popup = null; sheet = Sheet.IconGesture(key) },
+                    onResize = { rid -> popup = null; resizingId = rid },
                     onClose = { popup = null },
                     onOpenFolder = { showFolder(it, null, delayMs = 170) }, // espera o card fechar antes da "foto"
                     onNewFolder = { newFolder = it },
@@ -1412,6 +1413,7 @@ private fun ItemPopupContent(
     onToggleProtect: (String) -> Unit,
     onPair: (String) -> Unit,
     onIconGesture: (String) -> Unit,
+    onResize: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val id = pp.id
@@ -1507,6 +1509,7 @@ private fun ItemPopupContent(
                 // Pasta grande (estilo HyperOS 4): os apps abrem direto dela
                 val homeItem = if (folder != null) state.home.firstOrNull { it.id == id } else null
                 if (homeItem != null) {
+                    PopupRow(Icons.Filled.Edit, "Redimensionar (puxar as bordas)") { onResize(id) }
                     Text(
                         "Tamanho da pasta", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp,
                         modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),

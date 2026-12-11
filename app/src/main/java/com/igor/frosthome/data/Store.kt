@@ -280,6 +280,10 @@ class Store(context: Context) {
         put("widgetCorner", st.widgetCorner)
         put("widgetBackdrop", st.widgetBackdrop)
         put("glassLight", st.glassLight)
+        put("drawerLabels", st.drawerLabels)
+        put("folderNames", st.folderNames.name)
+        put("folderIconScale", st.folderIconScale)
+        put("folderBg", st.folderBg.name)
         put("bouncy", st.bouncy)
         put("smartDock", st.smartDock)
         put("smartDockCount", st.smartDockCount)
@@ -470,6 +474,10 @@ class Store(context: Context) {
             widgetCorner = o.optInt("widgetCorner", d.widgetCorner),
             widgetBackdrop = o.optBoolean("widgetBackdrop", d.widgetBackdrop),
             glassLight = o.optBoolean("glassLight", d.glassLight),
+            drawerLabels = o.optBoolean("drawerLabels", d.drawerLabels),
+            folderNames = enumOr(o.optString("folderNames"), d.folderNames),
+            folderIconScale = o.optInt("folderIconScale", d.folderIconScale),
+            folderBg = enumOr(o.optString("folderBg"), d.folderBg),
             bouncy = o.optBoolean("bouncy", d.bouncy),
             smartDock = o.optBoolean("smartDock", d.smartDock),
             smartDockCount = o.optInt("smartDockCount", d.smartDockCount),

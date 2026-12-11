@@ -994,10 +994,30 @@ private val ThemePresets = listOf(
     ThemePreset("Desfoque", "Papel de parede desfocado atrás de tudo") {
         it.copy(uiStyle = UiStyle.Blur, dockStyle = DockStyle.Glass, blur = true)
     },
-    ThemePreset("Minimalista", "Sem nomes nos ícones, dock transparente, contador em ponto") {
-        it.copy(showLabels = false, dockStyle = DockStyle.Transparent, badgeStyle = BadgeStyle.Dot, showPageDots = false)
+    ThemePreset("Minimalista", "Sem nomes na tela inicial, dock transparente, contador em ponto") {
+        it.copy(showLabels = false, dockLabels = false, dockStyle = DockStyle.Transparent, badgeStyle = BadgeStyle.Dot, showPageDots = false)
     },
 )
+
+/** Três pastas de exemplo com o tamanho, o fundo e o jeito escolhidos. */
+@Composable
+private fun FolderLookPreview(state: LauncherState) {
+    val s = state.settings
+    val keys = state.apps.values.sortedBy { it.label }.map { it.key }
+    val samples = listOf(
+        Folder("p1", "Social", s.defaultFolderShape, s.defaultFolderStyle, keys.take(9)),
+        Folder("p2", "Jogos", s.defaultFolderShape, s.defaultFolderStyle, keys.drop(9).take(9)),
+        Folder("p3", "Fotos", s.defaultFolderShape, s.defaultFolderStyle, keys.drop(18).take(9)),
+    )
+    val env = TileEnv(state.apps, samples.associateBy { it.id }, emptyMap(), BadgeStyle.Off, folderNames = s.folderNames, folderScale = s.folderIconScale / 100f, folderBg = s.folderBg)
+    PreviewBackground(Modifier.height(130.dp)) {
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            samples.forEach { f ->
+                Box(Modifier.width(84.dp)) { ItemTile("f:" + f.id, env, 56.dp, showLabel = s.showLabels) }
+            }
+        }
+    }
+}
 
 /** Escolha do modo (Claro, Escuro, AMOLED, sistema) com miniaturas, mais o Material You. */
 @Composable
@@ -1139,7 +1159,10 @@ private val SettingsIndex = listOf(
     SearchEntry("Formato", Page.Icons, "Aparência dos ícones"),
     SearchEntry("Ícones temáticos (Material You)", Page.Icons, "Aparência dos ícones"),
     SearchEntry("Tamanho", Page.Icons, "Aparência dos ícones"),
-    SearchEntry("Mostrar nomes", Page.Icons, "Aparência dos ícones"),
+    SearchEntry("Mostrar nomes (tela inicial, gaveta, dock)", Page.Icons, "Aparência dos ícones"),
+    SearchEntry("Nome das pastas", Page.Icons, "Aparência dos ícones"),
+    SearchEntry("Tamanho do ícone da pasta", Page.Folders, "Ícone da pasta"),
+    SearchEntry("Fundo do ícone da pasta", Page.Folders, "Ícone da pasta"),
     SearchEntry("Animação ao abrir app", Page.Animations, "Ao abrir um app"),
     SearchEntry("Contador de notificações", Page.Notifications, null),
     SearchEntry("Cor do contador", Page.Notifications, null),
@@ -1386,7 +1409,12 @@ private fun SectionScope.icons(state: LauncherState, vm: LauncherViewModel, open
             vm.updateSettings { it.copy(themedIcons = b) }
         }
         SliderRow("Tamanho", "${s.iconSizeDp} dp", s.iconSizeDp.toFloat(), 42f..68f) { v -> vm.updateSettings { it.copy(iconSizeDp = v.roundToInt()) } }
-        SwitchRow("Mostrar nomes", null, s.showLabels) { b -> vm.updateSettings { it.copy(showLabels = b) } }
+        SwitchRow("Nomes na tela inicial", null, s.showLabels) { b -> vm.updateSettings { it.copy(showLabels = b) } }
+        SwitchRow("Nomes na gaveta", null, s.drawerLabels) { b -> vm.updateSettings { it.copy(drawerLabels = b) } }
+        SwitchRow("Nomes na dock", null, s.dockLabels) { b -> vm.updateSettings { it.copy(dockLabels = b) } }
+        ChoiceRow("Nome das pastas", "\"Sempre\" mostra o nome da pasta mesmo onde os apps estão sem nome") {
+            com.igor.frosthome.data.FolderNames.entries.forEach { f -> Chip(s.folderNames == f, f.label) { vm.updateSettings { it.copy(folderNames = f) } } }
+        }
         Hint("Para trocar o nome ou o ícone de um app: segure o ícone → Editar ícone.")
     }
     group("Comportamento") {
@@ -1550,8 +1578,26 @@ private fun SectionScope.dock(state: LauncherState, vm: LauncherViewModel) {
 
 private fun SectionScope.folders(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
+    group("Ícone da pasta") {
+        FolderLookPreview(state)
+        SliderRow("Tamanho", "${s.folderIconScale}%", s.folderIconScale.toFloat(), 70f..115f) { v ->
+            vm.updateSettings { it.copy(folderIconScale = v.roundToInt()) }
+        }
+        ChoiceRow("Fundo", null) {
+            com.igor.frosthome.data.FolderBg.entries.forEach { b -> Chip(s.folderBg == b, b.label) { vm.updateSettings { it.copy(folderBg = b) } } }
+        }
+        ChoiceRow("Como mostrar os apps", null) {
+            FolderStyle.entries.forEach { st -> Chip(s.defaultFolderStyle == st, st.label) { vm.updateSettings { it.copy(defaultFolderStyle = st) } } }
+        }
+        NavRow("Usar esse jeito em todas as pastas", "\"${s.defaultFolderStyle.label}\" nas pastas que já existem") {
+            state.folders.values.forEach { f -> vm.setFolderStyle(f.id, s.defaultFolderStyle) }
+        }
+        ChoiceRow("Nome embaixo", null) {
+            com.igor.frosthome.data.FolderNames.entries.forEach { f -> Chip(s.folderNames == f, f.label) { vm.updateSettings { it.copy(folderNames = f) } } }
+        }
+    }
     group("Pasta grande") {
-        Hint("Na tela inicial, segure uma pasta e escolha o tamanho (2×2, 3×2, 4×2, 3×3). Os apps abrem direto dela, sem entrar na pasta.")
+        Hint("Na tela inicial, segure uma pasta → Redimensionar e puxe as bordas, ou escolha um tamanho pronto (2×2, 3×2, 4×2, 3×3). Os apps abrem direto dela.")
     }
     group("Ao abrir") {
         SwitchRow("Ordem alfabética em todas as pastas", "Também dá para ligar em cada pasta: botão A–Z ao abrir a pasta", s.folderAlphaAll) { b ->
@@ -2263,7 +2309,7 @@ private fun BadgeCustomizer(state: LauncherState, vm: LauncherViewModel, active:
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.padding(8.dp)) {
                             Image(app.icon, null, Modifier.size(54.dp))
-                            Badge(counts[i % counts.size], s.badgeStyle, Modifier.align(badgeAlign(s.badgeStyle)))
+                            Badge(counts[i % counts.size], s.badgeStyle, Modifier.align(badgeAlign(s.badgeStyle)), 54.dp)
                         }
                         Text(app.label, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(70.dp), textAlign = TextAlign.Center)
                     }
@@ -2292,7 +2338,7 @@ private fun BadgeCustomizer(state: LauncherState, vm: LauncherViewModel, active:
                                 if (app != null) Image(app.icon, null, Modifier.size(42.dp))
                                 else Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color.Gray))
                                 if (b == BadgeStyle.Off) Unit
-                                else Badge(4, b, Modifier.align(badgeAlign(b)))
+                                else Badge(4, b, Modifier.align(badgeAlign(b)), 42.dp)
                             }
                         }
                         Spacer(Modifier.height(6.dp))
@@ -2351,7 +2397,7 @@ private fun BadgeCustomizer(state: LauncherState, vm: LauncherViewModel, active:
                     val app = byPkg[pkg] ?: return@forEach
                     Box(Modifier.padding(6.dp)) {
                         Image(app.icon, app.label, Modifier.size(44.dp))
-                        Badge(n, s.badgeStyle, Modifier.align(badgeAlign(s.badgeStyle)))
+                        Badge(n, s.badgeStyle, Modifier.align(badgeAlign(s.badgeStyle)), 44.dp)
                     }
                 }
             }

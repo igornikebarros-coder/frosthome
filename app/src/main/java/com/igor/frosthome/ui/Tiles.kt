@@ -68,6 +68,9 @@ data class TileEnv(
     val privateApps: Set<String> = emptySet(),
     /** Apps em pares. */
     val pairs: Map<String, Pair<String, String>> = emptyMap(),
+    val folderNames: com.igor.frosthome.data.FolderNames = com.igor.frosthome.data.FolderNames.Follow,
+    val folderScale: Float = 1f,
+    val folderBg: com.igor.frosthome.data.FolderBg = com.igor.frosthome.data.FolderBg.Glass,
 ) {
     fun badgeForApp(app: AppInfo): Int = badges[app.packageName] ?: 0
     fun badgeForFolder(f: Folder): Int =
@@ -100,11 +103,17 @@ fun ItemTile(
     if (Ids.isFolder(id)) {
         val folder = env.folders[Ids.raw(id)] ?: return
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-            Box(pad) {
-                FolderIcon(folder, env.apps, iconSize)
-                Badge(env.badgeForFolder(folder), env.badgeStyle, Modifier.align(badgeAlign(env.badgeStyle)))
+            // Mesma caixa do ícone de um app: o tamanho da pasta muda por dentro, sem desalinhar a grade
+            Box(pad.size(iconSize), contentAlignment = Alignment.Center) {
+                FolderIcon(folder, env.apps, iconSize * env.folderScale, env.folderBg)
+                Badge(env.badgeForFolder(folder), env.badgeStyle, Modifier.align(badgeAlign(env.badgeStyle)), iconSize)
             }
-            if (showLabel) Label(folder.name, compact)
+            val named = when (env.folderNames) {
+                com.igor.frosthome.data.FolderNames.Always -> true
+                com.igor.frosthome.data.FolderNames.Never -> false
+                com.igor.frosthome.data.FolderNames.Follow -> showLabel
+            }
+            if (named) Label(folder.name.ifBlank { "Pasta" }, compact)
         }
     } else {
         val app = env.apps[Ids.raw(id)] ?: return
@@ -159,7 +168,7 @@ fun AppTile(
                         .background(Color.Black.copy(alpha = 0.6f)),
                 ) { Icon(Icons.Filled.Lock, "Bloqueado pelo modo foco", tint = Color.White, modifier = Modifier.size(12.dp)) }
             } else {
-                Badge(badge, badgeStyle, Modifier.align(badgeAlign(badgeStyle)))
+                Badge(badge, badgeStyle, Modifier.align(badgeAlign(badgeStyle)), iconSize)
                 if (isPrivate) PrivateMark(Modifier.align(Alignment.BottomEnd))
             }
         }
@@ -213,7 +222,7 @@ fun badgeAlign(style: BadgeStyle): Alignment = when (style) {
 
 /** Contador de notificações no ícone. */
 @Composable
-fun Badge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier) {
+fun Badge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier, iconSize: Dp = 48.dp) {
     if (count <= 0 || style == BadgeStyle.Off) return
     val sc = BadgeLook.scale
     val off = when (style) {
@@ -275,9 +284,10 @@ fun Badge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier) {
                     .background(if (glassy) Color.White.copy(alpha = 0.85f) else fill)
             )
             // Anel brilhante em volta do ícone
+            // Tamanho do ícone (antes era "preencher tudo", o que esticava a caixa e escondia o nome)
             BadgeStyle.Glow -> Box(
                 bumpMod
-                    .fillMaxSize()
+                    .size(iconSize)
                     .drawBehind {
                         val c = if (glassy) Color.White else fill
                         val r = androidx.compose.ui.geometry.CornerRadius(size.minDimension * 0.3f)
@@ -303,13 +313,21 @@ fun Badge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun FolderIcon(folder: Folder, apps: Map<String, AppInfo>, size: Dp) {
+fun FolderIcon(folder: Folder, apps: Map<String, AppInfo>, size: Dp, bg: com.igor.frosthome.data.FolderBg = com.igor.frosthome.data.FolderBg.Glass) {
     val shape = folder.shape.toShape()
     val icons = folder.apps.mapNotNull { apps[it] }.let { l -> if (folder.alpha) l.sortedBy { it.label.lowercase() } else l }
     Box(
         contentAlignment = Alignment.Center,
         // Ícones pequenos não refratam o fundo (seria um shader por ícone a cada quadro ao rolar)
-        modifier = Modifier.size(size).glass(shape, strength = 1.3f, sampleBackdrop = false),
+        modifier = Modifier.size(size).let {
+            when (bg) {
+                com.igor.frosthome.data.FolderBg.Glass -> it.glass(shape, strength = 1.3f, sampleBackdrop = false)
+                com.igor.frosthome.data.FolderBg.Tinted -> it.clip(shape).background(
+                    Color(icons.firstOrNull()?.color ?: 0xFF5B7CFA.toInt()).copy(alpha = 0.55f)
+                ).border(1.dp, Color.White.copy(alpha = 0.35f), shape)
+                com.igor.frosthome.data.FolderBg.None -> it
+            }
+        },
     ) {
         // Pasta trancada não mostra o que tem dentro
         if (folder.locked) {
@@ -323,6 +341,9 @@ fun FolderIcon(folder: Folder, apps: Map<String, AppInfo>, size: Dp) {
             FolderStyle.Row -> MiniRow(icons.take(3), size)
             FolderStyle.Featured -> MiniFeatured(icons, size)
             FolderStyle.Single -> MiniSingle(icons, size)
+            FolderStyle.Ring -> MiniRing(icons.take(6), size)
+            FolderStyle.Bubbles -> MiniBubbles(icons.take(3), size)
+            FolderStyle.Mosaic -> MiniMosaic(icons, size)
         }
     }
 }
@@ -368,6 +389,67 @@ private fun MiniRow(icons: List<AppInfo>, size: Dp) {
     val cell = size * 0.26f
     Row(horizontalArrangement = Arrangement.spacedBy(size * 0.03f)) {
         icons.forEach { Image(it.icon, null, Modifier.size(cell)) }
+    }
+}
+
+/** Roda: até 6 apps em volta de um círculo. */
+@Composable
+private fun MiniRing(icons: List<AppInfo>, size: Dp) {
+    val n = icons.size.coerceAtLeast(1)
+    val r = size * 0.27f
+    val ic = size * (if (n <= 3) 0.3f else 0.24f)
+    Box(Modifier.size(size)) {
+        icons.forEachIndexed { i, a ->
+            val ang = -Math.PI / 2 + i * 2 * Math.PI / n
+            Image(
+                a.icon, null,
+                Modifier
+                    .align(Alignment.Center)
+                    .offset(r * kotlin.math.cos(ang).toFloat(), r * kotlin.math.sin(ang).toFloat())
+                    .size(ic),
+            )
+        }
+    }
+}
+
+/** Bolhas: três apps redondos sobrepostos. */
+@Composable
+private fun MiniBubbles(icons: List<AppInfo>, size: Dp) {
+    val spots = listOf(Triple(-0.13f, -0.12f, 0.42f), Triple(0.17f, 0.02f, 0.32f), Triple(-0.06f, 0.2f, 0.26f))
+    Box(Modifier.size(size)) {
+        icons.forEachIndexed { i, a ->
+            val (dx, dy, sc) = spots[i]
+            Image(
+                a.icon, null,
+                Modifier
+                    .align(Alignment.Center)
+                    .offset(size * dx, size * dy)
+                    .size(size * sc)
+                    .clip(CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape),
+            )
+        }
+    }
+}
+
+/** Mosaico: um app grande e três pequenos em "L". */
+@Composable
+private fun MiniMosaic(icons: List<AppInfo>, size: Dp) {
+    val big = icons.firstOrNull() ?: return
+    val g = size * 0.03f
+    val b = size * 0.4f
+    val sm = (b - g) / 2
+    Column(verticalArrangement = Arrangement.spacedBy(g)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(g)) {
+            Image(big.icon, null, Modifier.size(b))
+            Column(verticalArrangement = Arrangement.spacedBy(g)) {
+                icons.getOrNull(1)?.let { Image(it.icon, null, Modifier.size(sm)) }
+                icons.getOrNull(2)?.let { Image(it.icon, null, Modifier.size(sm)) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(g)) {
+            icons.drop(3).take(3).forEach { Image(it.icon, null, Modifier.size(sm)) }
+        }
     }
 }
 

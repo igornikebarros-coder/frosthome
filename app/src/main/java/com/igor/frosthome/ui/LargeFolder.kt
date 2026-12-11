@@ -97,7 +97,7 @@ fun LargeFolderTile(folder: Folder, env: TileEnv, gapDp: Int, alphaAll: Boolean)
                     .size(with(density) { iconPx.toDp() })
             ) {
                 Image(app.icon, app.label, Modifier.fillMaxSize())
-                Badge(env.badgeForApp(app), env.badgeStyle, Modifier.align(badgeAlign(env.badgeStyle)))
+                Badge(env.badgeForApp(app), env.badgeStyle, Modifier.align(badgeAlign(env.badgeStyle)), with(density) { iconPx.toDp() })
             }
         }
         if (overflow) {

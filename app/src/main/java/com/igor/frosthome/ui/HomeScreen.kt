@@ -568,6 +568,9 @@ private fun CellGrid(
             key(item.id) {
                 val x by animateDpAsState(cw * item.x, spring(dampingRatio = 0.8f, stiffness = 500f), label = "x")
                 val y by animateDpAsState(ch * item.y, spring(dampingRatio = 0.8f, stiffness = 500f), label = "y")
+                // Tamanho também anima: redimensionar pasta/widget desliza em vez de pular
+                val wA by animateDpAsState(cw * item.w, spring(dampingRatio = 0.8f, stiffness = 420f), label = "w")
+                val hA by animateDpAsState(ch * item.h, spring(dampingRatio = 0.8f, stiffness = 420f), label = "h")
                 val hidden = drag.item?.id == item.id
                 val merge = drag.mergeTarget == item.id
                 val scale by animateFloatAsState(
@@ -578,7 +581,7 @@ private fun CellGrid(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .offset(x, y)
-                        .size(cw * item.w, ch * item.h)
+                        .size(wA, hA)
                         .graphicsLayer {
                             alpha = if (hidden) 0f else 1f
                             var sc = scale

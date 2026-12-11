@@ -24,7 +24,12 @@ enum class FolderShape(val label: String) {
 
 enum class FolderStyle(val label: String) {
     Grid2("Grade 2×2"), Grid3("Grade 3×3"), Stack("Leque"), Row("Linha"), Featured("Destaque"), Single("Só o 1º app"),
+    Ring("Roda"), Bubbles("Bolhas"), Mosaic("Mosaico"),
 }
+/** Nome embaixo das pastas. */
+enum class FolderNames(val label: String) { Follow("Igual aos apps"), Always("Sempre"), Never("Nunca") }
+/** Fundo do ícone da pasta. */
+enum class FolderBg(val label: String) { Glass("Vidro"), Tinted("Cor do 1º app"), None("Sem fundo") }
 
 enum class FolderOpenMode(val label: String) {
     FromIcon("Expandir do ícone"), Popup("Janela central"), Sheet("Painel inferior"), FullScreen("Tela cheia"),
@@ -261,6 +266,13 @@ data class Settings(
     val widgetBackdrop: Boolean = false,
     /** Reflexo de luz no Liquid Glass que anda conforme o celular inclina (estilo HyperOS 4). */
     val glassLight: Boolean = true,
+    /** Nomes embaixo dos apps na gaveta. */
+    val drawerLabels: Boolean = true,
+    /** Nome embaixo das pastas (tela inicial, gaveta e dock). */
+    val folderNames: FolderNames = FolderNames.Follow,
+    /** Tamanho do ícone da pasta em relação aos apps (%). */
+    val folderIconScale: Int = 100,
+    val folderBg: FolderBg = FolderBg.Glass,
     /** Animações com rebote (ícones, pastas, volta para a tela inicial). */
     val bouncy: Boolean = true,
     // Dock inteligente: sugere apps conforme a hora e o costume
@@ -362,6 +374,8 @@ object Ids {
     const val COUNTDOWN = "c:count"     // contagem regressiva
     const val PHOTOS = "c:photos"       // fotos
     const val DEVICES = "c:devices"     // bateria dos aparelhos Bluetooth
+    const val WEATHER_ANIM = "c:wanim"      // clima animado transparente 2×2
+    const val WEATHER_ANIM_WIDE = "c:wanim2" // clima animado transparente 4×2
     fun isApp(id: String) = id.startsWith("a:")
     fun isFolder(id: String) = id.startsWith("f:")
     fun isWidget(id: String) = id.startsWith("w:")
@@ -377,7 +391,7 @@ object Ids {
     val STACKABLE = listOf(
         WEATHER, BATTERY, MUSIC, AGENDA, GREETING, GREETING_SMALL, REMINDERS, YEAR,
         GREETING_CLEAR, GREETING_CLEAR_WIDE, WEATHER_HOURLY, WEATHER_WEEK, WEATHER_DETAILS, ANALOG, MONTH,
-        QUICK, CONTACTS, COUNTDOWN, PHOTOS, DEVICES,
+        QUICK, CONTACTS, COUNTDOWN, PHOTOS, DEVICES, WEATHER_ANIM, WEATHER_ANIM_WIDE,
     )
     fun glassCode(id: String): Int? = STACKABLE.indexOf(id).takeIf { it >= 0 }?.let { -100 - it }
     fun glassFromCode(code: Int): String? = if (code <= -100) STACKABLE.getOrNull(-100 - code) else null

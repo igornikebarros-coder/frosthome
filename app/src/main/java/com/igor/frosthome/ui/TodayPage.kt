@@ -358,7 +358,7 @@ private val TodaySmall = setOf(
     com.igor.frosthome.data.Ids.GREETING_SMALL, com.igor.frosthome.data.Ids.GREETING_CLEAR, com.igor.frosthome.data.Ids.YEAR,
     com.igor.frosthome.data.Ids.REMINDERS, com.igor.frosthome.data.Ids.WEATHER_DETAILS, com.igor.frosthome.data.Ids.ANALOG,
     com.igor.frosthome.data.Ids.MONTH, com.igor.frosthome.data.Ids.WEATHER_PILL,
-    com.igor.frosthome.data.Ids.COUNTDOWN, com.igor.frosthome.data.Ids.DEVICES,
+    com.igor.frosthome.data.Ids.COUNTDOWN, com.igor.frosthome.data.Ids.DEVICES, com.igor.frosthome.data.Ids.WEATHER_ANIM,
 )
 
 @Composable
