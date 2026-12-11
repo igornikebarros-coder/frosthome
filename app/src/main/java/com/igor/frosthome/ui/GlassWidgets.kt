@@ -93,6 +93,11 @@ val GlassWidgetIds = setOf(
     com.igor.frosthome.data.Ids.WEATHER_DETAILS,
     com.igor.frosthome.data.Ids.ANALOG,
     com.igor.frosthome.data.Ids.MONTH,
+    com.igor.frosthome.data.Ids.QUICK,
+    com.igor.frosthome.data.Ids.CONTACTS,
+    com.igor.frosthome.data.Ids.COUNTDOWN,
+    com.igor.frosthome.data.Ids.PHOTOS,
+    com.igor.frosthome.data.Ids.DEVICES,
 )
 
 /** Arredondamento dos widgets (Ajustes → Tela inicial). O Compose limita ao tamanho, então
@@ -121,6 +126,11 @@ fun GlassWidgetById(id: String, userName: String) {
         Ids.WEATHER_DETAILS -> WeatherDetailsWidget()
         Ids.ANALOG -> AnalogClockWidget()
         Ids.MONTH -> MonthWidget()
+        Ids.QUICK -> QuickToggleWidget()
+        Ids.CONTACTS -> ContactsWidget()
+        Ids.COUNTDOWN -> CountdownWidget()
+        Ids.PHOTOS -> PhotosWidget()
+        Ids.DEVICES -> DevicesBatteryWidget()
     }
 }
 
@@ -140,6 +150,11 @@ fun glassWidgetLabel(id: String): String = when (id) {
     com.igor.frosthome.data.Ids.WEATHER_DETAILS -> "Detalhes do clima"
     com.igor.frosthome.data.Ids.ANALOG -> "Relógio analógico"
     com.igor.frosthome.data.Ids.MONTH -> "Calendário"
+    com.igor.frosthome.data.Ids.QUICK -> "Atalhos rápidos"
+    com.igor.frosthome.data.Ids.CONTACTS -> "Contatos favoritos"
+    com.igor.frosthome.data.Ids.COUNTDOWN -> "Contagem regressiva"
+    com.igor.frosthome.data.Ids.PHOTOS -> "Fotos"
+    com.igor.frosthome.data.Ids.DEVICES -> "Bateria dos aparelhos"
     else -> "Widget"
 }
 
@@ -647,6 +662,14 @@ fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, only: Set<S
         GalleryItem(Ids.WEATHER_PILL, "Clima compacto", 2, 1, false),
         GalleryItem(Ids.ANALOG, "Relógio analógico", 2, 2, false),
         GalleryItem(Ids.MONTH, "Calendário", 2, 2, false),
+        GalleryItem(Ids.QUICK, "Atalhos rápidos", cols, 1, true),
+        GalleryItem(Ids.QUICK, "Atalhos rápidos", 2, 2, false),
+        GalleryItem(Ids.CONTACTS, "Contatos favoritos", cols, 1, true),
+        GalleryItem(Ids.CONTACTS, "Contatos favoritos", 2, 2, false),
+        GalleryItem(Ids.COUNTDOWN, "Contagem regressiva", 2, 2, false),
+        GalleryItem(Ids.PHOTOS, "Fotos", 2, 2, false),
+        GalleryItem(Ids.PHOTOS, "Fotos", cols, 2, true),
+        GalleryItem(Ids.DEVICES, "Bateria dos aparelhos", 2, 2, false),
         GalleryItem(Ids.YEAR, "Progresso do ano", 2, 2, false),
         GalleryItem(Ids.REMINDERS, "Lembretes", 2, 2, false),
         GalleryItem(Ids.WEATHER, "Clima", 2, 2, false),

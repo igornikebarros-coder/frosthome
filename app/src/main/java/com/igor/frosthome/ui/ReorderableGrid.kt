@@ -76,6 +76,8 @@ fun ReorderableGrid(
     onSwipeUp: ((String) -> Unit)? = null,
     /** Permite arrastar o item para fora da grade (da gaveta para a tela inicial). */
     detach: GridDetach? = null,
+    /** Avisa quando um item começa/termina de ser arrastado. */
+    onDragActive: ((Boolean) -> Unit)? = null,
     itemContent: @Composable (id: String, pressed: Boolean, dragging: Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -89,6 +91,7 @@ fun ReorderableGrid(
     val currentOnMerge by rememberUpdatedState(onMerge)
     val currentSwipe by rememberUpdatedState(onSwipeUp)
     val currentDetach by rememberUpdatedState(detach)
+    val currentDragActive by rememberUpdatedState(onDragActive)
 
     val drag = remember(gridState) {
         DragState(
@@ -196,6 +199,7 @@ fun ReorderableGrid(
                     if (!dragging && travelled > viewConfiguration.touchSlop) {
                         dragging = true
                         pressedKey = null
+                        currentDragActive?.invoke(true)
                     }
                     if (dragging && det != null && det.shouldDetach(key, win)) {
                         // Saiu da gaveta: passa o item para a tela inicial
@@ -207,6 +211,7 @@ fun ReorderableGrid(
                     if (canDrag && dragging) drag.onDrag(delta)
                 }
                 pressedKey = null
+                if (dragging) currentDragActive?.invoke(false)
                 if (detached) {
                     currentDetach?.onDrop(lastWindow)
                     return@awaitEachGesture

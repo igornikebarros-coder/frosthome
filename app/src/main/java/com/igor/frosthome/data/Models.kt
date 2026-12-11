@@ -72,7 +72,7 @@ enum class OpenAnimation(val label: String) {
 /** Cor do véu de desfoque ao abrir app. */
 enum class OpenTint(val label: String) { Light("Claro"), Dark("Escuro")}
 /** Como a tela inicial aparece ao voltar de um app. */
-enum class ReturnAnimation(val label: String) { Settle("Assentar"), Zoom("Aproximar"), Rise("Subir"), None("Nenhuma") }
+enum class ReturnAnimation(val label: String) { ToIcon("Voltar ao ícone"), Settle("Assentar"), Zoom("Aproximar"), Rise("Subir"), None("Nenhuma") }
 /** O que fica à esquerda da primeira página. */
 enum class LeftPage(val label: String) { Today("Página Hoje"), Google("Feed do Google"), None("Nada") }
 /** Troca automática do tom do vidro (claro de dia, escuro à noite). */
@@ -350,6 +350,11 @@ object Ids {
     const val WEATHER_DETAILS = "c:wdet"
     const val ANALOG = "c:analog"
     const val MONTH = "c:month"
+    const val QUICK = "c:quick"         // atalhos rápidos
+    const val CONTACTS = "c:contacts"   // contatos favoritos
+    const val COUNTDOWN = "c:count"     // contagem regressiva
+    const val PHOTOS = "c:photos"       // fotos
+    const val DEVICES = "c:devices"     // bateria dos aparelhos Bluetooth
     fun isApp(id: String) = id.startsWith("a:")
     fun isFolder(id: String) = id.startsWith("f:")
     fun isWidget(id: String) = id.startsWith("w:")
@@ -365,6 +370,7 @@ object Ids {
     val STACKABLE = listOf(
         WEATHER, BATTERY, MUSIC, AGENDA, GREETING, GREETING_SMALL, REMINDERS, YEAR,
         GREETING_CLEAR, GREETING_CLEAR_WIDE, WEATHER_HOURLY, WEATHER_WEEK, WEATHER_DETAILS, ANALOG, MONTH,
+        QUICK, CONTACTS, COUNTDOWN, PHOTOS, DEVICES,
     )
     fun glassCode(id: String): Int? = STACKABLE.indexOf(id).takeIf { it >= 0 }?.let { -100 - it }
     fun glassFromCode(code: Int): String? = if (code <= -100) STACKABLE.getOrNull(-100 - code) else null

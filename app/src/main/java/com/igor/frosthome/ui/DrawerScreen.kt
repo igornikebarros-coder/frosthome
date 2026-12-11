@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -198,13 +199,16 @@ fun DrawerScreen(
     }
 
     // Arrastar da gaveta para a tela inicial: ao subir acima da grade
-    val curDragToHome by rememberUpdatedState(s.drawerDragToHome)
+    var curReorder by remember { mutableStateOf(true) }
+    var gridDragging by remember { mutableStateOf(false) }
     val detach = remember(homeDetach) {
         object : GridDetach {
             // Modo "levar à tela inicial": sai assim que o dedo começa a arrastar.
             // Modo "reorganizar": sai quando sobe até a área da busca/abas.
+            // Na aba "Todos": arrastar dentro da grade reorganiza e cria pasta; subir até a faixa
+            // "Solte aqui" (busca/abas) leva para a tela inicial. Nas outras abas, sai direto.
             override fun shouldDetach(id: String, window: Offset) = Ids.isIcon(id) &&
-                (curDragToHome || window.y < gridTop + with(density) { 24.dp.toPx() })
+                (!curReorder || window.y < gridTop + with(density) { 24.dp.toPx() })
             override fun onDetach(id: String, window: Offset, size: IntSize, grab: Offset) = homeDetach.onDetach(id, window, size, grab)
             override fun onMove(window: Offset) = homeDetach.onMove(window)
             override fun onDrop(window: Offset) = homeDetach.onDrop(window)
@@ -251,7 +255,8 @@ fun DrawerScreen(
             Box(Modifier.size(width = 40.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.55f)))
         }
 
-        // Busca + menu
+        // Busca + menu (vira a faixa "solte aqui" enquanto um app é arrastado)
+        Box {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 6.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -311,6 +316,21 @@ fun DrawerScreen(
                     )
                 }
             }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            gridDragging && curReorder,
+            enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically(),
+            modifier = Modifier.matchParentSize(),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp)
+                    .glass(RoundedCornerShape(50), strength = 1.4f)
+                    .border(1.5.dp, Glass.Accent, RoundedCornerShape(50)),
+            ) { Text("⬆  Solte aqui para pôr na tela inicial", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+        }
         }
 
         // Abas
@@ -421,6 +441,8 @@ fun DrawerScreen(
         } else {
             val drawerGrid = rememberLazyGridState()
             val isAll = tabKey(tab) == "all"
+            val reorderNow = selection == null && isAll
+            androidx.compose.runtime.SideEffect { curReorder = reorderNow }
             val items = if (isAll) state.drawer else tabItems
             val indexOf = remember(items) { items.withIndex().associate { it.value to it.index } }
             val cols = s.drawerColumns
@@ -428,7 +450,8 @@ fun DrawerScreen(
                 items = items,
                 columns = cols,
                 gridState = drawerGrid,
-                reorderEnabled = selection == null && isAll && !s.drawerDragToHome,
+                reorderEnabled = selection == null && isAll,
+                onDragActive = { gridDragging = it },
                 modifier = gridModifier,
                 verticalSpacing = 18.dp,
                 onMove = vm::moveDrawer,
@@ -499,6 +522,13 @@ internal fun SearchResults(
     val apps = remember(query, state.apps, state.hidden, focusActive) { searchApps(state, query, focusActive) }
     val calc = remember(query) { if (Calculator.looksLikeMath(query)) Calculator.eval(query) else null }
     val settingsHits = remember(query) { SettingsShortcuts.search(query) }
+    // Conversões ("10 km em milhas", "15% de 230") e moedas ("100 usd em brl")
+    val conv = remember(query) { com.igor.frosthome.data.Converter.convert(query) }
+    val fx by produceState<com.igor.frosthome.data.Converter.Result?>(null, query) {
+        value = com.igor.frosthome.data.Converter.currencyQuery(query)?.let { (v, a, b) ->
+            withContext(Dispatchers.IO) { com.igor.frosthome.data.Converter.currency(context, v, a, b) }
+        }
+    }
     var permTick by remember { mutableIntStateOf(0) }
     val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
     val contacts by produceState<List<ContactResult>>(emptyList(), query, permTick, s.searchContacts) {
@@ -513,6 +543,17 @@ internal fun SearchResults(
                         Text(query, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
                         Text("= ${Calculator.format(calc)}", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Light)
                         Text("Toque para copiar", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        (conv ?: fx)?.let { c ->
+            item {
+                ResultCard(onClick = { clipboard.setText(AnnotatedString(c.to)) }) {
+                    Column {
+                        Text(c.from, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                        Text("= ${c.to}", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Light)
+                        Text(if (c === fx) "Cotação da internet · toque para copiar" else "Toque para copiar", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp)
                     }
                 }
             }

@@ -218,6 +218,11 @@ fun LauncherRoot(
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
     var ripple by remember { mutableStateOf<Ripple?>(null) }
     var morph by remember { mutableStateOf<Morph?>(null) }
+    /** Último app aberto por um ícone (para a janela "voltar ao ícone"). */
+    var lastLaunch by remember { mutableStateOf<Morph?>(null) }
+    var lastLaunchAt by remember { mutableStateOf(0L) }
+    /** Janela encolhendo até o ícone ao voltar para a tela inicial. */
+    var shrink by remember { mutableStateOf<Morph?>(null) }
     /** 0..1: desfoque da tela inicial durante a animação de abrir app. */
     val openBlur = remember { Animatable(0f) }
     var popup by remember { mutableStateOf<Popup?>(null) }
@@ -415,6 +420,11 @@ fun LauncherRoot(
         oneHand = false
         vm.recordLaunch(app.key)
         cameFromApp = true
+        lastLaunch = if (bounds.isEmpty) null else Morph(
+            androidx.compose.ui.geometry.Rect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat()),
+            app.icon, app.color,
+        )
+        lastLaunchAt = System.currentTimeMillis()
         popup = null
         val style = when (settings.openAnimation) {
             OpenAnimation.System -> 0
@@ -697,6 +707,10 @@ fun LauncherRoot(
         // A "acomodada" dos ícones só acontece quando você volta de um app.
         if (cameFromApp) {
             cameFromApp = false
+            // Voltar ao ícone: só se o app foi aberto há menos de 30 min (senão o ícone pode ter mudado de lugar)
+            if (settings.returnAnimation == ReturnAnimation.ToIcon && System.currentTimeMillis() - lastLaunchAt < 30 * 60_000L) {
+                shrink = lastLaunch
+            }
             scope.launch {
                 if (settings.returnAnimation == ReturnAnimation.None) homeEnter.snapTo(1f)
                 else {
@@ -865,7 +879,7 @@ fun LauncherRoot(
                         val e = homeEnter.value
                         // Animação ao voltar de um app
                         val (enterScale, enterAlpha, enterY) = when (settings.returnAnimation) {
-                            ReturnAnimation.Settle -> Triple(1.06f - 0.06f * e, 0.6f + 0.4f * e, 0f)
+                            ReturnAnimation.Settle, ReturnAnimation.ToIcon -> Triple(1.06f - 0.06f * e, 0.6f + 0.4f * e, 0f)
                             ReturnAnimation.Zoom -> Triple(0.86f + 0.14f * e, 0.3f + 0.7f * e, 0f)
                             ReturnAnimation.Rise -> Triple(1f, 0.4f + 0.6f * e, (1f - e) * 70.dp.toPx())
                             ReturnAnimation.None -> Triple(1f, 1f, 0f)
@@ -1294,6 +1308,38 @@ fun LauncherRoot(
                     ),
                     radius = radius,
                     center = r.center,
+                )
+            }
+        }
+
+        // ---------- Janela volta ao ícone (ao sair do app) ----------
+        shrink?.let { m ->
+            val anim = remember(m) { Animatable(0f) }
+            LaunchedEffect(m) {
+                anim.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 380f))
+                if (shrink === m) shrink = null
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                val p = anim.value.coerceIn(0f, 1.05f)
+                fun lerp(a: Float, b: Float) = a + (b - a) * p
+                val l = lerp(0f, m.from.left); val t = lerp(0f, m.from.top)
+                val r = lerp(size.width, m.from.right); val b = lerp(size.height, m.from.bottom)
+                val rad = lerp(34.dp.toPx(), m.from.width * 0.3f)
+                // A cor do app some no fim, revelando o ícone de verdade embaixo
+                val a = (1f - ((p - 0.65f) / 0.35f).coerceIn(0f, 1f))
+                drawRoundRect(
+                    Color(m.color).copy(alpha = a),
+                    topLeft = Offset(l, t),
+                    size = androidx.compose.ui.geometry.Size(r - l, b - t),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(rad),
+                )
+                val isz = (m.from.width * (1.5f - 0.5f * p)).coerceAtMost(minOf(r - l, b - t))
+                val cx = (l + r) / 2f; val cy = (t + b) / 2f
+                drawImage(
+                    m.icon,
+                    dstOffset = androidx.compose.ui.unit.IntOffset((cx - isz / 2).toInt(), (cy - isz / 2).toInt()),
+                    dstSize = androidx.compose.ui.unit.IntSize(isz.toInt().coerceAtLeast(1), isz.toInt().coerceAtLeast(1)),
+                    alpha = a,
                 )
             }
         }

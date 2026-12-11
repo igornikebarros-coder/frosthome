@@ -10,6 +10,11 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.aspectRatio
@@ -172,16 +177,20 @@ import kotlin.math.roundToInt
 private enum class Page(val title: String) {
     Hub("Ajustes"),
     Appearance("Aparência"),
+    Themes("Temas"),
+    Wallpaper("Papel de parede"),
     Icons("Ícones"),
     IconPacks("Pacote de ícones"),
     Home("Tela inicial"),
-    Drawer("Gaveta de apps"),
+    Widgets("Widgets"),
+    Animations("Animações"),
+    Drawer("Gaveta e busca"),
     Dock("Dock"),
     Folders("Pastas"),
     Gestures("Gestos"),
     Notifications("Notificações e uso"),
     Privacy("Privacidade e foco"),
-    Backup("Backup e temas"),
+    Backup("Backup"),
     Routines("Rotinas"),
     Google("Conta Google"),
     System("Sistema e permissões"),
@@ -231,6 +240,10 @@ fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> U
                 when (p) {
                     Page.Hub -> HubPage(state, vm, onBack = onClose, onOpen = { pg, g -> highlight = g; page = pg })
                     Page.Appearance -> SubPage(p.title, back, hl) { appearance(state, vm) }
+                    Page.Themes -> SubPage(p.title, back, hl) { themes(state, vm) }
+                    Page.Wallpaper -> SubPage(p.title, back, hl) { wallpaper(state, vm) }
+                    Page.Widgets -> SubPage(p.title, back, hl) { widgetsPage(state, vm) }
+                    Page.Animations -> SubPage(p.title, back, hl) { animations(state, vm) }
                     Page.Icons -> SubPage(p.title, back, hl) { icons(state, vm) { page = Page.IconPacks } }
                     Page.IconPacks -> IconPackPage(state, vm, back)
                     Page.Home -> SubPage(p.title, back, hl) { home(state, vm) }
@@ -270,6 +283,7 @@ private class SectionScope(val highlight: String? = null) {
 @Composable
 private fun SubPage(title: String, onBack: () -> Unit, highlight: String? = null, build: SectionScope.() -> Unit) {
     val scope = SectionScope(highlight).apply(build)
+    val intro = PageIntros[title]
     val listState = rememberLazyListState()
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemScrollOffset + listState.firstVisibleItemIndex * 100000 }.collect { Backdrop.bump() }
@@ -282,7 +296,7 @@ private fun SubPage(title: String, onBack: () -> Unit, highlight: String? = null
             listState.animateScrollToItem(i, scrollOffset = -40)
         }
     }
-    CollapsingPage(title, onBack, listState) {
+    CollapsingPage(title, onBack, listState, header = intro?.let { { IntroCard(it) } }) {
         items(scope.items.size) { i -> scope.items[i]() }
     }
 }
@@ -423,29 +437,35 @@ private fun HubPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> U
         else runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(s.iconPack, 0)).toString() }.getOrDefault("Pacote")
     }
     val activeGestures = Gesture.entries.count { s.gesture(it) != "none" }
-    val groups = listOf(
-        listOf(
-            Category(Page.Appearance, Icons.Filled.Star, Color(0xFF5B7CFA), "Estilo, cores, Liquid Glass, tom por horário", s.uiStyle.label),
-            Category(Page.Icons, NimbusIcons.Grid, Color(0xFFF2557A), "Pacotes, formato, temáticos, animação", "$packName • ${s.iconShape.label.substringBefore(" ")}"),
+    val widgetCount = state.home.count { it.id.startsWith("w:") || it.id.startsWith("c:") || it.id.startsWith("s:") } + s.todayWidgets.size
+    val sections = listOf(
+        "Visual" to listOf(
+            Category(Page.Appearance, Icons.Filled.Star, Color(0xFF5B7CFA), "Estilo do vidro, cores e tom por horário", s.uiStyle.label),
+            Category(Page.Themes, Icons.Filled.Favorite, Color(0xFFE8559B), "Temas prontos e os que você salvar", null),
+            Category(Page.Wallpaper, Icons.Filled.Place, Color(0xFF1FA2B8), "Paisagem viva, profundidade, fundo do vidro", if (s.liveWallpaper) "Paisagem viva" else null),
+            Category(Page.Icons, NimbusIcons.Grid, Color(0xFFF2557A), "Pacote, formato, tamanho e nomes", "$packName • ${s.iconShape.label.substringBefore(" ")}"),
+            Category(Page.Widgets, Icons.Filled.AddCircle, Color(0xFF3FB950), "Formato, fundo, espaço, 3D, KWGT", "$widgetCount em uso"),
+            Category(Page.Animations, Icons.Filled.PlayArrow, Color(0xFFB86BFF), "Abrir e fechar apps, movimento, modo leve", s.openAnimation.label.substringBefore(" ")),
         ),
-        listOf(
-            Category(Page.Home, Icons.Filled.Home, Color(0xFF1DB386), "Grade, páginas, widgets, página Hoje", "Grade ${s.homeColumns}×${s.homeRows}"),
-            Category(Page.Drawer, NimbusIcons.Apps, Color(0xFFFF8A2B), "Abas, sugestões, busca universal", if (s.autoTabs || state.tabs.isNotEmpty()) "Abas ativas" else "Sem abas"),
-            Category(Page.Dock, NimbusIcons.Dock, Color(0xFF2E9BF0), "Estilo, formato e tamanho", "${state.dock.size} ícones"),
-            Category(Page.Folders, NimbusIcons.Folder, Color(0xFF9B6BFF), "Formato, como abrem, tamanho", "${s.folderColumns} colunas"),
+        "Telas" to listOf(
+            Category(Page.Home, Icons.Filled.Home, Color(0xFF1DB386), "Grade, páginas, página Hoje, relógio", "Grade ${s.homeColumns}×${s.homeRows}"),
+            Category(Page.Drawer, NimbusIcons.Apps, Color(0xFFFF8A2B), "Abas, sugestões, arrastar, busca", "${s.drawerColumns} colunas"),
+            Category(Page.Dock, NimbusIcons.Dock, Color(0xFF2E9BF0), "Estilo, formato, altura e posição", "${state.dock.size} ícones"),
+            Category(Page.Folders, NimbusIcons.Folder, Color(0xFF9B6BFF), "Como abrem, tamanho, ordem A–Z", "${s.folderColumns} colunas"),
         ),
-        listOf(
-            Category(Page.Gestures, Icons.Filled.ThumbUp, Color(0xFFF2B01E), "Toque duplo, pinça, dois dedos, uma mão", "$activeGestures ativos"),
-            Category(Page.Notifications, Icons.Filled.Notifications, Color(0xFFFF6150), "Contadores, estatísticas, tempo de uso", s.badgeStyle.label),
-            Category(Page.Privacy, Icons.Filled.Lock, Color(0xFF14B3A6), "Apps ocultos, protegidos e modo foco", "${state.hidden.size} ocultos"),
+        "Comportamento" to listOf(
+            Category(Page.Gestures, Icons.Filled.ThumbUp, Color(0xFFF2B01E), "Toque duplo, deslizes, pinça, uma mão", "$activeGestures ativos"),
+            Category(Page.Notifications, Icons.Filled.Notifications, Color(0xFFFF6150), "Contadores com prévia, estatísticas, uso", s.badgeStyle.label),
             Category(Page.Routines, Icons.Filled.DateRange, Color(0xFFE0712B), "A tela muda sozinha por horário", "${s.routines.count { it.enabled }} ativas"),
+            Category(Page.Privacy, Icons.Filled.Lock, Color(0xFF14B3A6), "Apps ocultos, protegidos e modo foco", "${state.hidden.size} ocultos"),
         ),
-        listOf(
+        "Conta e sistema" to listOf(
             Category(Page.Google, Icons.Filled.AccountCircle, Color(0xFF4285F4), "Entrar, Drive, Gmail", if (s.googleEmail.isNotEmpty()) "Conectado" else null),
-            Category(Page.Backup, NimbusIcons.Cloud, Color(0xFF6D7DF2), "Backup automático, temas e layout", if (s.autoBackup || s.googleDrive) "Automático" else "Manual"),
-            Category(Page.System, Icons.Filled.Build, Color(0xFF7D8696), "Bateria, launcher padrão, permissões e erros", "Economia: ${s.ecoMode.label.lowercase()}"),
+            Category(Page.Backup, NimbusIcons.Cloud, Color(0xFF6D7DF2), "Backup automático, exportar e importar", if (s.autoBackup || s.googleDrive) "Automático" else "Manual"),
+            Category(Page.System, Icons.Filled.Build, Color(0xFF7D8696), "Bateria, launcher padrão, permissões, erros", "Economia: ${s.ecoMode.label.lowercase()}"),
         ),
     )
+    val groups = sections.map { it.second }
     var query by remember { mutableStateOf("") }
     val results = remember(query) {
         val q = query.trim().norm()
@@ -507,8 +527,8 @@ private fun HubPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> U
             }
         } else {
             item { QuickStyle(s, vm) }
-            items(groups.size) { gi ->
-                Group(null) { groups[gi].forEach { c -> CategoryRow(c) { onOpen(c.page, null) } } }
+            items(sections.size) { gi ->
+                Group(sections[gi].first) { sections[gi].second.forEach { c -> CategoryRow(c) { onOpen(c.page, null) } } }
             }
         }
     }
@@ -782,6 +802,239 @@ private fun CategoryRow(c: Category, onClick: () -> Unit) {
     }
 }
 
+
+// ===================== páginas novas =====================
+
+private fun SectionScope.widgetsPage(state: LauncherState, vm: LauncherViewModel) {
+    val s = state.settings
+    custom { WidgetLookPreview(s) }
+    group("Formato e fundo") {
+        SliderRow("Arredondamento dos widgets", "${s.widgetCorner} dp", s.widgetCorner.toFloat(), 0f..48f) { v ->
+            vm.updateSettings { it.copy(widgetCorner = v.roundToInt()) }
+        }
+        SwitchRow(
+            "Fundo de vidro nos widgets de outros apps",
+            "Bom para KWGT e widgets transparentes: o fundo acompanha o tamanho do widget",
+            s.widgetBackdrop,
+        ) { b -> vm.updateSettings { it.copy(widgetBackdrop = b) } }
+    }
+    group("Tamanho e espaço") {
+        SliderRow("Espaço em volta dos widgets", "${s.widgetGap} dp", s.widgetGap.toFloat(), 0f..16f) { v ->
+            vm.updateSettings { it.copy(widgetGap = v.roundToInt()) }
+        }
+        SwitchRow("Manter proporção dos widgets", "Desligado, o widget de outro app ocupa toda a altura que você der a ele", s.widgetKeepRatio) { b ->
+            vm.updateSettings { it.copy(widgetKeepRatio = b) }
+        }
+    }
+    group("Movimento") {
+        SwitchRow("Widgets em 3D", "Os widgets giram de leve ao inclinar o celular", s.widget3d) { b ->
+            vm.updateSettings { it.copy(widget3d = b) }
+        }
+    }
+    group("Como usar") {
+        Hint("Adicionar: segure um espaço vazio da tela inicial → Adicionar widget.")
+        Hint("Empilhar: segure um widget → Empilhar outro widget. Deslize na pilha para trocar.")
+        Hint("Página Hoje: role até o fim → + Adicionar widget.")
+        Hint("KWGT e outros apps de widget funcionam normalmente e ocupam o espaço inteiro.")
+    }
+}
+
+/** Prévia de dois widgets com o arredondamento e o espaço escolhidos. */
+@Composable
+private fun WidgetLookPreview(s: Settings) {
+    PreviewBackground(Modifier.height(150.dp)) {
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = (6 + s.widgetGap).dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy((s.widgetGap * 2).dp),
+        ) {
+            repeat(2) { i ->
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(s.widgetCorner.dp))
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(s.widgetCorner.dp))
+                        .padding(14.dp),
+                ) {
+                    Column {
+                        Text(if (i == 0) "Nublado" else "2026", color = Color.White, fontSize = 13.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text(if (i == 0) "21°" else "94%", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Light)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun SectionScope.animations(state: LauncherState, vm: LauncherViewModel) {
+    val s = state.settings
+    group("Ao abrir um app") {
+        ChoiceRow("Animação", null) {
+            OpenAnimation.entries.forEach { o -> Chip(s.openAnimation == o, o.label) { vm.updateSettings { it.copy(openAnimation = o) } } }
+        }
+        if (s.openAnimation == OpenAnimation.Liquid) {
+            ChoiceRow("Cor do desfoque ao abrir", null) {
+                OpenTint.entries.forEach { t -> Chip(s.openTint == t, t.label) { vm.updateSettings { it.copy(openTint = t) } } }
+            }
+            SliderRow("Densidade do desfoque", "${s.openDensity}%", s.openDensity.toFloat(), 0f..100f) { v ->
+                vm.updateSettings { it.copy(openDensity = v.roundToInt()) }
+            }
+        }
+    }
+    group("Ao voltar para a tela inicial") {
+        ChoiceRow("Animação", "\"Voltar ao ícone\": a janela encolhe até o ícone do app que você abriu") {
+            ReturnAnimation.entries.forEach { r -> Chip(s.returnAnimation == r, r.label) { vm.updateSettings { it.copy(returnAnimation = r) } } }
+        }
+        }
+    group("Movimento na tela") {
+
+        SwitchRow("Ícones entram em cascata", "Ao voltar de um app, cada ícone \"respira\" com um leve elástico", s.cascadeIcons) { b ->
+            vm.updateSettings { it.copy(cascadeIcons = b) }
+        }
+        SwitchRow("Gaveta em onda", "Os ícones sobem em onda com efeito de mola ao abrir a gaveta", s.drawerWave) { b ->
+            vm.updateSettings { it.copy(drawerWave = b) }
+        }
+        SwitchRow("Brilho no toque", "Uma luz acompanha o dedo no dock e nas pastas", s.touchGlow) { b ->
+            vm.updateSettings { it.copy(touchGlow = b) }
+        }
+        SwitchRow("Ícones em onda ao trocar de página", "Os ícones acompanham o dedo com um leve atraso", s.pageIconMotion) { b ->
+            vm.updateSettings { it.copy(pageIconMotion = b) }
+        }
+    }
+    group("Desempenho") {
+        Hint("Celular travando ou quer economizar bateria? Desliga de uma vez os efeitos mais pesados (você pode religar um por um aqui).")
+        NavRow("Deixar tudo leve", "Sem cascata, onda, 3D, brilho, reação ao toque e dispersão de cor") {
+            vm.updateSettings {
+                it.copy(
+                    cascadeIcons = false, drawerWave = false, widget3d = false, touchGlow = false, pageIconMotion = false,
+                    liquidTouch = false, liquidDispersion = 0, badgePulse = false,
+                )
+            }
+        }
+        NavRow("Deixar tudo caprichado", "Liga de novo todas as animações e efeitos") {
+            vm.updateSettings {
+                it.copy(
+                    cascadeIcons = true, drawerWave = true, widget3d = true, touchGlow = true, pageIconMotion = true,
+                    liquidTouch = true, liquidDispersion = if (it.liquidDispersion == 0) 25 else it.liquidDispersion,
+                )
+            }
+        }
+    }
+}
+
+private fun SectionScope.themes(state: LauncherState, vm: LauncherViewModel) {
+    val s = state.settings
+    group("Prontos") {
+        Hint("Toque para aplicar. Muda só o visual: páginas, apps e pastas continuam iguais.")
+        ThemePresets.forEach { t ->
+            NavRow(t.name, t.description) { vm.updateSettings(t.apply) }
+        }
+    }
+    group("Seus temas") {
+        val context = LocalContext.current
+        var tick by remember { mutableIntStateOf(0) }
+        val saved = remember(tick) { com.igor.frosthome.data.SavedThemes.list(context) }
+        var naming by remember { mutableStateOf(false) }
+        NavRow("Salvar o visual atual como tema", "Estilo, cores, vidro, ícones, dock, contadores…") { naming = true }
+        if (saved.isEmpty()) Hint("Nenhum tema salvo ainda.")
+        saved.forEach { t ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(end = 8.dp)) {
+                Box(Modifier.weight(1f)) {
+                    NavRow(t.name, "Salvo em " + SimpleDateFormat("dd/MM/yyyy", Locale("pt", "BR")).format(Date(t.time))) {
+                        val ok = vm.import(t.json)
+                        Toast.makeText(context, if (ok) "Tema \"${t.name}\" aplicado" else "Não foi possível aplicar", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                IconButton(onClick = { com.igor.frosthome.data.SavedThemes.delete(context, t.name); tick++ }) {
+                    Icon(Icons.Filled.Delete, "Apagar tema")
+                }
+            }
+        }
+        if (naming) {
+            var name by remember { mutableStateOf("Meu tema ${saved.size + 1}") }
+            AlertDialog(
+                onDismissRequest = { naming = false },
+                title = { Text("Nome do tema") },
+                text = { OutlinedTextField(name, { name = it }, singleLine = true) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        com.igor.frosthome.data.SavedThemes.save(context, name.ifBlank { "Tema" }, vm.export(full = false))
+                        naming = false; tick++
+                        Toast.makeText(context, "Tema salvo", Toast.LENGTH_SHORT).show()
+                    }) { Text("Salvar") }
+                },
+                dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancelar") } },
+            )
+        }
+        Hint("Para mandar um tema para alguém: Backup → Exportar tema.")
+    }
+}
+
+/** Temas prontos: só mexem no visual. */
+private class ThemePreset(val name: String, val description: String, val apply: (Settings) -> Settings)
+
+private val ThemePresets = listOf(
+    ThemePreset("Cristal", "Liquid Glass limpo, com bastante refração") {
+        it.copy(uiStyle = UiStyle.Liquid, dockStyle = DockStyle.Glass, liquidRefraction = 75, liquidFrost = 0, liquidHighlight = 85, liquidTint = 5, liquidDispersion = 35, glassOpacity = GlassOpacity.High)
+    },
+    ThemePreset("Gelo", "Liquid Glass levemente fosco, cantos bem redondos") {
+        it.copy(uiStyle = UiStyle.Liquid, dockStyle = DockStyle.Glass, liquidRefraction = 60, liquidFrost = 45, liquidHighlight = 70, liquidTint = 12, liquidDispersion = 20, widgetCorner = 32, dockCorner = 36)
+    },
+    ThemePreset("Vidro fosco", "Painéis leitosos, clássico e leve na bateria") {
+        it.copy(uiStyle = UiStyle.Glass, dockStyle = DockStyle.Glass, blurTint = OpenTint.Light, glassOpacity = GlassOpacity.Medium, blur = true)
+    },
+    ThemePreset("Noite", "Vidro escuro e discreto") {
+        it.copy(uiStyle = UiStyle.Glass, dockStyle = DockStyle.Glass, blurTint = OpenTint.Dark, tintSchedule = TintSchedule.Manual, glassOpacity = GlassOpacity.Low, badgeColor = com.igor.frosthome.data.BadgeColor.Glass)
+    },
+    ThemePreset("Desfoque", "Papel de parede desfocado atrás de tudo") {
+        it.copy(uiStyle = UiStyle.Blur, dockStyle = DockStyle.Glass, blur = true)
+    },
+    ThemePreset("Minimalista", "Sem nomes nos ícones, dock transparente, contador em ponto") {
+        it.copy(showLabels = false, dockStyle = DockStyle.Transparent, badgeStyle = BadgeStyle.Dot, showPageDots = false)
+    },
+)
+
+/** Descrição no topo de cada página dos Ajustes. */
+private class Intro(val icon: ImageVector, val color: Color, val text: String)
+
+private val PageIntros = mapOf(
+    "Aparência" to Intro(Icons.Filled.Star, Color(0xFF5B7CFA), "O estilo dos painéis (Vidro fosco, Liquid Glass ou Desfoque), as cores e o tom do vidro."),
+    "Temas" to Intro(Icons.Filled.Favorite, Color(0xFFE8559B), "Troque todo o visual de uma vez com um tema pronto ou salve o seu para usar depois."),
+    "Papel de parede" to Intro(Icons.Filled.Place, Color(0xFF1FA2B8), "Paisagem viva do Nimbus, profundidade ao inclinar e o fundo que o vidro usa."),
+    "Ícones" to Intro(NimbusIcons.Grid, Color(0xFFF2557A), "Pacote, formato, tamanho e nomes dos ícones."),
+    "Tela inicial" to Intro(Icons.Filled.Home, Color(0xFF1DB386), "Grade, páginas, o que fica à esquerda e o relógio."),
+    "Widgets" to Intro(Icons.Filled.AddCircle, Color(0xFF3FB950), "Formato, fundo, espaço e movimento de todos os widgets, inclusive KWGT."),
+    "Animações" to Intro(Icons.Filled.PlayArrow, Color(0xFFB86BFF), "Como os apps abrem e fecham, os movimentos da tela e o modo leve."),
+    "Gaveta e busca" to Intro(NimbusIcons.Apps, Color(0xFFFF8A2B), "Colunas, abas, sugestões, arrastar para a tela inicial e o que a busca encontra."),
+    "Dock" to Intro(NimbusIcons.Dock, Color(0xFF2E9BF0), "Estilo, formato, altura e posição da dock."),
+    "Pastas" to Intro(NimbusIcons.Folder, Color(0xFF9B6BFF), "Como as pastas abrem, tamanho e ordem dos apps."),
+    "Gestos" to Intro(Icons.Filled.ThumbUp, Color(0xFFF2B01E), "O que acontece com toque duplo, deslizes, pinça e dois dedos."),
+    "Privacidade e foco" to Intro(Icons.Filled.Lock, Color(0xFF14B3A6), "Apps ocultos, apps com senha e o modo foco."),
+    "Rotinas" to Intro(Icons.Filled.DateRange, Color(0xFFE0712B), "A tela inicial e a dock mudam sozinhas em cada horário."),
+    "Conta Google" to Intro(Icons.Filled.AccountCircle, Color(0xFF4285F4), "Entre com o Google para foto, Drive e Gmail."),
+    "Backup" to Intro(NimbusIcons.Cloud, Color(0xFF6D7DF2), "Backup automático, exportar e importar o layout."),
+    "Sistema e permissões" to Intro(Icons.Filled.Build, Color(0xFF7D8696), "Bateria, launcher padrão, permissões e relatório de erros."),
+)
+
+@Composable
+private fun IntroCard(i: Intro) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(i.color.copy(alpha = 0.14f))
+            .padding(14.dp),
+    ) {
+        CategoryIcon(i.icon, i.color, 40.dp)
+        Spacer(Modifier.width(14.dp))
+        Text(i.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
 // ===================== categorias =====================
 
 
@@ -793,12 +1046,12 @@ private val SettingsIndex = listOf(
     SearchEntry("Economia de bateria", Page.System, "Bateria"),
     SearchEntry("Rotinas (perfis por horário)", Page.Routines, "Suas rotinas"),
     SearchEntry("Dock inteligente", Page.Dock, "Dock"),
-    SearchEntry("Ícones entram em cascata", Page.Home, "Animações"),
-    SearchEntry("Gaveta em onda", Page.Home, "Animações"),
-    SearchEntry("Widgets em 3D", Page.Home, "Animações"),
-    SearchEntry("Brilho no toque", Page.Home, "Animações"),
-    SearchEntry("Papel de parede vivo (paisagem por horário e clima)", Page.Appearance, "Papel de parede vivo"),
-    SearchEntry("Nova paisagem", Page.Appearance, "Papel de parede vivo"),
+    SearchEntry("Ícones entram em cascata", Page.Animations, "Movimento na tela"),
+    SearchEntry("Gaveta em onda", Page.Animations, "Movimento na tela"),
+    SearchEntry("Widgets em 3D", Page.Widgets, "Movimento"),
+    SearchEntry("Brilho no toque", Page.Animations, "Movimento na tela"),
+    SearchEntry("Papel de parede vivo (paisagem por horário e clima)", Page.Wallpaper, "Papel de parede vivo"),
+    SearchEntry("Nova paisagem", Page.Wallpaper, "Papel de parede vivo"),
     SearchEntry("Modo uma mão", Page.Gestures, "Mais gestos"),
     SearchEntry("Gesto por app (deslizar no ícone)", Page.Gestures, "Mais gestos"),
     SearchEntry("Apps em pares (tela dividida)", Page.Gestures, "Mais gestos"),
@@ -818,13 +1071,13 @@ private val SettingsIndex = listOf(
     SearchEntry("Escurecimento", Page.Appearance, "Liquid Glass"),
     SearchEntry("Dispersão de cor", Page.Appearance, "Liquid Glass"),
     SearchEntry("Reagir ao toque", Page.Appearance, "Liquid Glass"),
-    SearchEntry("Efeito", Page.Appearance, "Profundidade do papel de parede"),
+    SearchEntry("Efeito ao inclinar", Page.Wallpaper, "Profundidade do papel de parede"),
     SearchEntry("Pacote de ícones", Page.Icons, "Aparência dos ícones"),
     SearchEntry("Formato", Page.Icons, "Aparência dos ícones"),
     SearchEntry("Ícones temáticos (Material You)", Page.Icons, "Aparência dos ícones"),
     SearchEntry("Tamanho", Page.Icons, "Aparência dos ícones"),
     SearchEntry("Mostrar nomes", Page.Icons, "Aparência dos ícones"),
-    SearchEntry("Animação ao abrir app", Page.Icons, "Comportamento"),
+    SearchEntry("Animação ao abrir app", Page.Animations, "Ao abrir um app"),
     SearchEntry("Contador de notificações", Page.Notifications, null),
     SearchEntry("Cor do contador", Page.Notifications, null),
     SearchEntry("Pontos de notificação", Page.Notifications, null),
@@ -832,17 +1085,27 @@ private val SettingsIndex = listOf(
     SearchEntry("Colunas", Page.Home, "Grade"),
     SearchEntry("Linhas", Page.Home, "Grade"),
     SearchEntry("Margem das laterais", Page.Home, "Grade"),
-    SearchEntry("Espaço em volta dos widgets", Page.Home, "Grade"),
+    SearchEntry("Espaço em volta dos widgets", Page.Widgets, "Tamanho e espaço"),
     SearchEntry("Transição", Page.Home, "Páginas"),
     SearchEntry("Indicador de páginas", Page.Home, "Páginas"),
     SearchEntry("Tela infinita", Page.Home, "Páginas"),
     SearchEntry("Adicionar página", Page.Home, "Páginas"),
     SearchEntry("Mostrar", Page.Home, "À esquerda da primeira página"),
-    SearchEntry("Ícones em onda ao trocar de página", Page.Home, "Animações"),
-    SearchEntry("Ao abrir um app", Page.Home, "Animações"),
-    SearchEntry("Cor do desfoque ao abrir", Page.Home, "Animações"),
-    SearchEntry("Densidade do desfoque", Page.Home, "Animações"),
-    SearchEntry("Ao voltar para a tela inicial", Page.Home, "Animações"),
+    SearchEntry("Ícones em onda ao trocar de página", Page.Animations, "Movimento na tela"),
+    SearchEntry("Ao abrir um app", Page.Animations, "Ao abrir um app"),
+    SearchEntry("Cor do desfoque ao abrir", Page.Animations, "Ao abrir um app"),
+    SearchEntry("Densidade do desfoque", Page.Animations, "Ao abrir um app"),
+    SearchEntry("Ao voltar para a tela inicial", Page.Animations, "Ao voltar para a tela inicial"),
+    SearchEntry("Voltar ao ícone (fechar app)", Page.Animations, "Ao voltar para a tela inicial"),
+    SearchEntry("Modo leve / desempenho", Page.Animations, "Desempenho"),
+    SearchEntry("Temas prontos", Page.Themes, "Prontos"),
+    SearchEntry("Salvar tema", Page.Themes, "Seus temas"),
+    SearchEntry("Arredondamento dos widgets", Page.Widgets, "Formato e fundo"),
+    SearchEntry("Fundo de vidro nos widgets (KWGT)", Page.Widgets, "Formato e fundo"),
+    SearchEntry("Manter proporção dos widgets", Page.Widgets, "Tamanho e espaço"),
+    SearchEntry("Capturar papel de parede", Page.Wallpaper, "Fundo para o vidro"),
+    SearchEntry("Arrastar da gaveta para a tela inicial", Page.Drawer, "Layout"),
+    SearchEntry("Posição da dock", Page.Dock, "Dock"),
     SearchEntry("24 horas", Page.Home, "Relógio"),
     SearchEntry("Colunas", Page.Drawer, "Layout"),
     SearchEntry("Abas automáticas", Page.Drawer, "Layout"),
@@ -976,6 +1239,13 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
             SwitchRow("Reagir ao toque", "O vidro afunda e balança onde você toca", s.liquidTouch) { b -> vm.updateSettings { it.copy(liquidTouch = b) } }
         }
     }
+}
+
+private fun SectionScope.wallpaper(state: LauncherState, vm: LauncherViewModel) {
+    val s = state.settings
+    group("Fundo para o vidro") {
+        BackdropStatus()
+    }
     group("Papel de parede vivo") {
         SwitchRow("Paisagem que muda com o dia", "Céu, sol e lua seguem o horário; nuvens, chuva e neve seguem o clima", s.liveWallpaper) { b ->
             vm.updateSettings { it.copy(liveWallpaper = b) }
@@ -1050,9 +1320,6 @@ private fun SectionScope.icons(state: LauncherState, vm: LauncherViewModel, open
         Hint("Para trocar o nome ou o ícone de um app: segure o ícone → Editar ícone.")
     }
     group("Comportamento") {
-        ChoiceRow("Animação ao abrir app", null) {
-            OpenAnimation.entries.forEach { o -> Chip(s.openAnimation == o, o.label) { vm.updateSettings { it.copy(openAnimation = o) } } }
-        }
         Hint("Contador de notificações (estilo, cor, tamanho e prévia): Ajustes → Notificações → Contadores.")
         SwitchRow("Deslizar para cima no ícone", "Mostra os atalhos do app; numa pasta, abre o 1º app", s.iconSwipeUp) { b ->
             vm.updateSettings { it.copy(iconSwipeUp = b) }
@@ -1117,21 +1384,8 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
         SliderRow("Margem das laterais", "${s.gridMargin} dp", s.gridMargin.toFloat(), 0f..32f) { v ->
             vm.updateSettings { it.copy(gridMargin = v.roundToInt()) }
         }
-        SliderRow("Espaço em volta dos widgets", "${s.widgetGap} dp", s.widgetGap.toFloat(), 0f..16f) { v ->
-            vm.updateSettings { it.copy(widgetGap = v.roundToInt()) }
-        }
-        SwitchRow("Manter proporção dos widgets", "Desligado, o widget de outro app ocupa toda a altura que você der a ele", s.widgetKeepRatio) { b ->
-            vm.updateSettings { it.copy(widgetKeepRatio = b) }
-        }
-        SliderRow("Arredondamento dos widgets", "${s.widgetCorner} dp", s.widgetCorner.toFloat(), 0f..48f) { v ->
-            vm.updateSettings { it.copy(widgetCorner = v.roundToInt()) }
-        }
-        SwitchRow(
-            "Fundo de vidro nos widgets de outros apps",
-            "Bom para KWGT e widgets transparentes: o fundo acompanha o tamanho do widget",
-            s.widgetBackdrop,
-        ) { b -> vm.updateSettings { it.copy(widgetBackdrop = b) } }
         Hint("Segure e arraste ícones e widgets para qualquer lugar. Encoste na borda para mudar de página.")
+        Hint("As opções dos widgets (cantos, fundo, espaço, 3D) ficam em Ajustes → Widgets.")
     }
     group("Páginas") {
         ChoiceRow("Transição", null) {
@@ -1166,37 +1420,6 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
             LeftPage.None -> Unit
         }
     }
-    group("Animações") {
-        SwitchRow("Ícones entram em cascata", "Ao voltar de um app, cada ícone \"respira\" com um leve elástico", s.cascadeIcons) { b ->
-            vm.updateSettings { it.copy(cascadeIcons = b) }
-        }
-        SwitchRow("Gaveta em onda", "Os ícones sobem em onda com efeito de mola ao abrir a gaveta", s.drawerWave) { b ->
-            vm.updateSettings { it.copy(drawerWave = b) }
-        }
-        SwitchRow("Widgets em 3D", "Os widgets giram de leve ao inclinar o celular", s.widget3d) { b ->
-            vm.updateSettings { it.copy(widget3d = b) }
-        }
-        SwitchRow("Brilho no toque", "Uma luz acompanha o dedo no dock e nas pastas", s.touchGlow) { b ->
-            vm.updateSettings { it.copy(touchGlow = b) }
-        }
-        SwitchRow("Ícones em onda ao trocar de página", "Os ícones acompanham o dedo com um leve atraso", s.pageIconMotion) { b ->
-            vm.updateSettings { it.copy(pageIconMotion = b) }
-        }
-        ChoiceRow("Ao abrir um app", null) {
-            OpenAnimation.entries.forEach { o -> Chip(s.openAnimation == o, o.label) { vm.updateSettings { it.copy(openAnimation = o) } } }
-        }
-        if (s.openAnimation == OpenAnimation.Liquid) {
-            ChoiceRow("Cor do desfoque ao abrir", null) {
-                OpenTint.entries.forEach { t -> Chip(s.openTint == t, t.label) { vm.updateSettings { it.copy(openTint = t) } } }
-            }
-            SliderRow("Densidade do desfoque", "${s.openDensity}%", s.openDensity.toFloat(), 0f..100f) { v ->
-                vm.updateSettings { it.copy(openDensity = v.roundToInt()) }
-            }
-        }
-        ChoiceRow("Ao voltar para a tela inicial", null) {
-            ReturnAnimation.entries.forEach { r -> Chip(s.returnAnimation == r, r.label) { vm.updateSettings { it.copy(returnAnimation = r) } } }
-        }
-    }
     group("Relógio") {
         SwitchRow("24 horas", null, s.clock24h) { b -> vm.updateSettings { it.copy(clock24h = b) } }
     }
@@ -1208,17 +1431,17 @@ private fun SectionScope.drawer(state: LauncherState, vm: LauncherViewModel) {
         ChoiceRow("Colunas", null) { listOf(4, 5, 6).forEach { n -> Chip(s.drawerColumns == n, "$n") { vm.updateSettings { it.copy(drawerColumns = n) } } } }
         SwitchRow("Abas automáticas", "Social, Jogos, Música… pela categoria do app", s.autoTabs) { b -> vm.updateSettings { it.copy(autoTabs = b) } }
         SwitchRow("Sugestões no topo", "Apps que você mais usa e abriu por último", s.showSuggestions) { b -> vm.updateSettings { it.copy(showSuggestions = b) } }
-        ChoiceRow("Segurar e arrastar um app", if (s.drawerDragToHome) "A gaveta fecha e o app vai para a tela inicial" else "Reorganiza a gaveta; arraste até o topo para levar à tela inicial") {
-            Chip(s.drawerDragToHome, "Levar à tela inicial") { vm.updateSettings { it.copy(drawerDragToHome = true) } }
-            Chip(!s.drawerDragToHome, "Reorganizar a gaveta") { vm.updateSettings { it.copy(drawerDragToHome = false) } }
-        }
+        Hint("Segure um app e arraste: dentro da gaveta ele muda de lugar; em cima de outro app vira pasta; até a faixa \"Solte aqui\" no topo vai para a tela inicial.")
         NavRow("Ordenar de A a Z", "Desfaz a ordem personalizada") { vm.sortDrawerAlphabetically() }
-        Hint("Para criar pasta: arraste um app e segure em cima de outro. Para levar à tela inicial: arraste para cima da grade.")
     }
     group("Busca universal") {
         SwitchRow("Buscar nos contatos", null, s.searchContacts) { b -> vm.updateSettings { it.copy(searchContacts = b) } }
         SwitchRow("Buscar na web e Play Store", null, s.searchWeb) { b -> vm.updateSettings { it.copy(searchWeb = b) } }
-        Hint("A busca também faz contas (ex.: 25*4+10) e encontra ajustes do sistema (Wi-Fi, bateria…).")
+        Hint("A busca (gaveta e Spotlight) também entende:")
+        Hint("• Contas: 25*4+10   • Porcentagem: 15% de 230")
+        Hint("• Medidas: 10 km em milhas, 70 kg em lb, 30 c em f, 2 gb em mb")
+        Hint("• Moedas: 100 usd em brl (cotação da internet)")
+        Hint("• Ajustes do sistema: Wi-Fi, Bluetooth, bateria…")
     }
 }
 
