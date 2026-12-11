@@ -1054,6 +1054,21 @@ private fun SectionScope.icons(state: LauncherState, vm: LauncherViewModel, open
         ChoiceRow("Contador de notificações", null) {
             BadgeStyle.entries.forEach { b -> Chip(s.badgeStyle == b, b.label) { vm.updateSettings { it.copy(badgeStyle = b) } } }
         }
+        if (s.badgeStyle != BadgeStyle.Off) {
+            ChoiceRow("Cor do contador", null) {
+                com.igor.frosthome.data.BadgeColor.entries.forEach { c -> Chip(s.badgeColor == c, c.label) { vm.updateSettings { it.copy(badgeColor = c) } } }
+            }
+            SliderRow("Tamanho do contador", "${s.badgeScale}%", s.badgeScale.toFloat(), 70f..150f) { v -> vm.updateSettings { it.copy(badgeScale = v.roundToInt()) } }
+            if (s.badgeStyle == BadgeStyle.Number || s.badgeStyle == BadgeStyle.Dot) {
+                ChoiceRow("Posição do contador", null) {
+                    Chip(s.badgeLeft, "Esquerda") { vm.updateSettings { it.copy(badgeLeft = true) } }
+                    Chip(!s.badgeLeft, "Direita") { vm.updateSettings { it.copy(badgeLeft = false) } }
+                }
+            }
+            SwitchRow("Pulsar com notificação", "O contador pulsa devagar enquanto houver notificação", s.badgePulse) { b ->
+                vm.updateSettings { it.copy(badgePulse = b) }
+            }
+        }
         SwitchRow("Deslizar para cima no ícone", "Mostra os atalhos do app; numa pasta, abre o 1º app", s.iconSwipeUp) { b ->
             vm.updateSettings { it.copy(iconSwipeUp = b) }
         }

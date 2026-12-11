@@ -42,7 +42,11 @@ enum class ThemeColors(val label: String, val argb: Long) {
 enum class UiStyle(val label: String) { Glass("Vidro fosco"), Liquid("Liquid Glass"), Blur("Desfoque") }
 enum class DockStyle(val label: String) { Glass("Vidro"), Liquid("Liquid Glass"), Blur("Desfoque"), Transparent("Transparente") }
 enum class DockShape(val label: String) { Floating("Flutuante"), Pill("Pílula"), Bar("Barra inteira") }
-enum class BadgeStyle(val label: String) { Number("Número"), Dot("Ponto"), Off("Desligado") }
+enum class BadgeStyle(val label: String) { Number("Número"), Dot("Ponto"), Line("Traço"), Glow("Anel"), Off("Desligado") }
+enum class BadgeColor(val label: String, val argb: Long) {
+    Theme("Cor do tema", 0), Red("Vermelho", 0xFFFF453A), Orange("Laranja", 0xFFFF9F0A),
+    Green("Verde", 0xFF30D158), Blue("Azul", 0xFF0A84FF), Glass("Vidro", 0x44FFFFFF),
+}
 enum class IconShape(val label: String) {
     System("Padrão do app"), Circle("Círculo"), Squircle("Squircle"), RoundedSquare("Quadrado arredondado"), Teardrop("Gota"),
 }
@@ -212,6 +216,10 @@ data class Settings(
     /** Quanto o vidro do ícone cobre o fundo (0..100). */
     val glassIconOpacity: Int = 55,
     val badgeStyle: BadgeStyle = BadgeStyle.Number,
+    val badgeColor: BadgeColor = BadgeColor.Theme,
+    val badgeScale: Int = 100,        // tamanho do contador (%)
+    val badgeLeft: Boolean = false,   // canto esquerdo em vez do direito
+    val badgePulse: Boolean = false,  // pulsa devagar enquanto houver notificação
     val openAnimation: OpenAnimation = OpenAnimation.Liquid,
     val iconSwipeUp: Boolean = false,
     // Gaveta

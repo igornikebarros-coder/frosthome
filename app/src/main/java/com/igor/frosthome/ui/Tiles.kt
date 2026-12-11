@@ -2,6 +2,8 @@ package com.igor.frosthome.ui
 
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.remember
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -99,7 +101,7 @@ fun ItemTile(
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
             Box(pad) {
                 FolderIcon(folder, env.apps, iconSize)
-                Badge(env.badgeForFolder(folder), env.badgeStyle, Modifier.align(Alignment.TopEnd))
+                Badge(env.badgeForFolder(folder), env.badgeStyle, Modifier.align(badgeAlign(env.badgeStyle)))
             }
             if (showLabel) Label(folder.name, compact)
         }
@@ -156,7 +158,7 @@ fun AppTile(
                         .background(Color.Black.copy(alpha = 0.6f)),
                 ) { Icon(Icons.Filled.Lock, "Bloqueado pelo modo foco", tint = Color.White, modifier = Modifier.size(12.dp)) }
             } else {
-                Badge(badge, badgeStyle, Modifier.align(Alignment.TopEnd))
+                Badge(badge, badgeStyle, Modifier.align(badgeAlign(badgeStyle)))
                 if (isPrivate) PrivateMark(Modifier.align(Alignment.BottomEnd))
             }
         }
@@ -193,17 +195,45 @@ fun PrivateMark(modifier: Modifier = Modifier) {
     ) { Icon(Icons.Filled.Lock, "Protegido", tint = Color.White, modifier = Modifier.size(10.dp)) }
 }
 
-/** Contador de notificações no canto do ícone. */
+/** Aparência dos contadores (vem dos Ajustes → Notificações). */
+object BadgeLook {
+    var color by androidx.compose.runtime.mutableStateOf(com.igor.frosthome.data.BadgeColor.Theme)
+    var scale by androidx.compose.runtime.mutableFloatStateOf(1f)
+    var left by androidx.compose.runtime.mutableStateOf(false)
+    var pulse by androidx.compose.runtime.mutableStateOf(false)
+}
+
+/** Onde o contador fica no ícone. */
+fun badgeAlign(style: BadgeStyle): Alignment = when (style) {
+    BadgeStyle.Line -> Alignment.BottomCenter
+    BadgeStyle.Glow -> Alignment.Center
+    else -> if (BadgeLook.left) Alignment.TopStart else Alignment.TopEnd
+}
+
+/** Contador de notificações no ícone. */
 @Composable
 fun Badge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier) {
     if (count <= 0 || style == BadgeStyle.Off) return
+    val sc = BadgeLook.scale
+    val off = when (style) {
+        BadgeStyle.Line -> Modifier.offset(y = 7.dp)
+        BadgeStyle.Glow -> Modifier
+        else -> Modifier.offset(x = if (BadgeLook.left) (-5).dp else 5.dp, y = (-5).dp)
+    }
     AnimatedVisibility(
         visible = count > 0 && style != BadgeStyle.Off,
-        modifier = modifier.offset(x = 5.dp, y = (-5).dp),
+        modifier = modifier.then(off),
         enter = scaleIn(),
         exit = scaleOut(),
     ) {
-        val accent = Glass.Accent
+        val bc = BadgeLook.color
+        val glassy = bc == com.igor.frosthome.data.BadgeColor.Glass
+        val fill = if (bc == com.igor.frosthome.data.BadgeColor.Theme) Glass.Accent else Color(bc.argb)
+        val textColor = when {
+            glassy -> Color.White
+            bc == com.igor.frosthome.data.BadgeColor.Theme -> Color.Black
+            else -> Color.White
+        }
         // Pula quando chega uma notificação nova
         val bump = remember { androidx.compose.animation.core.Animatable(1f) }
         var prev by remember { androidx.compose.runtime.mutableIntStateOf(count) }
@@ -214,28 +244,58 @@ fun Badge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier) {
             }
             prev = count
         }
-        val bumpMod = Modifier.graphicsLayer { scaleX = bump.value; scaleY = bump.value }
-        if (style == BadgeStyle.Dot) {
-            Box(
+        // Pulso lento opcional (só enquanto a tela está em uso)
+        val pulse = if (BadgeLook.pulse && LocalWidgetMotion.current) {
+            val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "badgePulse")
+            t.animateFloat(
+                1f, 1.12f,
+                androidx.compose.animation.core.infiniteRepeatable(
+                    androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                    androidx.compose.animation.core.RepeatMode.Reverse,
+                ),
+                label = "p",
+            ).value
+        } else 1f
+        val bumpMod = Modifier.graphicsLayer { val v = bump.value * pulse; scaleX = v; scaleY = v }
+        val rim = Color.White.copy(alpha = if (glassy) 0.7f else 1f)
+        when (style) {
+            BadgeStyle.Dot -> Box(
                 bumpMod
-                    .size(12.dp)
+                    .size(12.dp * sc)
                     .clip(CircleShape)
-                    .background(accent)
-                    .border(1.5.dp, Color.White, CircleShape)
+                    .background(fill)
+                    .border(1.5.dp, rim, CircleShape)
             )
-        } else {
-            Text(
+            // Traço embaixo do ícone (como um indicador de app aberto)
+            BadgeStyle.Line -> Box(
+                bumpMod
+                    .size(width = 16.dp * sc, height = 4.dp * sc)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (glassy) Color.White.copy(alpha = 0.85f) else fill)
+            )
+            // Anel brilhante em volta do ícone
+            BadgeStyle.Glow -> Box(
+                bumpMod
+                    .fillMaxSize()
+                    .drawBehind {
+                        val c = if (glassy) Color.White else fill
+                        val r = androidx.compose.ui.geometry.CornerRadius(size.minDimension * 0.3f)
+                        drawRoundRect(c.copy(alpha = 0.28f), cornerRadius = r, style = androidx.compose.ui.graphics.drawscope.Stroke(7.dp.toPx() * sc))
+                        drawRoundRect(c, cornerRadius = r, style = androidx.compose.ui.graphics.drawscope.Stroke(2.2.dp.toPx() * sc))
+                    }
+            )
+            else -> Text(
                 if (count > 99) "99+" else "$count",
-                color = Color.Black,
-                fontSize = 11.sp,
+                color = textColor,
+                fontSize = (11f * sc).sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 modifier = bumpMod
-                    .defaultMinSize(minWidth = 19.dp)
+                    .defaultMinSize(minWidth = 19.dp * sc)
                     .clip(RoundedCornerShape(50))
-                    .background(accent)
-                    .border(1.5.dp, Color.White, RoundedCornerShape(50))
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                    .background(fill)
+                    .border(1.5.dp, rim, RoundedCornerShape(50))
+                    .padding(horizontal = 5.dp * sc, vertical = 1.dp),
             )
         }
     }

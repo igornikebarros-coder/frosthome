@@ -248,6 +248,13 @@ fun LauncherRoot(
         s.dockStyle == DockStyle.Liquid || s.dockStyle == DockStyle.Blur
     // A launcher só desenha a própria cópia do papel de parede quando o efeito "Ao inclinar" precisa.
     // Nos outros casos o papel de parede é o do sistema: o desbloqueio fica igual ao de qualquer launcher.
+    // Aparência dos contadores de notificação
+    androidx.compose.runtime.SideEffect {
+        BadgeLook.color = s.badgeColor
+        BadgeLook.scale = s.badgeScale / 100f
+        BadgeLook.left = s.badgeLeft
+        BadgeLook.pulse = s.badgePulse
+    }
     // Com papel de parede animado de outro app, a launcher não desenha a cópia parada por cima dele
     val otherLive = remember(Backdrop.reloadToken.intValue) { WallpaperCapture.thirdPartyLive(context) }
     val ownBackdrop = liquid && !otherLive && (s.parallax == Parallax.Tilt || s.parallax == Parallax.Both)

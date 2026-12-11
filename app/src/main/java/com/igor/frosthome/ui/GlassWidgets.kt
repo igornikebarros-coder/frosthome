@@ -789,7 +789,21 @@ object GoogleBar {
         if (!ok) SystemActions.webSearch(context, "")
     }
 
+    /** Reconhecimento de voz pela própria launcher (registrado pela barra na tela). */
+    val voiceLaunchers = mutableListOf<() -> Boolean>()
+
+    /** Pesquisa um texto no app Google (ou no navegador). */
+    fun searchFor(context: Context, q: String) {
+        val ok = first(
+            context,
+            Intent(Intent.ACTION_WEB_SEARCH).setPackage(GOOGLE_PKG).putExtra(android.app.SearchManager.QUERY, q),
+        )
+        if (!ok) SystemActions.webSearch(context, q)
+    }
+
     fun voice(context: Context) {
+        // 1º: a launcher ouve e manda o texto para o Google (funciona em qualquer versão do app Google)
+        if (voiceLaunchers.lastOrNull()?.invoke() == true) return
         val ok = first(
             context,
             Intent().setClassName(GOOGLE_PKG, "com.google.android.googlequicksearchbox.VoiceSearchActivity"),
@@ -839,6 +853,26 @@ fun GoogleGlassBar() {
                 d.setBounds(0, 0, 96, 96); d.draw(android.graphics.Canvas(b)); b.asImageBitmap()
             }
         }.getOrNull()
+    }
+    // Microfone: abre o reconhecimento de voz do sistema e pesquisa o que foi falado
+    val voice = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { r ->
+        val q = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!q.isNullOrBlank()) GoogleBar.searchFor(context, q)
+    }
+    androidx.compose.runtime.DisposableEffect(voice) {
+        val launch: () -> Boolean = {
+            runCatching {
+                voice.launch(
+                    Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Fale para pesquisar")
+                )
+            }.isSuccess
+        }
+        GoogleBar.voiceLaunchers.add(launch)
+        onDispose { GoogleBar.voiceLaunchers.remove(launch) }
     }
     val pill = RoundedCornerShape(50)
     // Encostada na base da célula, para ficar perto dos pontos de página

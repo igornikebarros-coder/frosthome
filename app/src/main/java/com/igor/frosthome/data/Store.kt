@@ -328,6 +328,10 @@ class Store(context: Context) {
         put("iconShape", st.iconShape.name)
         put("themedIcons", st.themedIcons)
         put("badgeStyle", st.badgeStyle.name)
+        put("badgeColor", st.badgeColor.name)
+        put("badgeScale", st.badgeScale)
+        put("badgeLeft", st.badgeLeft)
+        put("badgePulse", st.badgePulse)
         put("openAnimation", st.openAnimation.name)
         put("iconSwipeUp", st.iconSwipeUp)
         put("autoTabs", st.autoTabs)
@@ -410,6 +414,10 @@ class Store(context: Context) {
             iconShape = enumOr(o.optString("iconShape"), d.iconShape),
             themedIcons = o.optBoolean("themedIcons", d.themedIcons),
             badgeStyle = enumOr(o.optString("badgeStyle"), d.badgeStyle),
+            badgeColor = enumOr(o.optString("badgeColor"), d.badgeColor),
+            badgeScale = o.optInt("badgeScale", d.badgeScale),
+            badgeLeft = o.optBoolean("badgeLeft", d.badgeLeft),
+            badgePulse = o.optBoolean("badgePulse", d.badgePulse),
             openAnimation = enumOr(o.optString("openAnimation"), d.openAnimation),
             iconSwipeUp = o.optBoolean("iconSwipeUp", d.iconSwipeUp),
             autoTabs = o.optBoolean("autoTabs", d.autoTabs),
