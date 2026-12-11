@@ -889,6 +889,9 @@ private fun SectionScope.animations(state: LauncherState, vm: LauncherViewModel)
         }
         }
     group("Movimento na tela") {
+        SwitchRow("Rebote", "Ícones, pastas e a volta para a tela inicial quicam de leve (estilo HyperOS)", s.bouncy) { b ->
+            vm.updateSettings { it.copy(bouncy = b) }
+        }
 
         SwitchRow("Ícones entram em cascata", "Ao voltar de um app, cada ícone \"respira\" com um leve elástico", s.cascadeIcons) { b ->
             vm.updateSettings { it.copy(cascadeIcons = b) }
@@ -1158,6 +1161,9 @@ private val SettingsIndex = listOf(
     SearchEntry("Ao voltar para a tela inicial", Page.Animations, "Ao voltar para a tela inicial"),
     SearchEntry("Voltar ao ícone (fechar app)", Page.Animations, "Ao voltar para a tela inicial"),
     SearchEntry("Modo leve / desempenho", Page.Animations, "Desempenho"),
+    SearchEntry("Rebote nas animações", Page.Animations, "Movimento na tela"),
+    SearchEntry("Luz no vidro (inclinação)", Page.Appearance, "Liquid Glass"),
+    SearchEntry("Pasta grande na tela inicial", Page.Folders, null),
     SearchEntry("Temas prontos", Page.Themes, "Prontos"),
     SearchEntry("Salvar tema", Page.Themes, "Seus temas"),
     SearchEntry("Arredondamento dos widgets", Page.Widgets, "Formato e fundo"),
@@ -1286,6 +1292,9 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
     if (s.uiStyle == UiStyle.Liquid || s.dockStyle == DockStyle.Liquid) {
         custom { LiquidPreview() }
         group("Liquid Glass") {
+        SwitchRow("Luz no vidro", "Um reflexo de luz anda pelas bordas do vidro conforme você inclina o celular", s.glassLight) { b ->
+            vm.updateSettings { it.copy(glassLight = b) }
+        }
             BackdropStatus()
             ChoiceRow("Predefinições", null) {
                 Chip(false, "Limpo") { vm.updateSettings { it.copy(liquidRefraction = 75, liquidFrost = 0, liquidHighlight = 85, liquidTint = 5, liquidDispersion = 35) } }
@@ -1541,6 +1550,9 @@ private fun SectionScope.dock(state: LauncherState, vm: LauncherViewModel) {
 
 private fun SectionScope.folders(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
+    group("Pasta grande") {
+        Hint("Na tela inicial, segure uma pasta e escolha o tamanho (2×2, 3×2, 4×2, 3×3). Os apps abrem direto dela, sem entrar na pasta.")
+    }
     group("Ao abrir") {
         SwitchRow("Ordem alfabética em todas as pastas", "Também dá para ligar em cada pasta: botão A–Z ao abrir a pasta", s.folderAlphaAll) { b ->
             vm.updateSettings { it.copy(folderAlphaAll = b) }

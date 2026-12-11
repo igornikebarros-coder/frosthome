@@ -259,6 +259,10 @@ data class Settings(
     val widgetCorner: Int = 26,
     /** Fundo de vidro atrás dos widgets de outros apps (bom para KWGT e widgets transparentes). */
     val widgetBackdrop: Boolean = false,
+    /** Reflexo de luz no Liquid Glass que anda conforme o celular inclina (estilo HyperOS 4). */
+    val glassLight: Boolean = true,
+    /** Animações com rebote (ícones, pastas, volta para a tela inicial). */
+    val bouncy: Boolean = true,
     // Dock inteligente: sugere apps conforme a hora e o costume
     val smartDock: Boolean = false,
     val smartDockCount: Int = 1,

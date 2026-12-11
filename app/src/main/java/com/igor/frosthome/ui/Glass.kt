@@ -187,7 +187,18 @@ fun Settings.liquidParams() = LiquidParams(
     highlight = liquidHighlight / 100f,
     tint = liquidTint / 100f * 0.6f,
     dispersion = liquidDispersion / 100f,
+    light = if (glassLight) 1f else 0f,
 )
+
+/** Rebote nas animações (Ajustes → Animações). */
+object Motion {
+    var bouncy by androidx.compose.runtime.mutableStateOf(true)
+    /** Mola do "aperto" dos ícones: com rebote volta quicando, sem rebote volta macio. */
+    val pressSpring get() = androidx.compose.animation.core.spring<Float>(
+        dampingRatio = if (bouncy) 0.38f else 0.6f, stiffness = if (bouncy) 520f else 600f,
+    )
+    val pressScale get() = if (bouncy) 0.86f else 0.9f
+}
 
 /** Painel no estilo atual da interface. */
 /**

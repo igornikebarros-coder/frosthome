@@ -279,6 +279,8 @@ class Store(context: Context) {
         put("widgetKeepRatio", st.widgetKeepRatio)
         put("widgetCorner", st.widgetCorner)
         put("widgetBackdrop", st.widgetBackdrop)
+        put("glassLight", st.glassLight)
+        put("bouncy", st.bouncy)
         put("smartDock", st.smartDock)
         put("smartDockCount", st.smartDockCount)
         put("cascadeIcons", st.cascadeIcons)
@@ -467,6 +469,8 @@ class Store(context: Context) {
             widgetKeepRatio = o.optBoolean("widgetKeepRatio", d.widgetKeepRatio),
             widgetCorner = o.optInt("widgetCorner", d.widgetCorner),
             widgetBackdrop = o.optBoolean("widgetBackdrop", d.widgetBackdrop),
+            glassLight = o.optBoolean("glassLight", d.glassLight),
+            bouncy = o.optBoolean("bouncy", d.bouncy),
             smartDock = o.optBoolean("smartDock", d.smartDock),
             smartDockCount = o.optInt("smartDockCount", d.smartDockCount),
             cascadeIcons = o.optBoolean("cascadeIcons", d.cascadeIcons),

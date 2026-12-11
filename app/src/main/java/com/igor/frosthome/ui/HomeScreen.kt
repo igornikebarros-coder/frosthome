@@ -179,6 +179,8 @@ fun HomeScreen(
     val curDrop by rememberUpdatedState(onDrop)
     val curSearch by rememberUpdatedState(onSearch)
     val curGap by rememberUpdatedState(s.widgetGap)
+    val curState by rememberUpdatedState(state)
+    val curEnv by rememberUpdatedState(env)
 
     // Encostar o item arrastado na borda troca de página (e cria uma nova no fim)
     LaunchedEffect(drag.edge, drag.active) {
@@ -229,7 +231,9 @@ fun HomeScreen(
 
     // Paralaxe 3D dos widgets ao inclinar o celular
     // (desligada no modo economia: o sensor de movimento gasta bateria)
-    if (s.widget3d && !eco) TiltEffect { tx, ty -> Tilt3D.value.value = Offset(tx, ty) }
+    // Inclinação: widgets em 3D e a luz que anda no Liquid Glass
+    val needTilt = s.widget3d || (s.glassLight && s.uiStyle != com.igor.frosthome.data.UiStyle.Glass)
+    if (needTilt && !eco) TiltEffect { tx, ty -> Tilt3D.value.value = Offset(tx, ty) }
     else LaunchedEffect(Unit) { Tilt3D.value.value = Offset.Zero }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -281,7 +285,23 @@ fun HomeScreen(
                         if (early != null) {
                             pressedId = null
                             if (outcome == 0) {
+                                val bigFolder = if (Ids.isFolder(item.id) && (item.w > 1 || item.h > 1)) curState.folders[Ids.raw(item.id)] else null
                                 when {
+                                    bigFolder != null -> {
+                                        // Pasta grande: abre o app tocado direto; fora dos apps, abre a pasta
+                                        val lay = LargeFolder.layout(item.w * cw, item.h * ch, 1.dp.toPx(), curGap.dp.toPx())
+                                        val apps = LargeFolder.orderedApps(bigFolder, curEnv, curState.settings.folderAlphaAll)
+                                        val lx = inGrid.x - item.x * cw
+                                        val ly = inGrid.y - item.y * ch
+                                        val key = LargeFolder.hit(bigFolder, apps, lay, lx, ly)
+                                        val l = drag.area.left + item.x * cw
+                                        val t = drag.area.top + item.y * ch
+                                        if (key != null) {
+                                            val col = ((lx - lay.left) / lay.cell).toInt(); val row = ((ly - lay.top) / lay.cell).toInt()
+                                            val il = l + lay.left + col * lay.cell; val it2 = t + lay.top + row * lay.cell
+                                            curOpen(Ids.app(key), Rect(il.toInt(), it2.toInt(), (il + lay.cell).toInt(), (it2 + lay.cell).toInt()))
+                                        } else curOpen(item.id, Rect(l.toInt(), t.toInt(), (l + item.w * cw).toInt(), (t + item.h * ch).toInt()))
+                                    }
                                     isIcon -> {
                                         val l = drag.area.left + item.x * cw
                                         val t = drag.area.top + item.y * ch
@@ -551,8 +571,8 @@ private fun CellGrid(
                 val hidden = drag.item?.id == item.id
                 val merge = drag.mergeTarget == item.id
                 val scale by animateFloatAsState(
-                    when { merge -> 1.18f; pressedId == item.id -> 0.9f; else -> 1f },
-                    spring(dampingRatio = 0.55f, stiffness = 600f), label = "s",
+                    when { merge -> 1.18f; pressedId == item.id -> Motion.pressScale; else -> 1f },
+                    Motion.pressSpring, label = "s",
                 )
                 Box(
                     contentAlignment = Alignment.Center,
@@ -583,6 +603,9 @@ private fun CellGrid(
                         },
                 ) {
                     when {
+                        Ids.isFolder(item.id) && (item.w > 1 || item.h > 1) -> state.folders[Ids.raw(item.id)]?.let { f ->
+                            Box(Modifier.fillMaxSize().tilt3d(s.widget3d)) { LargeFolderTile(f, env, s.widgetGap, s.folderAlphaAll) }
+                        }
                         Ids.isIcon(item.id) -> Box(contentAlignment = Alignment.Center) {
                             if (merge) {
                                 Box(
@@ -1087,7 +1110,7 @@ private fun TiltEffect(onTilt: (Float, Float) -> Unit) {
                 smooth[1] += (ty - smooth[1]) * 0.12f
                 // Só redesenha os widgets quando a inclinação muda de verdade
                 // (sem isso eles eram redesenhados ~50 vezes por segundo com o celular parado)
-                if (kotlin.math.abs(smooth[0] - sent[0]) > 0.006f || kotlin.math.abs(smooth[1] - sent[1]) > 0.006f) {
+                if (kotlin.math.abs(smooth[0] - sent[0]) > 0.01f || kotlin.math.abs(smooth[1] - sent[1]) > 0.01f) {
                     sent[0] = smooth[0]; sent[1] = smooth[1]
                     cb(smooth[0], smooth[1])
                 }

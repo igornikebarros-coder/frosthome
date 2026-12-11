@@ -240,10 +240,10 @@ fun ReorderableGrid(
                     isDragging -> 1.12f
                     isMergeTarget && mergeReady -> 1.22f
                     isMergeTarget -> 1.1f
-                    pressedKey == id -> 0.9f
+                    pressedKey == id -> Motion.pressScale
                     else -> 1f
                 },
-                animationSpec = spring(dampingRatio = 0.55f, stiffness = 600f),
+                animationSpec = Motion.pressSpring,
                 label = "press",
             )
             val ring = if (isMergeTarget) (if (mergeReady) 0.4f else 0.18f) else 0f

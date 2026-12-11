@@ -58,6 +58,7 @@ data class LiquidParams(
     val highlight: Float,  // 0..1
     val tint: Float,       // 0..0.6
     val dispersion: Float, // 0..1
+    val light: Float = 0f, // 0..1: reflexo de luz que se move ao inclinar o celular
 )
 
 /**
@@ -319,6 +320,8 @@ uniform float uDispersion;
 uniform float uTint;
 uniform float3 uTouch;
 uniform float uMinBevel;
+uniform float2 uLight;   // inclinação do celular (-1..1)
+uniform float uSoftLight; // força do reflexo que acompanha a inclinação
 
 float sdRound(float2 p, float2 b, float r) {
     float2 q = abs(p) - b + float2(r);
@@ -374,9 +377,20 @@ half4 main(float2 coord) {
     col.rgb = mix(col.rgb, half3(0.0), half(uTint));
 
     float rim = smoothstep(-3.0, 0.0, d);
-    float l1 = clamp(dot(n, normalize(float2(-0.55, -0.85))), 0.0, 1.0);
-    float l2 = clamp(dot(n, normalize(float2(0.55, 0.85))), 0.0, 1.0);
+    // A "fonte de luz" anda conforme o celular inclina (luz batendo num vidro de verdade)
+    float2 ld = normalize(float2(-0.55, -0.85) + uLight * 0.9 * uSoftLight);
+    float l1 = clamp(dot(n, ld), 0.0, 1.0);
+    float l2 = clamp(dot(n, -ld), 0.0, 1.0);
     col.rgb += half3(rim * (0.15 + 0.65 * l1 + 0.25 * l2) * uHighlight);
+    if (uSoftLight > 0.001) {
+        // Brilho macio na borda virada para a luz
+        float wide = smoothstep(-bevel * 0.6, 0.0, d);
+        col.rgb += half3(wide * pow(l1, 5.0) * 0.22 * uSoftLight * uHighlight);
+        // Faixa de reflexo bem suave que atravessa o vidro
+        float2 q = p / max(hs.x, hs.y);
+        float band = dot(q, normalize(float2(1.0, -0.6))) - uLight.x * 0.7 + uLight.y * 0.3;
+        col.rgb += half3(exp(-band * band / 0.035) * 0.05 * uSoftLight);
+    }
     col.rgb += half3(bend * 0.07 * uHighlight);
     col.rgb += half3(max(tw, 0.0) * 0.07);
 
@@ -439,6 +453,10 @@ fun Modifier.liquidGlass(shape: Shape, params: LiquidParams, touch: Boolean = fa
                 shader.setFloatUniform("uTint", params.tint)
                 shader.setFloatUniform("uTouch", touchPos[0], touchPos[1], press.value)
                 shader.setFloatUniform("uMinBevel", 36.dp.toPx())
+                // Ler a inclinação aqui só redesenha o vidro (não recompõe nada)
+                val tilt = if (params.light > 0f) Tilt3D.value.value else Offset.Zero
+                shader.setFloatUniform("uLight", tilt.x, tilt.y)
+                shader.setFloatUniform("uSoftLight", params.light)
                 val a = Backdrop.settle.value
                 if (a <= 0.01f) {
                     // Durante o zoom do desbloqueio: só um véu leve, sem a cópia do papel de parede

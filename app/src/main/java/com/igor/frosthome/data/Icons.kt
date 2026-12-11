@@ -166,6 +166,37 @@ class IconPack(context: Context, val packageName: String) {
 
     val hasMasking get() = backs.isNotEmpty() || mask != null || upon != null
 
+    /**
+     * Formato comum dos ícones do pacote (círculo, squircle, gota…), descoberto olhando vários
+     * ícones dele: um ponto entra no formato se estiver "cheio" em quase todos. Serve para os apps
+     * que o pacote não tem ficarem no mesmo formato. null se o pacote não tem formato fixo
+     * (ícones soltos, de linha etc.).
+     */
+    fun shapeMask(size: Int): Bitmap? = runCatching {
+        val names = (byComponent.values.asSequence() + byPackage.values.asSequence()).distinct().take(40).toList()
+        val counts = IntArray(size * size)
+        var used = 0
+        val px = IntArray(size * size)
+        for (n in names) {
+            if (used >= 24) break
+            val d = drawable(n) ?: continue
+            val b = runCatching { d.toBitmap(size, size, Bitmap.Config.ARGB_8888) }.getOrNull() ?: continue
+            b.getPixels(px, 0, size, 0, 0, size, size)
+            for (i in px.indices) if ((px[i] ushr 24) > 160) counts[i]++
+            used++
+        }
+        if (used < 6) return@runCatching null
+        val need = (used * 0.7f).toInt()
+        val out = IntArray(size * size) { if (counts[it] >= need) 0xFF000000.toInt() else 0 }
+        val filled = out.count { it != 0 }
+        // Formato de verdade cobre boa parte do quadrado (círculo ≈ 78%)
+        if (filled < size * size * 0.45f) return@runCatching null
+        val bmp = Bitmap.createBitmap(out, size, size, Bitmap.Config.ARGB_8888)
+        // Suaviza a borda (o limiar deixa ela serrilhada)
+        val soft = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(bmp, size / 2, size / 2, true), size, size, true)
+        soft
+    }.getOrNull()
+
     /** Para apps que o pacote não cobre: fundo + ícone original reduzido + máscara + brilho do pacote. */
     fun masked(original: Bitmap, size: Int, seed: Int): Bitmap {
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -449,7 +480,37 @@ class IconRenderer(private val context: Context, settings: Settings) {
         return p?.drawableByName(name)?.toBitmap(size, size)
     }
 
+    /** Formato dos ícones do pacote aplicado (para os apps que ele não tem). */
+    private val packMask: Bitmap? by lazy { pack?.takeIf { !it.hasMasking }?.shapeMask(size) }
+
+    /** Ícone sem versão no pacote, recortado no formato dos ícones do pacote. */
+    private fun inPackShape(d: Drawable, mask: Bitmap): Bitmap {
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        val adaptive = d as? AdaptiveIconDrawable
+        if (adaptive != null) {
+            // Camadas do ícone adaptável ocupando o quadrado todo
+            adaptive.background?.mutate()?.let { it.bounds = layerBounds(); it.draw(c) }
+            adaptive.foreground?.mutate()?.let { it.bounds = layerBounds(); it.draw(c) }
+        } else {
+            // Ícone antigo: fundo com a cor média dele, bem clara, e o ícone menor no meio
+            val small = d.toBitmap(8, 8)
+            val avg = Bitmap.createScaledBitmap(small, 1, 1, true).getPixel(0, 0)
+            c.drawColor(ColorUtils.blendARGB(avg or (0xFF shl 24), Color.WHITE, 0.82f))
+            val s = (size * 0.66f).toInt()
+            val off = (size - s) / 2
+            c.drawBitmap(d.toBitmap(s, s), off.toFloat(), off.toFloat(), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        c.drawBitmap(mask, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+        return out
+    }
+
     private fun renderSystem(cn: ComponentName, d: Drawable): Bitmap {
+        // Com pacote aplicado, os apps que ele não tem seguem o formato do pacote
+        if (pack != null) {
+            if (pack.hasMasking) return pack.masked(d.toBitmap(size, size), size, cn.hashCode())
+            packMask?.let { return inPackShape(d, it) }
+        }
         val adaptive = d as? AdaptiveIconDrawable
         if (themed && adaptive != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val mono = adaptive.monochrome

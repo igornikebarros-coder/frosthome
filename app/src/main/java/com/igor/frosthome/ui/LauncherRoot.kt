@@ -23,6 +23,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -253,6 +254,7 @@ fun LauncherRoot(
         s.dockStyle == DockStyle.Liquid || s.dockStyle == DockStyle.Blur
     // A launcher só desenha a própria cópia do papel de parede quando o efeito "Ao inclinar" precisa.
     // Nos outros casos o papel de parede é o do sistema: o desbloqueio fica igual ao de qualquer launcher.
+    androidx.compose.runtime.SideEffect { Motion.bouncy = s.bouncy }
     // Aparência dos contadores de notificação
     androidx.compose.runtime.SideEffect {
         BadgeLook.color = s.badgeColor
@@ -715,7 +717,8 @@ fun LauncherRoot(
                 if (settings.returnAnimation == ReturnAnimation.None) homeEnter.snapTo(1f)
                 else {
                     homeEnter.snapTo(0f)
-                    homeEnter.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 520f))
+                    // Com rebote: a tela "quica" de leve ao assentar (estilo HyperOS 4)
+                    homeEnter.animateTo(1f, if (settings.bouncy) spring(dampingRatio = 0.55f, stiffness = 380f) else spring(dampingRatio = 0.82f, stiffness = 520f))
                 }
             }
         } else {
@@ -884,7 +887,7 @@ fun LauncherRoot(
                             ReturnAnimation.Rise -> Triple(1f, 0.4f + 0.6f * e, (1f - e) * 70.dp.toPx())
                             ReturnAnimation.None -> Triple(1f, 1f, 0f)
                         }
-                        alpha = (1f - p) * enterAlpha * (if (folderSnapshot != null) 1f - folderLevel.value else 1f)
+                        alpha = ((1f - p) * enterAlpha * (if (folderSnapshot != null) 1f - folderLevel.value else 1f)).coerceIn(0f, 1f)
                         translationY = enterY + oneHandShift.value * size.height * 0.4f
                         val sc = (1f - 0.07f * p) * enterScale
                         scaleX = sc; scaleY = sc
@@ -1500,6 +1503,38 @@ private fun ItemPopupContent(
             }
             Where.Home -> {
                 if (folder != null) PopupRow(Icons.Filled.Edit, "Abrir pasta") { act { onOpenFolder(folder.id) } }
+                // Pasta grande (estilo HyperOS 4): os apps abrem direto dela
+                val homeItem = if (folder != null) state.home.firstOrNull { it.id == id } else null
+                if (homeItem != null) {
+                    Text(
+                        "Tamanho da pasta", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
+                    )
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 4.dp).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(1 to 1, 2 to 2, 3 to 2, 4 to 2, 3 to 3).forEach { (w, h) ->
+                            val sel = homeItem.w == w && homeItem.h == h
+                            Text(
+                                "$w×$h", color = if (sel) Color.Black else Color.White, fontSize = 13.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (sel) Color.White else Color.White.copy(alpha = 0.14f))
+                                    .clickable {
+                                        // Tenta no lugar atual; se não couber, puxa para a esquerda/cima
+                                        val ok = vm.setHomeBounds(id, homeItem.x, homeItem.y, w, h) ||
+                                            vm.setHomeBounds(id, (homeItem.x - (w - 1)).coerceAtLeast(0), homeItem.y, w, h) ||
+                                            vm.setHomeBounds(id, homeItem.x, (homeItem.y - (h - 1)).coerceAtLeast(0), w, h) ||
+                                            vm.setHomeBounds(id, (homeItem.x - (w - 1)).coerceAtLeast(0), (homeItem.y - (h - 1)).coerceAtLeast(0), w, h)
+                                        if (ok) onClose()
+                                        else Toast.makeText(context, "Sem espaço livre para esse tamanho aqui", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
                 if (!dockFull && !inDock) PopupRow(Icons.Filled.Star, "Mover para o dock") { act { vm.addToDock(id) } }
                 PopupRow(Icons.Filled.Close, "Tirar da tela inicial") { act { vm.removeFromHome(id) } }
             }
