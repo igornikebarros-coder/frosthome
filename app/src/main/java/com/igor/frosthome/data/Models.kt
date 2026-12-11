@@ -39,6 +39,8 @@ enum class ThemeColors(val label: String, val argb: Long) {
     Orange("Laranja", 0xFFFFB77A),
 }
 
+/** Modo claro/escuro dos Ajustes, menus e janelas da launcher. */
+enum class AppTheme(val label: String) { System("Igual ao sistema"), Light("Claro"), Dark("Escuro"), Amoled("Escuro AMOLED") }
 enum class UiStyle(val label: String) { Glass("Vidro fosco"), Liquid("Liquid Glass"), Blur("Desfoque") }
 enum class DockStyle(val label: String) { Glass("Vidro"), Liquid("Liquid Glass"), Blur("Desfoque"), Transparent("Transparente") }
 enum class DockShape(val label: String) { Floating("Flutuante"), Pill("Pílula"), Bar("Barra inteira") }
@@ -215,6 +217,7 @@ data class Settings(
     val glassIconColor: Long = 1L,
     /** Quanto o vidro do ícone cobre o fundo (0..100). */
     val glassIconOpacity: Int = 55,
+    val appTheme: AppTheme = AppTheme.System,
     val badgeStyle: BadgeStyle = BadgeStyle.Number,
     val badgeColor: BadgeColor = BadgeColor.Theme,
     val badgeScale: Int = 100,        // tamanho do contador (%)

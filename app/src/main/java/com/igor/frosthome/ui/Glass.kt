@@ -76,11 +76,37 @@ object Glass {
     val PanelShape = RoundedCornerShape(28.dp)
 }
 
+/** O modo escolhido (Claro, Escuro, AMOLED ou igual ao sistema) está escuro agora? */
+@Composable
+fun Settings.darkMode(): Boolean = when (appTheme) {
+    com.igor.frosthome.data.AppTheme.System -> isSystemInDarkTheme()
+    com.igor.frosthome.data.AppTheme.Light -> false
+    else -> true
+}
+
+/** Preto puro nas superfícies (telas AMOLED: pixel apagado, gasta menos bateria). */
+private fun ColorScheme.amoled(): ColorScheme = copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceDim = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF060606),
+    surfaceContainer = Color(0xFF0B0B0B),
+    surfaceContainerHigh = Color(0xFF141414),
+    surfaceContainerHighest = Color(0xFF1C1C1C),
+    surfaceBright = Color(0xFF242424),
+    surfaceVariant = Color(0xFF1A1A1A),
+)
+
 /** Esquema de cores Material 3: Material You (Android 12+) ou a cor escolhida. */
 @Composable
-fun frostColorScheme(colors: ThemeColors, dark: Boolean): ColorScheme {
+fun frostColorScheme(colors: ThemeColors, dark: Boolean, amoled: Boolean = false): ColorScheme {
     val context = LocalContext.current
-    return remember(colors, dark) {
+    return remember(colors, dark, amoled) { frostScheme(context, colors, dark).let { if (dark && amoled) it.amoled() else it } }
+}
+
+private fun frostScheme(context: android.content.Context, colors: ThemeColors, dark: Boolean): ColorScheme {
+    return run {
         if (colors == ThemeColors.MaterialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         } else {
@@ -109,21 +135,25 @@ fun frostColorScheme(colors: ThemeColors, dark: Boolean): ColorScheme {
 /** Tema da launcher em si (sempre escuro por cima do papel de parede). */
 @Composable
 fun FrostTheme(settings: Settings, content: @Composable () -> Unit) {
-    val scheme = frostColorScheme(settings.themeColors, dark = true)
+    // Menus, janelas e folhas da launcher seguem o modo escolhido
+    val modeDark = settings.darkMode()
+    val scheme = frostColorScheme(settings.themeColors, dark = modeDark, amoled = settings.appTheme == com.igor.frosthome.data.AppTheme.Amoled)
+    // O vidro da launcher (texto branco por cima do papel de parede) usa sempre as cores escuras
+    val glassScheme = frostColorScheme(settings.themeColors, dark = true)
     // Tom do vidro: manual, pelo horário (claro de dia, escuro à noite) ou igual ao modo do sistema
     val systemDark = isSystemInDarkTheme()
     val tick = if (settings.tintSchedule == com.igor.frosthome.data.TintSchedule.Time) rememberTicker(30_000L) else 0
     val minute = remember(tick) { nowMinute() }
     val dark = when (settings.tintSchedule) {
         com.igor.frosthome.data.TintSchedule.Manual -> settings.blurTint == com.igor.frosthome.data.OpenTint.Dark
-        com.igor.frosthome.data.TintSchedule.System -> systemDark
+        com.igor.frosthome.data.TintSchedule.System -> if (settings.appTheme == com.igor.frosthome.data.AppTheme.System) systemDark else modeDark
         com.igor.frosthome.data.TintSchedule.Time -> settings.isNightAt(minute)
     }
     val palette = Palette(
         style = settings.uiStyle,
-        accent = scheme.primary,
-        surface = scheme.surfaceContainer,
-        surfaceHigh = scheme.surfaceContainerHigh,
+        accent = glassScheme.primary,
+        surface = glassScheme.surfaceContainer,
+        surfaceHigh = glassScheme.surfaceContainerHigh,
         liquid = settings.liquidParams(),
         liquidTouch = settings.liquidTouch,
         glassAlpha = settings.glassOpacity.factor,
@@ -142,7 +172,13 @@ private fun nowMinute(): Int = java.util.Calendar.getInstance().let {
 /** Tema da tela de Ajustes: Material 3 normal, acompanha modo claro/escuro do sistema. */
 @Composable
 fun SettingsTheme(settings: Settings, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = frostColorScheme(settings.themeColors, isSystemInDarkTheme()), content = content)
+    MaterialTheme(
+        colorScheme = frostColorScheme(
+            settings.themeColors, settings.darkMode(),
+            amoled = settings.appTheme == com.igor.frosthome.data.AppTheme.Amoled,
+        ),
+        content = content,
+    )
 }
 
 fun Settings.liquidParams() = LiquidParams(

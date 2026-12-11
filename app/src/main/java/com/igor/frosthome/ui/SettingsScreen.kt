@@ -212,7 +212,7 @@ fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> U
     }
 
     val view = LocalView.current
-    val dark = isSystemInDarkTheme()
+    val dark = state.settings.darkMode()
     DisposableEffect(dark) {
         val window = (view.context as? Activity)?.window
         val ctrl = window?.let { WindowCompat.getInsetsController(it, view) }
@@ -996,6 +996,64 @@ private val ThemePresets = listOf(
     },
 )
 
+/** Escolha do modo (Claro, Escuro, AMOLED, sistema) com miniaturas, mais o Material You. */
+@Composable
+private fun ThemeModePicker(s: Settings, vm: LauncherViewModel) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            com.igor.frosthome.data.AppTheme.entries.forEach { m ->
+                val sel = s.appTheme == m
+                val (bg, card, text) = when (m) {
+                    com.igor.frosthome.data.AppTheme.Light -> Triple(Color(0xFFF4F6FB), Color.White, Color(0xFF1A1C20))
+                    com.igor.frosthome.data.AppTheme.Dark -> Triple(Color(0xFF15181E), Color(0xFF232833), Color(0xFFE6E8EE))
+                    com.igor.frosthome.data.AppTheme.Amoled -> Triple(Color.Black, Color(0xFF121212), Color(0xFFE6E8EE))
+                    com.igor.frosthome.data.AppTheme.System -> Triple(Color(0xFF8A8F99), Color(0xFFF4F6FB), Color(0xFF1A1C20))
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { vm.updateSettings { it.copy(appTheme = m) } }
+                        .padding(4.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(width = 74.dp, height = 104.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(if (sel) 3.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                            .background(
+                                if (m == com.igor.frosthome.data.AppTheme.System)
+                                    Brush.linearGradient(0.5f to Color(0xFFF4F6FB), 0.5f to Color(0xFF15181E))
+                                else Brush.linearGradient(listOf(bg, bg))
+                            )
+                            .padding(8.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Box(Modifier.fillMaxWidth(0.6f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(text.copy(alpha = 0.8f)))
+                            repeat(3) {
+                                Box(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(5.dp)).background(card))
+                            }
+                            Box(Modifier.size(14.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(m.label.replace("Igual ao sistema", "Sistema"), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        SwitchRow(
+            "Material You",
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Cores tiradas do seu papel de parede" else "Precisa de Android 12+",
+            s.themeColors == ThemeColors.MaterialYou,
+            enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+        ) { b -> vm.updateSettings { it.copy(themeColors = if (b) ThemeColors.MaterialYou else ThemeColors.Blue) } }
+        Hint("Vale para os Ajustes, menus e janelas. Os painéis de vidro da tela inicial têm o tom próprio (logo abaixo).")
+    }
+}
+
 /** Descrição no topo de cada página dos Ajustes. */
 private class Intro(val icon: ImageVector, val color: Color, val text: String)
 
@@ -1057,6 +1115,8 @@ private val SettingsIndex = listOf(
     SearchEntry("Apps em pares (tela dividida)", Page.Gestures, "Mais gestos"),
     SearchEntry("Spotlight (busca rápida)", Page.Gestures, "Na tela inicial"),
     SearchEntry("Estilo da interface", Page.Appearance, "Estilo"),
+    SearchEntry("Modo claro / escuro / AMOLED", Page.Appearance, "Modo"),
+    SearchEntry("Material You", Page.Appearance, "Modo"),
     SearchEntry("Trocar o tom automaticamente", Page.Appearance, "Estilo"),
     SearchEntry("Tom do vidro", Page.Appearance, "Estilo"),
     SearchEntry("Claro a partir de", Page.Appearance, "Estilo"),
@@ -1170,6 +1230,7 @@ private fun String.norm(): String =
 
 private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
+    group("Modo") { ThemeModePicker(s, vm) }
     group("Estilo") {
         ChoiceRow("Estilo da interface", null) {
             UiStyle.entries.forEach { u -> Chip(s.uiStyle == u, u.label) { vm.updateSettings { it.copy(uiStyle = u) } } }

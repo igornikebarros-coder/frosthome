@@ -329,6 +329,7 @@ class Store(context: Context) {
         put("iconShape", st.iconShape.name)
         put("themedIcons", st.themedIcons)
         put("badgeStyle", st.badgeStyle.name)
+        put("appTheme", st.appTheme.name)
         put("badgeColor", st.badgeColor.name)
         put("badgeScale", st.badgeScale)
         put("badgeLeft", st.badgeLeft)
@@ -416,6 +417,7 @@ class Store(context: Context) {
             iconShape = enumOr(o.optString("iconShape"), d.iconShape),
             themedIcons = o.optBoolean("themedIcons", d.themedIcons),
             badgeStyle = enumOr(o.optString("badgeStyle"), d.badgeStyle),
+            appTheme = enumOr(o.optString("appTheme"), d.appTheme),
             badgeColor = enumOr(o.optString("badgeColor"), d.badgeColor),
             badgeScale = o.optInt("badgeScale", d.badgeScale),
             badgeLeft = o.optBoolean("badgeLeft", d.badgeLeft),
