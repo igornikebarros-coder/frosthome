@@ -238,7 +238,7 @@ fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> U
                     Page.Dock -> SubPage(p.title, back, hl) { dock(state, vm) }
                     Page.Folders -> SubPage(p.title, back, hl) { folders(state, vm) }
                     Page.Gestures -> SubPage(p.title, back, hl) { gestures(state, vm) }
-                    Page.Notifications -> NotificationsPage(state, back)
+                    Page.Notifications -> NotificationsPage(state, vm, back)
                     Page.Privacy -> SubPage(p.title, back, hl) { privacy(state, vm) }
                     Page.Backup -> SubPage(p.title, back, hl) { backup(state, vm) }
                     Page.Routines -> SubPage(p.title, back, hl) { routines(state, vm) }
@@ -825,7 +825,9 @@ private val SettingsIndex = listOf(
     SearchEntry("Tamanho", Page.Icons, "Aparência dos ícones"),
     SearchEntry("Mostrar nomes", Page.Icons, "Aparência dos ícones"),
     SearchEntry("Animação ao abrir app", Page.Icons, "Comportamento"),
-    SearchEntry("Contador de notificações", Page.Icons, "Comportamento"),
+    SearchEntry("Contador de notificações", Page.Notifications, null),
+    SearchEntry("Cor do contador", Page.Notifications, null),
+    SearchEntry("Pontos de notificação", Page.Notifications, null),
     SearchEntry("Deslizar para cima no ícone", Page.Icons, "Comportamento"),
     SearchEntry("Colunas", Page.Home, "Grade"),
     SearchEntry("Linhas", Page.Home, "Grade"),
@@ -1051,24 +1053,7 @@ private fun SectionScope.icons(state: LauncherState, vm: LauncherViewModel, open
         ChoiceRow("Animação ao abrir app", null) {
             OpenAnimation.entries.forEach { o -> Chip(s.openAnimation == o, o.label) { vm.updateSettings { it.copy(openAnimation = o) } } }
         }
-        ChoiceRow("Contador de notificações", null) {
-            BadgeStyle.entries.forEach { b -> Chip(s.badgeStyle == b, b.label) { vm.updateSettings { it.copy(badgeStyle = b) } } }
-        }
-        if (s.badgeStyle != BadgeStyle.Off) {
-            ChoiceRow("Cor do contador", null) {
-                com.igor.frosthome.data.BadgeColor.entries.forEach { c -> Chip(s.badgeColor == c, c.label) { vm.updateSettings { it.copy(badgeColor = c) } } }
-            }
-            SliderRow("Tamanho do contador", "${s.badgeScale}%", s.badgeScale.toFloat(), 70f..150f) { v -> vm.updateSettings { it.copy(badgeScale = v.roundToInt()) } }
-            if (s.badgeStyle == BadgeStyle.Number || s.badgeStyle == BadgeStyle.Dot) {
-                ChoiceRow("Posição do contador", null) {
-                    Chip(s.badgeLeft, "Esquerda") { vm.updateSettings { it.copy(badgeLeft = true) } }
-                    Chip(!s.badgeLeft, "Direita") { vm.updateSettings { it.copy(badgeLeft = false) } }
-                }
-            }
-            SwitchRow("Pulsar com notificação", "O contador pulsa devagar enquanto houver notificação", s.badgePulse) { b ->
-                vm.updateSettings { it.copy(badgePulse = b) }
-            }
-        }
+        Hint("Contador de notificações (estilo, cor, tamanho e prévia): Ajustes → Notificações → Contadores.")
         SwitchRow("Deslizar para cima no ícone", "Mostra os atalhos do app; numa pasta, abre o 1º app", s.iconSwipeUp) { b ->
             vm.updateSettings { it.copy(iconSwipeUp = b) }
         }
@@ -1857,7 +1842,7 @@ private fun PackRow(info: IconPackInfo?, title: String, subtitle: String, select
 }
 
 @Composable
-private fun NotificationsPage(state: LauncherState, onBack: () -> Unit) {
+private fun NotificationsPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     val statsStore = remember { NotificationStats(context) }
     val version by NotificationHub.statsVersion.collectAsState()
@@ -1868,17 +1853,32 @@ private fun NotificationsPage(state: LauncherState, onBack: () -> Unit) {
     val stats = remember(version, resetTick) { statsStore.all() }
     val usage by produceState<Map<String, Long>>(emptyMap(), tick) { value = withContext(Dispatchers.IO) { ScreenTime.today(context) } }
     val byPackage = remember(state.apps) { state.apps.values.associateBy { it.packageName } }
-    var showUsage by remember { mutableStateOf(false) }
+    // 0 = contadores, 1 = notificações, 2 = tempo de uso
+    var tab by remember { mutableIntStateOf(0) }
+    val showUsage = tab == 2
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         item { TopBar("Notificações e uso", onBack) }
         item {
             Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !showUsage, onClick = { showUsage = false }, label = { Text("Notificações") })
-                FilterChip(selected = showUsage, onClick = { showUsage = true }, label = { Text("Tempo de uso") })
+                FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("Contadores") })
+                FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("Notificações") })
+                FilterChip(selected = tab == 2, onClick = { tab = 2 }, label = { Text("Tempo de uso") })
             }
         }
-        if (!showUsage) {
+        if (tab == 0) {
+            item { BadgeCustomizer(state, vm, active) }
+        } else if (tab == 1) {
+            item {
+                val top = stats.maxByOrNull { it.today }
+                SummaryCards(
+                    listOf(
+                        "Hoje" to "${stats.sumOf { it.today }}",
+                        "Agora" to "${active.values.sum()}",
+                        "Quem mais avisa" to (top?.takeIf { it.today > 0 }?.let { byPackage[it.packageName]?.label ?: it.packageName } ?: "—"),
+                    )
+                )
+            }
             if (!NotificationHub.hasAccess(context)) {
                 item { PermissionCard("Permita o acesso às notificações", "Para contar as notificações e mostrar os contadores.") { NotificationHub.openAccessSettings(context) } }
             }
@@ -1901,10 +1901,157 @@ private fun NotificationsPage(state: LauncherState, onBack: () -> Unit) {
             }
             val max = (usage.values.maxOrNull() ?: 1L).coerceAtLeast(1L)
             item {
+                val top = usage.maxByOrNull { it.value }
+                SummaryCards(
+                    listOf(
+                        "Hoje" to ScreenTime.format(usage.values.sum()),
+                        "Apps usados" to "${usage.size}",
+                        "Mais usado" to (top?.let { byPackage[it.key]?.label ?: it.key } ?: "—"),
+                    )
+                )
+            }
+            item {
                 Group("Hoje: ${ScreenTime.format(usage.values.sum())}") {
                     if (usage.isEmpty()) Hint("Sem dados ainda.")
                     usage.entries.sortedByDescending { it.value }.take(40).forEach { (pkg, ms) ->
                         UsageRow(byPackage[pkg], pkg, ms.toFloat() / max, ScreenTime.format(ms), null)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Três números em destaque no topo das abas. */
+@Composable
+private fun SummaryCards(items: List<Pair<String, String>>) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items.forEach { (label, value) ->
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Spacer(Modifier.height(4.dp))
+                Text(value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/**
+ * Personalização dos contadores com prévia ao vivo: ícones de verdade com o contador
+ * do jeito que vai ficar, e cada estilo/cor mostrado como miniatura.
+ */
+@Composable
+private fun BadgeCustomizer(state: LauncherState, vm: LauncherViewModel, active: Map<String, Int>) {
+    val s = state.settings
+    // Ícones reais: os da dock (ou os primeiros apps)
+    val sample = remember(state.apps, state.dock) {
+        (state.dock.mapNotNull { state.apps[it.removePrefix("a:")] } + state.apps.values.sortedBy { it.label })
+            .distinctBy { it.key }.take(4)
+    }
+    val counts = listOf(3, 12, 1, 128)
+    Column {
+        // Prévia grande sobre o papel de parede
+        PreviewBackground(Modifier.height(150.dp)) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                sample.forEachIndexed { i, app ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.padding(8.dp)) {
+                            Image(app.icon, null, Modifier.size(54.dp))
+                            Badge(counts[i % counts.size], s.badgeStyle, Modifier.align(badgeAlign(s.badgeStyle)))
+                        }
+                        Text(app.label, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(70.dp), textAlign = TextAlign.Center)
+                    }
+                }
+            }
+        }
+        Group("Estilo") {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                BadgeStyle.entries.forEach { b ->
+                    val sel = s.badgeStyle == b
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(2.dp, if (sel) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(20.dp))
+                            .clickable { vm.updateSettings { it.copy(badgeStyle = b) } }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                    ) {
+                        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.padding(6.dp)) {
+                                val app = sample.firstOrNull()
+                                if (app != null) Image(app.icon, null, Modifier.size(42.dp))
+                                else Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color.Gray))
+                                if (b == BadgeStyle.Off) Unit
+                                else Badge(4, b, Modifier.align(badgeAlign(b)))
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(b.label, style = MaterialTheme.typography.labelLarge, color = if (sel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+        }
+        if (s.badgeStyle != BadgeStyle.Off) {
+            Group("Cor") {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    com.igor.frosthome.data.BadgeColor.entries.forEach { c ->
+                        val sel = s.badgeColor == c
+                        val col = if (c == com.igor.frosthome.data.BadgeColor.Theme) Glass.Accent else Color(c.argb)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { vm.updateSettings { it.copy(badgeColor = c) } }) {
+                            Box(
+                                Modifier
+                                    .size(44.dp)
+                                    .border(3.dp, if (sel) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
+                                    .padding(5.dp)
+                                    .clip(CircleShape)
+                                    .background(if (c == com.igor.frosthome.data.BadgeColor.Glass) Color(0xFF7F8A99) else col)
+                                    .border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape)
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(c.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            Group("Ajustes") {
+                SliderRow("Tamanho", "${s.badgeScale}%", s.badgeScale.toFloat(), 70f..150f) { v -> vm.updateSettings { it.copy(badgeScale = v.roundToInt()) } }
+                if (s.badgeStyle == BadgeStyle.Number || s.badgeStyle == BadgeStyle.Dot) {
+                    ChoiceRow("Posição", null) {
+                        Chip(s.badgeLeft, "Esquerda") { vm.updateSettings { it.copy(badgeLeft = true) } }
+                        Chip(!s.badgeLeft, "Direita") { vm.updateSettings { it.copy(badgeLeft = false) } }
+                    }
+                }
+                SwitchRow("Pulsar com notificação", "O contador pulsa devagar enquanto houver notificação", s.badgePulse) { b ->
+                    vm.updateSettings { it.copy(badgePulse = b) }
+                }
+            }
+        }
+        // Quem tem notificação agora
+        val now = active.entries.filter { it.value > 0 }.sortedByDescending { it.value }
+        if (now.isNotEmpty()) Group("Com notificação agora") {
+            val byPkg = state.apps.values.associateBy { it.packageName }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                now.take(12).forEach { (pkg, n) ->
+                    val app = byPkg[pkg] ?: return@forEach
+                    Box(Modifier.padding(6.dp)) {
+                        Image(app.icon, app.label, Modifier.size(44.dp))
+                        Badge(n, s.badgeStyle, Modifier.align(badgeAlign(s.badgeStyle)))
                     }
                 }
             }

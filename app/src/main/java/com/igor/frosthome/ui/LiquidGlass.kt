@@ -326,6 +326,9 @@ float sdRound(float2 p, float2 b, float r) {
 }
 
 half4 bg(float2 p) {
+    // Sem fosco ou fosco total: lê só uma imagem (metade do trabalho da GPU)
+    if (uFrost < 0.01) { return sharp.eval(p); }
+    if (uFrost > 0.99) { return blurred.eval(p); }
     return mix(sharp.eval(p), blurred.eval(p), half(uFrost));
 }
 

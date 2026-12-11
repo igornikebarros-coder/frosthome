@@ -359,7 +359,7 @@ fun HomeScreen(
                 // Encaixe mais macio e rápido ao soltar o dedo
                 flingBehavior = PagerDefaults.flingBehavior(
                     state = pagerState,
-                    snapAnimationSpec = spring(dampingRatio = 0.86f, stiffness = 480f),
+                    snapAnimationSpec = spring(dampingRatio = 0.9f, stiffness = 620f),
                 ),
                 modifier = Modifier.fillMaxSize(),
             ) { p ->
@@ -1078,13 +1078,19 @@ private fun TiltEffect(onTilt: (Float, Float) -> Unit) {
         val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val sensor = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val smooth = floatArrayOf(0f, 0f)
+        val sent = floatArrayOf(9f, 9f)
         val listener = object : SensorEventListener {
             override fun onSensorChanged(e: SensorEvent) {
                 val tx = (-e.values[0] / 9.81f).coerceIn(-1f, 1f)
                 val ty = ((e.values[1] - 6.5f) / 9.81f).coerceIn(-1f, 1f)
                 smooth[0] += (tx - smooth[0]) * 0.12f
                 smooth[1] += (ty - smooth[1]) * 0.12f
-                cb(smooth[0], smooth[1])
+                // Só redesenha os widgets quando a inclinação muda de verdade
+                // (sem isso eles eram redesenhados ~50 vezes por segundo com o celular parado)
+                if (kotlin.math.abs(smooth[0] - sent[0]) > 0.006f || kotlin.math.abs(smooth[1] - sent[1]) > 0.006f) {
+                    sent[0] = smooth[0]; sent[1] = smooth[1]
+                    cb(smooth[0], smooth[1])
+                }
             }
             override fun onAccuracyChanged(s: Sensor?, a: Int) = Unit
         }
