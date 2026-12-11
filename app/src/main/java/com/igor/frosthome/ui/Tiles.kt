@@ -1,4 +1,5 @@
 package com.igor.frosthome.ui
+import androidx.compose.animation.core.animateFloat
 
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
