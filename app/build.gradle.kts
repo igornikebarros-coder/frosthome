@@ -12,8 +12,8 @@ android {
         applicationId = "com.igor.frosthome"
         minSdk = 26
         targetSdk = 34
-        versionCode = 33
-        versionName = "7.3"
+        versionCode = 34
+        versionName = "7.4"
     }
 
     // Chave fixa: assim cada APK novo do GitHub instala por cima do anterior

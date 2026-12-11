@@ -177,6 +177,7 @@ fun HomeScreen(
     val curWidgetMenu by rememberUpdatedState(onWidgetMenu)
     val curDrop by rememberUpdatedState(onDrop)
     val curSearch by rememberUpdatedState(onSearch)
+    val curGap by rememberUpdatedState(s.widgetGap)
 
     // Encostar o item arrastado na borda troca de página (e cria uma nova no fim)
     LaunchedEffect(drag.edge, drag.active) {
@@ -285,6 +286,16 @@ fun HomeScreen(
                                     }
                                     item.id == Ids.CLOCK -> SystemActions.openAlarms(context)
                                     item.id == Ids.SEARCH -> curSearch()
+                                    item.id == Ids.GOOGLE_BAR -> {
+                                        val gap = curGap.dp.toPx()
+                                        val right = (item.x + item.w) * cw - gap
+                                        val cellH = item.h * ch - 2 * gap
+                                        val barH = minOf(cellH, GoogleBar.MAX_H.dp.toPx())
+                                        val barTop = (item.y + item.h) * ch - gap - barH
+                                        if (inGrid.y >= barTop - 8.dp.toPx()) {
+                                            GoogleBar.tap(context, right - inGrid.x, barH, 1.dp.toPx())
+                                        }
+                                    }
                                 }
                             } else if (outcome == 2) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -586,8 +597,9 @@ private fun CellGrid(
                                 .tilt3d(s.widget3d)
                                 .fillMaxWidth()
                                 // mesma proporção dos widgets da Samsung, alinhado ao topo
-                                .height(if (s.widgetKeepRatio) minOf(ch * item.h, cw * 1.12f * item.h) else ch * item.h)
-                                .align(Alignment.TopCenter)
+                                .height(if (s.widgetKeepRatio && item.id != Ids.GOOGLE_BAR) minOf(ch * item.h, cw * 1.12f * item.h) else ch * item.h)
+                                // a barra do Google fica embaixo, perto dos pontos de página
+                                .align(if (item.id == Ids.GOOGLE_BAR) Alignment.BottomCenter else Alignment.TopCenter)
                                 .padding(s.widgetGap.dp)
                         ) {
                             when (item.id) {

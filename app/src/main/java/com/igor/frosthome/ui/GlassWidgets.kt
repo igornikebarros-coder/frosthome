@@ -727,17 +727,74 @@ fun RemindersGlassWidget() {
 
 private const val GOOGLE_PKG = "com.google.android.googlequicksearchbox"
 
-private fun startOr(context: Context, vararg intents: Intent): Boolean {
-    for (i in intents) {
-        if (runCatching { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return true
+/**
+ * Ações da barra do Google. O toque é tratado pela grade da tela inicial
+ * (o mesmo caminho do relógio), que chama [GoogleBar.tap] com a posição do dedo.
+ */
+object GoogleBar {
+    const val MAX_H = 60f   // dp
+    const val PAD = 14f     // dp, margem interna
+    const val GAP = 6f      // dp, entre os botões
+    const val BTN = 0.62f   // fração da altura
+
+    private fun tryStart(context: Context, i: Intent): Boolean {
+        val intent = i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Só tenta se existe quem abra; assim cai no próximo em vez de "não fazer nada"
+        if (intent.resolveActivity(context.packageManager) == null) return false
+        return runCatching { context.startActivity(intent) }.isSuccess
     }
-    return false
+
+    private fun first(context: Context, vararg intents: Intent): Boolean = intents.any { tryStart(context, it) }
+
+    fun search(context: Context) {
+        val ok = first(
+            context,
+            Intent("android.search.action.GLOBAL_SEARCH").setPackage(GOOGLE_PKG).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            Intent().setClassName(GOOGLE_PKG, "com.google.android.googlequicksearchbox.SearchActivity"),
+            Intent(Intent.ACTION_WEB_SEARCH).setPackage(GOOGLE_PKG).putExtra(android.app.SearchManager.QUERY, ""),
+        ) || (context.packageManager.getLaunchIntentForPackage(GOOGLE_PKG)?.let { tryStart(context, it) } ?: false)
+        if (!ok) SystemActions.webSearch(context, "")
+    }
+
+    fun voice(context: Context) {
+        val ok = first(
+            context,
+            Intent().setClassName(GOOGLE_PKG, "com.google.android.googlequicksearchbox.VoiceSearchActivity"),
+            Intent(android.speech.RecognizerIntent.ACTION_WEB_SEARCH).setPackage(GOOGLE_PKG),
+            Intent(Intent.ACTION_VOICE_COMMAND),
+            Intent(android.speech.RecognizerIntent.ACTION_WEB_SEARCH),
+        )
+        if (!ok) search(context)
+    }
+
+    fun lens(context: Context) {
+        val ok = first(
+            context,
+            Intent.makeMainActivity(ComponentName(GOOGLE_PKG, "com.google.android.apps.search.lens.LensExportedActivity"))
+                .putExtra("LensHomescreenShortcut", true),
+            Intent(Intent.ACTION_VIEW, android.net.Uri.parse("googleapp://lens")).setPackage(GOOGLE_PKG),
+            Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google://lens")).setPackage(GOOGLE_PKG),
+            Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://lens.google.com")),
+        )
+        if (!ok) search(context)
+    }
+
+    /**
+     * Decide o botão pela distância do dedo até a borda direita da barra.
+     * [fromRight] e [barH] em pixels.
+     */
+    fun tap(context: Context, fromRight: Float, barH: Float, density: Float) {
+        val btn = barH * BTN
+        val pad = PAD * density
+        val gap = GAP * density
+        when {
+            fromRight < pad + btn + gap / 2 -> lens(context)
+            fromRight < pad + 2 * btn + gap * 1.5f -> voice(context)
+            else -> search(context)
+        }
+    }
 }
 
-/**
- * Barra de busca do Google em Liquid Glass: tocar abre a busca do app Google,
- * o microfone abre a busca por voz e a lente abre o Google Lens.
- */
 @Composable
 fun GoogleGlassBar() {
     val context = LocalContext.current
@@ -750,18 +807,10 @@ fun GoogleGlassBar() {
             }
         }.getOrNull()
     }
-    val openSearch = {
-        startOr(
-            context,
-            Intent("android.search.action.GLOBAL_SEARCH").setPackage(GOOGLE_PKG),
-            Intent(Intent.ACTION_WEB_SEARCH),
-        ) || run { SystemActions.webSearch(context, ""); true }
-        Unit
-    }
     val pill = RoundedCornerShape(50)
     // Encostada na base da célula, para ficar perto dos pontos de página
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        val h = minOf(maxHeight, 60.dp)
+        val h = minOf(maxHeight, GoogleBar.MAX_H.dp)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -777,45 +826,28 @@ fun GoogleGlassBar() {
                     pill,
                 )
                 .touchGlow()
-                .clickable { openSearch() }
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = GoogleBar.PAD.dp),
         ) {
             if (gIcon != null) Image(gIcon, "Google", Modifier.size(h * 0.5f).clip(CircleShape))
             else Text("G", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(12.dp))
             Text("Pesquisar", style = LabelStyle, fontSize = 16.sp, modifier = Modifier.weight(1f))
-            // Microfone (busca por voz)
-            GlassRoundButton(h * 0.62f, "Busca por voz", onClick = {
-                startOr(
-                    context,
-                    Intent(android.speech.RecognizerIntent.ACTION_WEB_SEARCH).setPackage(GOOGLE_PKG),
-                    Intent(android.speech.RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE),
-                    Intent(Intent.ACTION_VOICE_COMMAND),
-                )
-            }) { MicGlyph() }
-            Spacer(Modifier.width(6.dp))
-            // Lente (Google Lens)
-            GlassRoundButton(h * 0.62f, "Google Lens", onClick = {
-                startOr(
-                    context,
-                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("googleapp://lens")).setPackage(GOOGLE_PKG),
-                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://lens.google.com")),
-                )
-            }) { LensGlyph() }
+            GlassRoundButton(h * GoogleBar.BTN) { MicGlyph() }
+            Spacer(Modifier.width(GoogleBar.GAP.dp))
+            GlassRoundButton(h * GoogleBar.BTN) { LensGlyph() }
         }
     }
 }
 
 @Composable
-private fun GlassRoundButton(size: androidx.compose.ui.unit.Dp, label: String, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun GlassRoundButton(size: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.16f))
-            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-            .clickable(onClickLabel = label, onClick = onClick),
+            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
     ) { Box(Modifier.size(size * 0.55f)) { content() } }
 }
 
