@@ -246,6 +246,7 @@ private fun Detail(label: String, value: String) {
 
 @Composable
 fun AnalogClockWidget() {
+    val accent = Glass.Accent
     val context = LocalContext.current
     val motion = LocalWidgetMotion.current
     // Com animações pausadas (economia), atualiza por minuto e esconde o ponteiro dos segundos
@@ -274,7 +275,7 @@ fun AnalogClockWidget() {
             val m = cal.get(Calendar.MINUTE) + cal.get(Calendar.SECOND) / 60f
             hand(h / 12f, 0.5f, 5.dp.toPx(), Color.White)
             hand(m / 60f, 0.72f, 3.5.dp.toPx(), Color.White)
-            if (motion) hand(cal.get(Calendar.SECOND) / 60f, 0.8f, 1.5.dp.toPx(), Glass.Accent)
+            if (motion) hand(cal.get(Calendar.SECOND) / 60f, 0.8f, 1.5.dp.toPx(), accent)
             drawCircle(Color.White, 4.dp.toPx(), c)
         }
     }
