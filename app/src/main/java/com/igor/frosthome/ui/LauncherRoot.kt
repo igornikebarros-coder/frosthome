@@ -1073,6 +1073,11 @@ fun LauncherRoot(
                         NimbusWidgetGallery(s.userName, s.clock24h, s.homeColumns) { id, w, h -> sheet = null; vm.addToHome(id, w, h) }
                     } else {
                         SheetTitle("Adicionar à pilha")
+                        val target = sh.stackTarget
+                        NimbusWidgetGallery(s.userName, s.clock24h, s.homeColumns, only = Ids.STACKABLE.toSet()) { id, _, _ ->
+                            sheet = null
+                            Ids.glassCode(id)?.let { vm.addToStack(target, it) }
+                        }
                     }
                     WidgetPickerContent(widgets) { info -> vm.stackTarget = sh.stackTarget; sheet = null; onAddWidget(info) }
                 }
@@ -1164,7 +1169,7 @@ fun LauncherRoot(
                             item.id == Ids.REMINDERS -> "Lembretes"
                             item.id == Ids.GOOGLE_BAR -> "Busca Google"
                             item.id == Ids.YEAR -> "Progresso do ano"
-                            stackId != null -> "Pilha · ${name ?: "widget"}"
+                            stackId != null -> "Pilha · ${name ?: Ids.glassFromCode(wid)?.let { glassWidgetLabel(it) } ?: "widget"}"
                             else -> name ?: "Widget"
                         }
                     }
@@ -1177,19 +1182,19 @@ fun LauncherRoot(
                     if (wid >= 0 && widgets.canReconfigure(wid)) {
                         PopupRow(Icons.Filled.Settings, "Configurar") { popup = null; onReconfigureWidget(wid) }
                     }
-                    if (Ids.isHostWidget(item.id)) {
+                    if (Ids.isHostWidget(item.id) || Ids.glassCode(item.id) != null) {
                         PopupRow(Icons.Filled.Add, "Empilhar outro widget") { popup = null; sheet = Sheet.Widgets(stackTarget = item.id) }
                     }
                     if (stackId != null) {
-                        if (wid >= 0) PopupRow(Icons.Filled.Close, "Remover este widget", danger = true) {
+                        if (wid != -1) PopupRow(Icons.Filled.Close, "Remover este widget", danger = true) {
                             popup = null
-                            widgets.delete(wid)
+                            if (wid >= 0) widgets.delete(wid)
                             vm.removeFromStack(stackId, wid)
                         }
                         PopupRow(Icons.Filled.Delete, "Remover a pilha", danger = true) {
                             popup = null
                             if (resizingId == item.id) resizingId = null
-                            vm.deleteStack(stackId).forEach { widgets.delete(it) }
+                            vm.deleteStack(stackId).filter { it >= 0 }.forEach { widgets.delete(it) }
                         }
                     } else PopupRow(Icons.Filled.Delete, "Remover", danger = true) {
                         popup = null

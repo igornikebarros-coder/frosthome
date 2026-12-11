@@ -87,13 +87,46 @@ val GlassWidgetIds = setOf(
     com.igor.frosthome.data.Ids.GOOGLE_BAR,
 )
 
+/** Arredondamento dos widgets (Ajustes → Tela inicial). O Compose limita ao tamanho, então
+ *  um widget baixinho vira "pílula" e um grande mantém o canto: o formato segue o tamanho. */
+val LocalWidgetCorner = androidx.compose.runtime.compositionLocalOf { 26.dp }
+
+/** Desenha um widget do Nimbus pelo id (usado nas pilhas). */
+@Composable
+fun GlassWidgetById(id: String, userName: String) {
+    val Ids = com.igor.frosthome.data.Ids
+    when (id) {
+        Ids.WEATHER -> WeatherGlassWidget()
+        Ids.BATTERY -> BatteryGlassWidget()
+        Ids.MUSIC -> MusicGlassWidget()
+        Ids.AGENDA -> AgendaGlassWidget()
+        Ids.GREETING -> GreetingWeatherWidget(userName)
+        Ids.GREETING_SMALL -> GreetingWeatherWidget(userName, compact = true)
+        Ids.REMINDERS -> RemindersGlassWidget()
+        Ids.YEAR -> YearProgressWidget()
+        Ids.GOOGLE_BAR -> GoogleGlassBar()
+    }
+}
+
+fun glassWidgetLabel(id: String): String = when (id) {
+    com.igor.frosthome.data.Ids.WEATHER -> "Clima"
+    com.igor.frosthome.data.Ids.BATTERY -> "Bateria"
+    com.igor.frosthome.data.Ids.MUSIC -> "Música"
+    com.igor.frosthome.data.Ids.AGENDA -> "Agenda"
+    com.igor.frosthome.data.Ids.GREETING, com.igor.frosthome.data.Ids.GREETING_SMALL -> "Saudação e clima"
+    com.igor.frosthome.data.Ids.REMINDERS -> "Lembretes"
+    com.igor.frosthome.data.Ids.YEAR -> "Progresso do ano"
+    com.igor.frosthome.data.Ids.GOOGLE_BAR -> "Busca Google"
+    else -> "Widget"
+}
+
 /** Cartão de vidro que envolve os widgets próprios do Nimbus. */
 @Composable
 private fun GlassCard(onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .glass(RoundedCornerShape(26.dp), strength = 1.1f)
+            .glass(RoundedCornerShape(LocalWidgetCorner.current), strength = 1.1f)
             .glassTint(Color(0x22101828))
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
             .padding(14.dp)
@@ -577,7 +610,7 @@ private class GalleryItem(val id: String, val label: String, val w: Int, val h: 
  * Tocar adiciona na tela inicial.
  */
 @Composable
-fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, onAdd: (String, Int, Int) -> Unit) {
+fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, only: Set<String>? = null, onAdd: (String, Int, Int) -> Unit) {
     val Ids = com.igor.frosthome.data.Ids
     val gallery = listOf(
         GalleryItem(Ids.GOOGLE_BAR, "Busca Google em vidro", cols, 1, true),
@@ -591,7 +624,7 @@ fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, onAdd: (Str
         GalleryItem(Ids.BATTERY, "Bateria", 2, 2, false),
         GalleryItem(Ids.CLOCK, "Relógio", cols, 2, true),
         GalleryItem(Ids.SEARCH, "Barra de busca", cols, 1, true),
-    )
+    ).filter { only == null || it.id in only }
     Text(
         "WIDGETS DO NIMBUS", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(start = 20.dp, top = 6.dp, bottom = 6.dp),
@@ -816,15 +849,9 @@ fun GoogleGlassBar() {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(h)
-                .glass(pill, strength = 1.5f)
-                .glassTint(Color(0x1AFFFFFF))
-                .border(
-                    1.dp,
-                    androidx.compose.ui.graphics.Brush.linearGradient(
-                        listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.4f)),
-                    ),
-                    pill,
-                )
+                // Mesmo vidro dos outros widgets (sem contorno extra por cima, que escondia a refração)
+                .glass(pill, strength = 1.1f)
+                .glassTint(Color(0x22101828))
                 .touchGlow()
                 .padding(horizontal = GoogleBar.PAD.dp),
         ) {

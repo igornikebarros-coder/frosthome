@@ -240,6 +240,10 @@ data class Settings(
     val oneHandSwipe: Boolean = true,
     /** Widgets de outros apps mantêm a proporção (não esticam na vertical). */
     val widgetKeepRatio: Boolean = true,
+    /** Arredondamento do fundo dos widgets (dp); o formato acompanha o tamanho do widget. */
+    val widgetCorner: Int = 26,
+    /** Fundo de vidro atrás dos widgets de outros apps (bom para KWGT e widgets transparentes). */
+    val widgetBackdrop: Boolean = false,
     // Dock inteligente: sugere apps conforme a hora e o costume
     val smartDock: Boolean = false,
     val smartDockCount: Int = 1,
@@ -282,6 +286,8 @@ data class Settings(
     val dockIconScale: Int = 100,
     val dockPadding: Int = 12, // altura (espaço em cima/embaixo dos ícones)
     val dockMargin: Int = 14,  // largura (distância das bordas da tela)
+    val dockLift: Int = 0,     // posição: quanto a dock sobe a partir da base (dp)
+    val dockAlign: Int = 0,    // -1 esquerda, 0 centro, 1 direita (quando a dock não ocupa a largura toda)
     // Gestos: nome do Gesture → código da ação
     val gestures: Map<String, String> = Gesture.entries.associate { it.name to it.default },
     // Modo foco
@@ -333,6 +339,13 @@ object Ids {
     fun isBuiltin(id: String) = id.startsWith("c:")
     fun isIcon(id: String) = isApp(id) || isFolder(id) || isPair(id)
     fun raw(id: String) = id.substring(2)
+
+    /** Widgets do Nimbus que podem entrar numa pilha. Na pilha eles viram um número negativo. */
+    val STACKABLE = listOf(WEATHER, BATTERY, MUSIC, AGENDA, GREETING, GREETING_SMALL, REMINDERS, YEAR)
+    fun glassCode(id: String): Int? = STACKABLE.indexOf(id).takeIf { it >= 0 }?.let { -100 - it }
+    fun glassFromCode(code: Int): String? = if (code <= -100) STACKABLE.getOrNull(-100 - code) else null
+    /** Item da tela inicial para um membro de pilha (widget do sistema ou do Nimbus). */
+    fun stackMemberItem(code: Int): String = glassFromCode(code) ?: widget(code)
     fun widgetId(id: String) = id.substring(2).toIntOrNull() ?: -1
 }
 

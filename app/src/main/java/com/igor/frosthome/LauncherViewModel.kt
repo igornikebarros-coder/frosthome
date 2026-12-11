@@ -305,7 +305,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     // ================= pilhas de widgets =================
 
     /** Junta um widget novo a um widget (vira pilha) ou a uma pilha existente. */
-    private fun addToStack(targetId: String, widgetId: Int): Boolean {
+    fun addToStack(targetId: String, widgetId: Int): Boolean {
         val s = _state.value
         val item = s.home.firstOrNull { it.id == targetId } ?: return false
         when {
@@ -313,9 +313,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 val sid = Ids.raw(targetId)
                 mutate { st -> st.copy(stacks = st.stacks + (sid to (st.stacks[sid].orEmpty() + widgetId))) }
             }
-            Ids.isWidget(targetId) -> {
+            Ids.isWidget(targetId) || Ids.glassCode(targetId) != null -> {
                 val sid = "k" + UUID.randomUUID().toString().take(7)
-                val first = Ids.widgetId(targetId)
+                val first = Ids.glassCode(targetId) ?: Ids.widgetId(targetId)
                 mutate { st ->
                     st.copy(
                         stacks = st.stacks + (sid to listOf(first, widgetId)),
@@ -336,7 +336,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             0 -> s.copy(stacks = s.stacks - stackId, home = s.home.filterNot { it.id == sid })
             1 -> s.copy(
                 stacks = s.stacks - stackId,
-                home = s.home.map { if (it.id == sid) it.copy(id = Ids.widget(list[0])) else it },
+                home = s.home.map { if (it.id == sid) it.copy(id = Ids.stackMemberItem(list[0])) else it },
             )
             else -> s.copy(stacks = s.stacks + (stackId to list))
         }

@@ -19,6 +19,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
@@ -315,6 +316,7 @@ uniform float uHighlight;
 uniform float uDispersion;
 uniform float uTint;
 uniform float3 uTouch;
+uniform float uMinBevel;
 
 float sdRound(float2 p, float2 b, float r) {
     float2 q = abs(p) - b + float2(r);
@@ -338,7 +340,10 @@ half4 main(float2 coord) {
         sdRound(p + float2(0.0, e), hs, r) - sdRound(p - float2(0.0, e), hs, r));
     n = n / max(length(n), 0.0001);
 
-    float bevel = max(min(hs.x, hs.y) * 0.55, 6.0);
+    // Peças baixas (barra de busca, dock) ganham uma borda de lente maior,
+    // senão a refração fica fininha e quase some
+    float m = min(hs.x, hs.y);
+    float bevel = max(max(m * 0.55, 6.0), min(uMinBevel, m * 0.95));
     float t = clamp(1.0 + d / bevel, 0.0, 1.0);
     float bend = t * t * t;
     float2 off = -n * bend * uRefraction * bevel;
@@ -428,6 +433,7 @@ fun Modifier.liquidGlass(shape: Shape, params: LiquidParams, touch: Boolean = fa
                 shader.setFloatUniform("uDispersion", params.dispersion)
                 shader.setFloatUniform("uTint", params.tint)
                 shader.setFloatUniform("uTouch", touchPos[0], touchPos[1], press.value)
+                shader.setFloatUniform("uMinBevel", 36.dp.toPx())
                 val a = Backdrop.settle.value
                 if (a <= 0.01f) {
                     // Durante o zoom do desbloqueio: só um véu leve, sem a cópia do papel de parede

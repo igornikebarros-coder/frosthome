@@ -276,6 +276,8 @@ class Store(context: Context) {
         put("liveLock", st.liveLock)
         put("oneHandSwipe", st.oneHandSwipe)
         put("widgetKeepRatio", st.widgetKeepRatio)
+        put("widgetCorner", st.widgetCorner)
+        put("widgetBackdrop", st.widgetBackdrop)
         put("smartDock", st.smartDock)
         put("smartDockCount", st.smartDockCount)
         put("cascadeIcons", st.cascadeIcons)
@@ -303,6 +305,8 @@ class Store(context: Context) {
         put("infinitePages", st.infinitePages)
         put("dockPadding", st.dockPadding)
         put("dockMargin", st.dockMargin)
+        put("dockLift", st.dockLift)
+        put("dockAlign", st.dockAlign)
         put("drawerColumns", st.drawerColumns)
         put("homeColumns", st.homeColumns)
         put("homeRows", st.homeRows)
@@ -382,6 +386,8 @@ class Store(context: Context) {
             folderBlur = o.optInt("folderBlur", d.folderBlur),
             infinitePages = o.optBoolean("infinitePages", d.infinitePages),
             dockPadding = o.optInt("dockPadding", d.dockPadding),
+            dockLift = o.optInt("dockLift", d.dockLift),
+            dockAlign = o.optInt("dockAlign", d.dockAlign),
             dockMargin = o.optInt("dockMargin", d.dockMargin),
             drawerColumns = o.optInt("drawerColumns", d.drawerColumns),
             homeColumns = o.optInt("homeColumns", d.homeColumns),
@@ -445,6 +451,8 @@ class Store(context: Context) {
             liveLock = o.optBoolean("liveLock", d.liveLock),
             oneHandSwipe = o.optBoolean("oneHandSwipe", d.oneHandSwipe),
             widgetKeepRatio = o.optBoolean("widgetKeepRatio", d.widgetKeepRatio),
+            widgetCorner = o.optInt("widgetCorner", d.widgetCorner),
+            widgetBackdrop = o.optBoolean("widgetBackdrop", d.widgetBackdrop),
             smartDock = o.optBoolean("smartDock", d.smartDock),
             smartDockCount = o.optInt("smartDockCount", d.smartDockCount),
             cascadeIcons = o.optBoolean("cascadeIcons", d.cascadeIcons),

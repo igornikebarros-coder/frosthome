@@ -102,6 +102,7 @@ import com.igor.frosthome.data.DockStyle
 import com.igor.frosthome.data.HomeGrid
 import com.igor.frosthome.data.HomeItem
 import com.igor.frosthome.data.Ids
+import com.igor.frosthome.data.UiStyle
 import com.igor.frosthome.data.LauncherState
 import com.igor.frosthome.data.PageTransition
 import com.igor.frosthome.data.Parallax
@@ -254,7 +255,9 @@ fun HomeScreen(
                         val item = HomeGrid.itemAt(items, page, (inGrid.x / cw).toInt(), (inGrid.y / ch).toInt())
                             ?: return@awaitEachGesture
                         val isIcon = Ids.isIcon(item.id)
-                        if (isIcon) down.consume()
+                        // Consome sempre: assim o "segurar" da tela vazia (menu Tela inicial) não abre junto
+                        // com o menu do widget. Os widgets já receberam o toque antes (passe Main é de dentro p/ fora).
+                        down.consume()
                         pressedId = item.id
 
                         var outcome = 0
@@ -539,6 +542,7 @@ private fun CellGrid(
             )
         }
 
+        androidx.compose.runtime.CompositionLocalProvider(LocalWidgetCorner provides s.widgetCorner.dp) {
         state.home.forEach { item ->
             if (item.page != page) return@forEach
             key(item.id) {
@@ -615,13 +619,24 @@ private fun CellGrid(
                             }
                         }
                         Ids.isHostWidget(item.id) -> {
+                            // KWGT/Kustom desenha para preencher o espaço todo: sem travar a proporção
+                            val kustom = remember(item.id) {
+                                Ids.isWidget(item.id) &&
+                                    widgets.info(Ids.widgetId(item.id))?.provider?.packageName?.startsWith("org.kustom") == true
+                            }
                             // Proporção parecida com a da One UI (células quase quadradas): o widget
                             // não fica esticado na vertical; fica alinhado ao topo do espaço dele
-                            val natH = if (s.widgetKeepRatio) minOf(ch * item.h, cw * 1.12f * item.h) else ch * item.h
-                            Box(Modifier.tilt3d(s.widget3d).fillMaxWidth().height(natH).align(Alignment.TopCenter).padding(s.widgetGap.dp)) {
+                            val natH = if (s.widgetKeepRatio && !kustom) minOf(ch * item.h, cw * 1.12f * item.h) else ch * item.h
+                            val shape = RoundedCornerShape(s.widgetCorner.dp)
+                            Box(
+                                Modifier
+                                    .tilt3d(s.widget3d).fillMaxWidth().height(natH).align(Alignment.TopCenter).padding(s.widgetGap.dp)
+                                    // Fundo de vidro opcional: o formato acompanha o tamanho do widget
+                                    .let { if (s.widgetBackdrop) it.glass(shape, strength = 1.1f).glassTint(Color(0x22101828)).clip(shape) else it }
+                            ) {
                                 if (Ids.isWidget(item.id)) WidgetCell(Ids.widgetId(item.id), widgets, widgetViews)
                                 else state.stacks[Ids.raw(item.id)]?.let { ids ->
-                                    StackCell(Ids.raw(item.id), ids, widgets, widgetViews, stackCurrent)
+                                    StackCell(Ids.raw(item.id), ids, widgets, widgetViews, stackCurrent, s.userName)
                                 }
                             }
                         }
@@ -631,6 +646,7 @@ private fun CellGrid(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -826,7 +842,12 @@ private fun Dock(
         DockShape.Bar -> RoundedCornerShape(topStart = corner, topEnd = corner)
     }
     val kind = when (s.dockStyle) {
-        DockStyle.Glass -> SurfaceKind.Frosted
+        // "Vidro" segue o estilo da interface: com Liquid Glass ligado, a dock refrata igual aos widgets
+        DockStyle.Glass -> when (LocalPalette.current.style) {
+            UiStyle.Liquid -> SurfaceKind.Liquid
+            UiStyle.Blur -> SurfaceKind.Blur
+            UiStyle.Glass -> SurfaceKind.Frosted
+        }
         DockStyle.Liquid -> SurfaceKind.Liquid
         DockStyle.Blur -> SurfaceKind.Blur
         DockStyle.Transparent -> SurfaceKind.None
@@ -843,7 +864,12 @@ private fun Dock(
         DockShape.Pill -> Modifier.navigationBarsPadding().padding(bottom = 12.dp)
         DockShape.Floating -> Modifier.navigationBarsPadding().padding(horizontal = s.dockMargin.dp).padding(bottom = 10.dp).fillMaxWidth()
     }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    // Posição: sobe a dock e (no formato pílula) encosta à esquerda/direita
+    val dockAlignment = when (s.dockAlign) { -1 -> Alignment.CenterStart; 1 -> Alignment.CenterEnd; else -> Alignment.Center }
+    Box(
+        Modifier.fillMaxWidth().padding(bottom = s.dockLift.dp).padding(horizontal = if (s.dockAlign != 0) 12.dp else 0.dp),
+        contentAlignment = dockAlignment,
+    ) {
         Box(
             outer
                 .onGloballyPositioned { drag.dockArea = it.boundsInWindow() }
@@ -936,6 +962,7 @@ private fun StackCell(
     widgets: WidgetController,
     views: HashMap<Int, View>,
     current: HashMap<String, Int>,
+    userName: String,
 ) {
     val pager = rememberPagerState { ids.size }
     val scope = rememberCoroutineScope()
@@ -1006,7 +1033,10 @@ private fun StackCell(
                         scaleX = sc; scaleY = sc
                     }
             ) {
-                if (wid != null) WidgetCell(wid, widgets, views)
+                if (wid != null) {
+                    val glassId = Ids.glassFromCode(wid)
+                    if (glassId != null) GlassWidgetById(glassId, userName) else WidgetCell(wid, widgets, views)
+                }
             }
         }
         if (ids.size > 1) {

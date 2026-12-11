@@ -1123,6 +1123,14 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
         SwitchRow("Manter proporção dos widgets", "Desligado, o widget de outro app ocupa toda a altura que você der a ele", s.widgetKeepRatio) { b ->
             vm.updateSettings { it.copy(widgetKeepRatio = b) }
         }
+        SliderRow("Arredondamento dos widgets", "${s.widgetCorner} dp", s.widgetCorner.toFloat(), 0f..48f) { v ->
+            vm.updateSettings { it.copy(widgetCorner = v.roundToInt()) }
+        }
+        SwitchRow(
+            "Fundo de vidro nos widgets de outros apps",
+            "Bom para KWGT e widgets transparentes: o fundo acompanha o tamanho do widget",
+            s.widgetBackdrop,
+        ) { b -> vm.updateSettings { it.copy(widgetBackdrop = b) } }
         Hint("Segure e arraste ícones e widgets para qualquer lugar. Encoste na borda para mudar de página.")
     }
     group("Páginas") {
@@ -1224,13 +1232,19 @@ private fun SectionScope.dock(state: LauncherState, vm: LauncherViewModel) {
         if (s.smartDock) ChoiceRow("Sugestões no dock", null) {
             (1..2).forEach { n -> Chip(s.smartDockCount == n, "$n") { vm.updateSettings { it.copy(smartDockCount = n) } } }
         }
-        SliderRow("Altura do dock", "${s.dockPadding} dp", s.dockPadding.toFloat(), 2f..32f) { v -> vm.updateSettings { it.copy(dockPadding = v.roundToInt()) } }
+        SliderRow("Altura do dock", "${s.dockPadding} dp", s.dockPadding.toFloat(), 0f..48f) { v -> vm.updateSettings { it.copy(dockPadding = v.roundToInt()) } }
         val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.coerceAtLeast(1)
         SliderRow(
             "Largura do dock",
             "${((screenW - 2 * s.dockMargin) * 100 / screenW)}%",
             (60 - s.dockMargin).toFloat(), 0f..60f,
         ) { v -> vm.updateSettings { it.copy(dockMargin = 60 - v.roundToInt()) } }
+        SliderRow("Posição (distância da base)", "${s.dockLift} dp", s.dockLift.toFloat(), 0f..160f) { v -> vm.updateSettings { it.copy(dockLift = v.roundToInt()) } }
+        if (s.dockShape == DockShape.Pill) ChoiceRow("Alinhamento", null) {
+            listOf(-1 to "Esquerda", 0 to "Centro", 1 to "Direita").forEach { (v, l) ->
+                Chip(s.dockAlign == v, l) { vm.updateSettings { it.copy(dockAlign = v) } }
+            }
+        }
         SliderRow("Arredondamento", "${s.dockCorner} dp", s.dockCorner.toFloat(), 0f..44f) { v -> vm.updateSettings { it.copy(dockCorner = v.roundToInt()) } }
         SliderRow("Tamanho dos ícones", "${s.dockIconScale}%", s.dockIconScale.toFloat(), 70f..130f) { v -> vm.updateSettings { it.copy(dockIconScale = v.roundToInt()) } }
         SwitchRow("Nomes dos apps", null, s.dockLabels) { b -> vm.updateSettings { it.copy(dockLabels = b) } }
@@ -2218,7 +2232,14 @@ private fun DockPreview(state: LauncherState) {
             Row(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.align(Alignment.BottomCenter).then(mod).surface(kind, shape).padding(horizontal = 12.dp, vertical = (s.dockPadding * 0.8f).dp),
+                modifier = Modifier
+                    .align(
+                        if (s.dockShape != DockShape.Pill) Alignment.BottomCenter
+                        else when (s.dockAlign) { -1 -> Alignment.BottomStart; 1 -> Alignment.BottomEnd; else -> Alignment.BottomCenter },
+                    )
+                    .padding(bottom = (s.dockLift * 0.35f).dp)
+                    .padding(horizontal = if (s.dockShape == DockShape.Pill && s.dockAlign != 0) 10.dp else 0.dp)
+                    .then(mod).surface(kind, shape).padding(horizontal = 12.dp, vertical = (s.dockPadding * 0.8f).dp),
             ) {
                 icons.forEach { app ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 4.dp)) {
