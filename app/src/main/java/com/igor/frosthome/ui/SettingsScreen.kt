@@ -2174,6 +2174,7 @@ private fun LiquidPreview() {
 @Composable
 private fun BackdropStatus() {
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch { Backdrop.setFromUri(context, uri) }
@@ -2182,14 +2183,31 @@ private fun BackdropStatus() {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         val msg = when {
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> "O Liquid Glass precisa de Android 13+. Aqui ele usa o vidro fosco."
+            WallpaperCapture.thirdPartyLive(context) && WallpaperCapture.file(context).exists() ->
+                "Papel de parede animado de outro app: o vidro usa um print dele. Capture de novo se mudar o visual."
+            WallpaperCapture.thirdPartyLive(context) ->
+                "Papel de parede animado de outro app: toque em \"Capturar papel de parede\" para o vidro poder desfocar e refratar."
             Backdrop.available -> "Papel de parede detectado: os painéis já estão usando o fundo (refração/desfoque)."
             else -> "Para refratar, escolha o papel de parede por aqui (ele também vira o do sistema) ou permita a leitura do atual."
         }
         Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Escolher papel de parede") }
+                if (WallpaperCapture.supported) Text("A captura faz um print da tela para o efeito de vidro. A imagem fica só neste aparelho.", style = MaterialTheme.typography.bodySmall)
+                if (WallpaperCapture.supported) OutlinedButton(onClick = {
+                    scope.launch {
+                        when (WallpaperCapture.capture(context) { view.isAttachedToWindow && view.hasWindowFocus() }) {
+                            WallpaperCapture.Result.Ok -> Toast.makeText(context, "Papel de parede capturado", Toast.LENGTH_SHORT).show()
+                            WallpaperCapture.Result.NeedService -> {
+                                Toast.makeText(context, "Ative \"Nimbus gestos\" em Acessibilidade para capturar", Toast.LENGTH_LONG).show()
+                                SystemActions.openAccessibilitySettings(context)
+                            }
+                            else -> Toast.makeText(context, "Não deu para capturar. Tente de novo.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) { Text("Capturar papel de parede") }
                 if (!Backdrop.available) {
                     OutlinedButton(onClick = {
                         runCatching {

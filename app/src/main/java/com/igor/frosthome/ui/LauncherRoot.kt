@@ -248,7 +248,9 @@ fun LauncherRoot(
         s.dockStyle == DockStyle.Liquid || s.dockStyle == DockStyle.Blur
     // A launcher só desenha a própria cópia do papel de parede quando o efeito "Ao inclinar" precisa.
     // Nos outros casos o papel de parede é o do sistema: o desbloqueio fica igual ao de qualquer launcher.
-    val ownBackdrop = liquid && (s.parallax == Parallax.Tilt || s.parallax == Parallax.Both)
+    // Com papel de parede animado de outro app, a launcher não desenha a cópia parada por cima dele
+    val otherLive = remember(Backdrop.reloadToken.intValue) { WallpaperCapture.thirdPartyLive(context) }
+    val ownBackdrop = liquid && !otherLive && (s.parallax == Parallax.Tilt || s.parallax == Parallax.Both)
     val backdropFade = remember { Animatable(1f) }
     val backdropFrost = if (s.uiStyle == UiStyle.Blur || (s.uiStyle != UiStyle.Liquid && s.dockStyle == DockStyle.Blur)) {
         40 + s.blurDensity * 6 / 10
@@ -752,6 +754,8 @@ fun LauncherRoot(
     Box(
         Modifier
             .fillMaxSize()
+            // Some por um instante enquanto o print do papel de parede é tirado
+            .graphicsLayer { alpha = if (WallpaperCapture.hiding) 0f else 1f }
             .onSizeChanged {
                 rootSize = it
                 drawer.heightPx = it.height.toFloat().coerceAtLeast(1f)

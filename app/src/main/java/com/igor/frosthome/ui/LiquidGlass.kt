@@ -129,6 +129,8 @@ object Backdrop {
                 )
             }
         }
+        // Papel de parede animado de outro app (ou sem permissão de leitura): usa o print capturado
+        if (WallpaperCapture.shouldUse(context)) WallpaperCapture.load(context, maxSide)?.let { return it }
         val sys = runCatching { WallpaperManager.getInstance(context).drawable }.getOrNull()
         if (sys != null) {
             val w = sys.intrinsicWidth.coerceAtLeast(1)
