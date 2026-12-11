@@ -153,7 +153,7 @@ private sealed interface Sheet {
     /** Escolher o app que o gesto do ícone abre. */
     data class IconGestureApp(val appKey: String) : Sheet
     /** Lista de widgets. Com [stackTarget], o widget escolhido entra nessa pilha. */
-    data class Widgets(val stackTarget: String? = null) : Sheet
+    data class Widgets(val stackTarget: String? = null, val today: Boolean = false) : Sheet
     data object Hidden : Sheet
     data class TabEditor(val tab: DrawerTab?) : Sheet
     data class IconEditor(val appKey: String) : Sheet
@@ -910,7 +910,16 @@ fun LauncherRoot(
                     enterProgress = homeEnter.asState(),
                     today = {
                         if (s.leftPage == LeftPage.Google) GoogleFeedPage(feed, onSettings = { showSettings = true })
-                        else TodayPage(state, focusActive, onToggleFocus = { toggleFocus() }, onOpenApp = { launchApp(it, Rect()) })
+                        else TodayPage(
+                            state, focusActive, onToggleFocus = { toggleFocus() }, onOpenApp = { launchApp(it, Rect()) },
+                            widgets = widgets,
+                            onAddWidget = { sheet = Sheet.Widgets(today = true) },
+                            onRemoveWidget = { id ->
+                                if (Ids.isWidget(id)) widgets.delete(Ids.widgetId(id))
+                                vm.removeTodayWidget(id)
+                            },
+                            onMoveWidget = { id, d -> vm.moveTodayWidget(id, d) },
+                        )
                     },
                 )
                 }
@@ -1080,7 +1089,13 @@ fun LauncherRoot(
                     vm.addToFolder(fid, sh.appKeys); selection = null; sheet = null
                 }
                 is Sheet.Widgets -> {
-                    if (sh.stackTarget == null) {
+                    if (sh.today) {
+                        SheetTitle("Adicionar à página Hoje")
+                        NimbusWidgetGallery(
+                            s.userName, s.clock24h, s.homeColumns,
+                            only = GlassWidgetIds - Ids.GOOGLE_BAR,
+                        ) { id, _, _ -> sheet = null; vm.addTodayWidget(id) }
+                    } else if (sh.stackTarget == null) {
                         NimbusWidgetGallery(s.userName, s.clock24h, s.homeColumns) { id, w, h -> sheet = null; vm.addToHome(id, w, h) }
                     } else {
                         SheetTitle("Adicionar à pilha")
@@ -1090,7 +1105,7 @@ fun LauncherRoot(
                             Ids.glassCode(id)?.let { vm.addToStack(target, it) }
                         }
                     }
-                    WidgetPickerContent(widgets) { info -> vm.stackTarget = sh.stackTarget; sheet = null; onAddWidget(info) }
+                    WidgetPickerContent(widgets) { info -> vm.stackTarget = sh.stackTarget; vm.todayTarget = sh.today; sheet = null; onAddWidget(info) }
                 }
                 Sheet.Hidden -> HiddenAppsContent(state, vm, onLaunch = { launchApp(it, Rect()) }, onClose = { sheet = null })
                 is Sheet.TabEditor -> TabEditorContent(sh.tab, state, vm, onDone = { sheet = null })
@@ -1171,15 +1186,7 @@ fun LauncherRoot(
                         when {
                             item.id == Ids.CLOCK -> "Relógio"
                             item.id == Ids.SEARCH -> "Busca"
-                            item.id == Ids.WEATHER -> "Clima"
-                            item.id == Ids.BATTERY -> "Bateria"
-                            item.id == Ids.MUSIC -> "Música"
-                            item.id == Ids.AGENDA -> "Agenda"
-                            item.id == Ids.GREETING -> "Saudação e clima"
-                            item.id == Ids.GREETING_SMALL -> "Saudação e clima"
-                            item.id == Ids.REMINDERS -> "Lembretes"
-                            item.id == Ids.GOOGLE_BAR -> "Busca Google"
-                            item.id == Ids.YEAR -> "Progresso do ano"
+                            item.id in GlassWidgetIds -> glassWidgetLabel(item.id)
                             stackId != null -> "Pilha · ${name ?: Ids.glassFromCode(wid)?.let { glassWidgetLabel(it) } ?: "widget"}"
                             else -> name ?: "Widget"
                         }

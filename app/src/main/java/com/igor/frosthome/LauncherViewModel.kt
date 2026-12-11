@@ -293,7 +293,24 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Se não for nulo, o próximo widget adicionado entra nesta pilha/widget (id da tela inicial). */
     var stackTarget: String? = null
 
+    /** Se true, o próximo widget adicionado vai para a página Hoje. */
+    var todayTarget = false
+
+    fun addTodayWidget(id: String) = updateSettings { it.copy(todayWidgets = it.todayWidgets + id) }
+    fun removeTodayWidget(id: String) = updateSettings { it.copy(todayWidgets = it.todayWidgets - id) }
+    fun moveTodayWidget(id: String, delta: Int) = updateSettings { s ->
+        val l = s.todayWidgets.toMutableList()
+        val i = l.indexOf(id)
+        val j = (i + delta).coerceIn(0, l.size - 1)
+        if (i < 0 || i == j) s else { l.removeAt(i); l.add(j, id); s.copy(todayWidgets = l) }
+    }
+
     fun addWidget(widgetId: Int, w: Int, h: Int) {
+        if (todayTarget) {
+            todayTarget = false; stackTarget = null
+            addTodayWidget(Ids.widget(widgetId))
+            return
+        }
         val target = stackTarget
         stackTarget = null
         if (target != null && addToStack(target, widgetId)) return

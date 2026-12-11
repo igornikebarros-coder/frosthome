@@ -85,6 +85,14 @@ val GlassWidgetIds = setOf(
     com.igor.frosthome.data.Ids.GREETING_SMALL,
     com.igor.frosthome.data.Ids.REMINDERS,
     com.igor.frosthome.data.Ids.GOOGLE_BAR,
+    com.igor.frosthome.data.Ids.GREETING_CLEAR,
+    com.igor.frosthome.data.Ids.GREETING_CLEAR_WIDE,
+    com.igor.frosthome.data.Ids.WEATHER_HOURLY,
+    com.igor.frosthome.data.Ids.WEATHER_WEEK,
+    com.igor.frosthome.data.Ids.WEATHER_PILL,
+    com.igor.frosthome.data.Ids.WEATHER_DETAILS,
+    com.igor.frosthome.data.Ids.ANALOG,
+    com.igor.frosthome.data.Ids.MONTH,
 )
 
 /** Arredondamento dos widgets (Ajustes → Tela inicial). O Compose limita ao tamanho, então
@@ -105,6 +113,14 @@ fun GlassWidgetById(id: String, userName: String) {
         Ids.REMINDERS -> RemindersGlassWidget()
         Ids.YEAR -> YearProgressWidget()
         Ids.GOOGLE_BAR -> GoogleGlassBar()
+        Ids.GREETING_CLEAR -> GreetingClearWidget(userName, wide = false)
+        Ids.GREETING_CLEAR_WIDE -> GreetingClearWidget(userName, wide = true)
+        Ids.WEATHER_HOURLY -> WeatherHourlyWidget()
+        Ids.WEATHER_WEEK -> WeatherWeekWidget()
+        Ids.WEATHER_PILL -> WeatherPillWidget()
+        Ids.WEATHER_DETAILS -> WeatherDetailsWidget()
+        Ids.ANALOG -> AnalogClockWidget()
+        Ids.MONTH -> MonthWidget()
     }
 }
 
@@ -117,12 +133,19 @@ fun glassWidgetLabel(id: String): String = when (id) {
     com.igor.frosthome.data.Ids.REMINDERS -> "Lembretes"
     com.igor.frosthome.data.Ids.YEAR -> "Progresso do ano"
     com.igor.frosthome.data.Ids.GOOGLE_BAR -> "Busca Google"
+    com.igor.frosthome.data.Ids.GREETING_CLEAR, com.igor.frosthome.data.Ids.GREETING_CLEAR_WIDE -> "Saudação transparente"
+    com.igor.frosthome.data.Ids.WEATHER_HOURLY -> "Clima por hora"
+    com.igor.frosthome.data.Ids.WEATHER_WEEK -> "Próximos dias"
+    com.igor.frosthome.data.Ids.WEATHER_PILL -> "Clima compacto"
+    com.igor.frosthome.data.Ids.WEATHER_DETAILS -> "Detalhes do clima"
+    com.igor.frosthome.data.Ids.ANALOG -> "Relógio analógico"
+    com.igor.frosthome.data.Ids.MONTH -> "Calendário"
     else -> "Widget"
 }
 
 /** Cartão de vidro que envolve os widgets próprios do Nimbus. */
 @Composable
-private fun GlassCard(onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+internal fun GlassCard(onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
@@ -616,6 +639,14 @@ fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, only: Set<S
         GalleryItem(Ids.GOOGLE_BAR, "Busca Google em vidro", cols, 1, true),
         GalleryItem(Ids.GREETING, "Saudação e clima", cols, 2, true),
         GalleryItem(Ids.GREETING_SMALL, "Saudação e clima", 2, 2, false),
+        GalleryItem(Ids.GREETING_CLEAR, "Saudação transparente", 2, 2, false),
+        GalleryItem(Ids.GREETING_CLEAR_WIDE, "Saudação transparente", cols, 2, true),
+        GalleryItem(Ids.WEATHER_HOURLY, "Clima por hora", cols, 2, true),
+        GalleryItem(Ids.WEATHER_WEEK, "Próximos dias", cols, 2, true),
+        GalleryItem(Ids.WEATHER_DETAILS, "Detalhes do clima", 2, 2, false),
+        GalleryItem(Ids.WEATHER_PILL, "Clima compacto", 2, 1, false),
+        GalleryItem(Ids.ANALOG, "Relógio analógico", 2, 2, false),
+        GalleryItem(Ids.MONTH, "Calendário", 2, 2, false),
         GalleryItem(Ids.YEAR, "Progresso do ano", 2, 2, false),
         GalleryItem(Ids.REMINDERS, "Lembretes", 2, 2, false),
         GalleryItem(Ids.WEATHER, "Clima", 2, 2, false),
@@ -643,17 +674,9 @@ fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, only: Set<S
                         .clip(RoundedCornerShape(26.dp))
                 ) {
                     when (g.id) {
-                        Ids.GREETING -> GreetingWeatherWidget(userName)
-                        Ids.GREETING_SMALL -> GreetingWeatherWidget(userName, compact = true)
-                        Ids.YEAR -> YearProgressWidget()
-                        Ids.REMINDERS -> RemindersGlassWidget()
-                        Ids.GOOGLE_BAR -> GoogleGlassBar()
-                        Ids.WEATHER -> WeatherGlassWidget()
-                        Ids.MUSIC -> MusicGlassWidget()
-                        Ids.AGENDA -> AgendaGlassWidget()
-                        Ids.BATTERY -> BatteryGlassWidget()
                         Ids.CLOCK -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ClockWidget(is24h, 110.dp) }
                         Ids.SEARCH -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SearchWidget() }
+                        else -> GlassWidgetById(g.id, userName)
                     }
                     // Camada por cima: o toque adiciona (a prévia não reage)
                     Box(Modifier.matchParentSize().clickable { onAdd(g.id, g.w, g.h) })

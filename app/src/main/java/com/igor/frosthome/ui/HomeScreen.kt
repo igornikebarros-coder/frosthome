@@ -606,17 +606,7 @@ private fun CellGrid(
                                 .align(if (item.id == Ids.GOOGLE_BAR) Alignment.BottomCenter else Alignment.TopCenter)
                                 .padding(s.widgetGap.dp)
                         ) {
-                            when (item.id) {
-                                Ids.WEATHER -> WeatherGlassWidget()
-                                Ids.BATTERY -> BatteryGlassWidget()
-                                Ids.MUSIC -> MusicGlassWidget()
-                                Ids.AGENDA -> AgendaGlassWidget()
-                                Ids.GREETING -> GreetingWeatherWidget(s.userName)
-                                Ids.GREETING_SMALL -> GreetingWeatherWidget(s.userName, compact = true)
-                                Ids.REMINDERS -> RemindersGlassWidget()
-                                Ids.GOOGLE_BAR -> GoogleGlassBar()
-                                Ids.YEAR -> YearProgressWidget()
-                            }
+                            GlassWidgetById(item.id, s.userName)
                         }
                         Ids.isHostWidget(item.id) -> {
                             // KWGT/Kustom desenha para preencher o espaço todo: sem travar a proporção
@@ -733,7 +723,7 @@ private fun ResizeFrame(item: HomeItem, cw: Dp, ch: Dp, cols: Int, rows: Int, on
 }
 
 @Composable
-private fun WidgetCell(id: Int, widgets: WidgetController, views: HashMap<Int, View>) {
+internal fun WidgetCell(id: Int, widgets: WidgetController, views: HashMap<Int, View>) {
     val density = LocalDensity.current
     val ref = remember { arrayOfNulls<AppWidgetHostView>(1) }
     AndroidView(

@@ -230,6 +230,8 @@ data class Settings(
     val protectHidden: Boolean = true,
     /** Apps que pedem digital para abrir. */
     val privateApps: Set<String> = emptySet(),
+    /** Widgets na página Hoje ("w:<id>" de outros apps ou ids dos widgets do Nimbus), em ordem. */
+    val todayWidgets: List<String> = emptyList(),
     // Backup automático (pasta escolhida pelo usuário, via SAF)
     val autoBackup: Boolean = false,
     val backupUri: String = "",
@@ -338,6 +340,14 @@ object Ids {
     const val GREETING_SMALL = "c:greet2"
     const val REMINDERS = "c:remind"
     const val GOOGLE_BAR = "c:gbar"
+    const val GREETING_CLEAR = "c:greet3"      // saudação transparente 2×2
+    const val GREETING_CLEAR_WIDE = "c:greet4" // saudação transparente 4×2
+    const val WEATHER_HOURLY = "c:whour"
+    const val WEATHER_WEEK = "c:wweek"
+    const val WEATHER_PILL = "c:wpill"
+    const val WEATHER_DETAILS = "c:wdet"
+    const val ANALOG = "c:analog"
+    const val MONTH = "c:month"
     fun isApp(id: String) = id.startsWith("a:")
     fun isFolder(id: String) = id.startsWith("f:")
     fun isWidget(id: String) = id.startsWith("w:")
@@ -349,7 +359,11 @@ object Ids {
     fun raw(id: String) = id.substring(2)
 
     /** Widgets do Nimbus que podem entrar numa pilha. Na pilha eles viram um número negativo. */
-    val STACKABLE = listOf(WEATHER, BATTERY, MUSIC, AGENDA, GREETING, GREETING_SMALL, REMINDERS, YEAR)
+    // (só adicionar no fim: a posição vira o número guardado na pilha)
+    val STACKABLE = listOf(
+        WEATHER, BATTERY, MUSIC, AGENDA, GREETING, GREETING_SMALL, REMINDERS, YEAR,
+        GREETING_CLEAR, GREETING_CLEAR_WIDE, WEATHER_HOURLY, WEATHER_WEEK, WEATHER_DETAILS, ANALOG, MONTH,
+    )
     fun glassCode(id: String): Int? = STACKABLE.indexOf(id).takeIf { it >= 0 }?.let { -100 - it }
     fun glassFromCode(code: Int): String? = if (code <= -100) STACKABLE.getOrNull(-100 - code) else null
     /** Item da tela inicial para um membro de pilha (widget do sistema ou do Nimbus). */

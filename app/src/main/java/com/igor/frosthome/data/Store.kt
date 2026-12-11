@@ -263,6 +263,7 @@ class Store(context: Context) {
         put("dayStart", st.dayStart)
         put("nightStart", st.nightStart)
         put("privateApps", JSONArray(st.privateApps.toList()))
+        put("todayWidgets", JSONArray(st.todayWidgets))
         put("autoBackup", st.autoBackup)
         put("backupUri", st.backupUri)
         put("googleEmail", st.googleEmail)
@@ -446,6 +447,7 @@ class Store(context: Context) {
             dayStart = o.optInt("dayStart", d.dayStart),
             nightStart = o.optInt("nightStart", d.nightStart),
             privateApps = strings(o.optJSONArray("privateApps")?.toString()).toSet(),
+            todayWidgets = strings(o.optJSONArray("todayWidgets")?.toString()),
             autoBackup = o.optBoolean("autoBackup", d.autoBackup),
             backupUri = o.optString("backupUri", d.backupUri),
             googleEmail = o.optString("googleEmail", d.googleEmail),

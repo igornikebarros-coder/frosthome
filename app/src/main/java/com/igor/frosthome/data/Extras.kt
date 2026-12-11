@@ -17,6 +17,7 @@ import android.provider.ContactsContract
 import android.provider.Settings as AndroidSettings
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToInt
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Calendar
@@ -294,6 +295,87 @@ object WeatherRepo {
     }
 
     private fun parse(o: JSONObject) = Weather(o.getInt("temp"), o.getInt("max"), o.getInt("min"), o.getInt("code"), o.getLong("time"))
+
+    /** Previsão por hora (próximas 24 h) e por dia (7 dias). Guarda por 30 minutos. */
+    fun forecast(context: Context): Forecast? {
+        val prefs = context.getSharedPreferences("today", Context.MODE_PRIVATE)
+        val cached = prefs.getString("forecast", null)?.let { runCatching { Forecast.fromJson(JSONObject(it)) }.getOrNull() }
+        if (cached != null && System.currentTimeMillis() - cached.time < 30 * 60_000) return cached
+        val (lat, lon) = lastLocation(context) ?: return cached
+        return runCatching {
+            val url = URL(
+                "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+                    "&hourly=temperature_2m,weather_code,precipitation_probability" +
+                    "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,sunrise,sunset" +
+                    "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code" +
+                    "&timezone=auto&forecast_days=7"
+            )
+            val conn = (url.openConnection() as HttpURLConnection).apply { connectTimeout = 6000; readTimeout = 6000 }
+            val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val cur = o.getJSONObject("current")
+            val h = o.getJSONObject("hourly")
+            val ht = h.getJSONArray("time"); val htemp = h.getJSONArray("temperature_2m"); val hcode = h.getJSONArray("weather_code")
+            val hrain = h.optJSONArray("precipitation_probability")
+            // Começa na hora atual (os horários vêm no fuso local)
+            val nowKey = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH", java.util.Locale.US).format(java.util.Date())
+            var start = 0
+            for (i in 0 until ht.length()) if (ht.getString(i).startsWith(nowKey)) { start = i; break }
+            val hours = (start until minOf(start + 24, ht.length())).map { i ->
+                Forecast.Hour(ht.getString(i).substringAfter("T").take(2).toInt(), htemp.getDouble(i).roundToInt(), hcode.getInt(i), hrain?.optInt(i, 0) ?: 0)
+            }
+            val d = o.getJSONObject("daily")
+            val dt = d.getJSONArray("time")
+            val days = (0 until dt.length()).map { i ->
+                Forecast.Day(
+                    dt.getString(i), d.getJSONArray("temperature_2m_max").getDouble(i).roundToInt(),
+                    d.getJSONArray("temperature_2m_min").getDouble(i).roundToInt(), d.getJSONArray("weather_code").getInt(i),
+                    d.optJSONArray("precipitation_probability_max")?.optInt(i, 0) ?: 0,
+                )
+            }
+            val f = Forecast(
+                temp = cur.getDouble("temperature_2m").roundToInt(),
+                feels = cur.optDouble("apparent_temperature", cur.getDouble("temperature_2m")).roundToInt(),
+                humidity = cur.optInt("relative_humidity_2m", 0),
+                wind = cur.optDouble("wind_speed_10m", 0.0).roundToInt(),
+                code = cur.getInt("weather_code"),
+                sunrise = d.optJSONArray("sunrise")?.optString(0)?.substringAfter("T") ?: "",
+                sunset = d.optJSONArray("sunset")?.optString(0)?.substringAfter("T") ?: "",
+                hours = hours, days = days, time = System.currentTimeMillis(),
+            )
+            prefs.edit().putString("forecast", f.toJson().toString()).apply()
+            f
+        }.getOrNull() ?: cached
+    }
+}
+
+/** Previsão completa (widgets de clima por hora / semana / detalhes). */
+data class Forecast(
+    val temp: Int, val feels: Int, val humidity: Int, val wind: Int, val code: Int,
+    val sunrise: String, val sunset: String,
+    val hours: List<Hour>, val days: List<Day>, val time: Long,
+) {
+    data class Hour(val hour: Int, val temp: Int, val code: Int, val rain: Int)
+    data class Day(val date: String, val max: Int, val min: Int, val code: Int, val rain: Int)
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("temp", temp).put("feels", feels).put("hum", humidity).put("wind", wind).put("code", code)
+        .put("sr", sunrise).put("ss", sunset).put("time", time)
+        .put("hours", org.json.JSONArray().apply { hours.forEach { put(JSONObject().put("h", it.hour).put("t", it.temp).put("c", it.code).put("r", it.rain)) } })
+        .put("days", org.json.JSONArray().apply { days.forEach { put(JSONObject().put("d", it.date).put("x", it.max).put("n", it.min).put("c", it.code).put("r", it.rain)) } })
+
+    companion object {
+        fun emoji(code: Int) = Weather(0, 0, 0, code, 0).emoji
+        fun fromJson(o: JSONObject): Forecast {
+            val ha = o.getJSONArray("hours"); val da = o.getJSONArray("days")
+            return Forecast(
+                o.getInt("temp"), o.getInt("feels"), o.getInt("hum"), o.getInt("wind"), o.getInt("code"),
+                o.getString("sr"), o.getString("ss"),
+                (0 until ha.length()).map { ha.getJSONObject(it).let { j -> Hour(j.getInt("h"), j.getInt("t"), j.getInt("c"), j.getInt("r")) } },
+                (0 until da.length()).map { da.getJSONObject(it).let { j -> Day(j.getString("d"), j.getInt("x"), j.getInt("n"), j.getInt("c"), j.getInt("r")) } },
+                o.getLong("time"),
+            )
+        }
+    }
 }
 
 data class CalendarEvent(val id: Long, val title: String, val begin: Long, val end: Long, val allDay: Boolean, val color: Int)

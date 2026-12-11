@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -81,6 +82,10 @@ fun TodayPage(
     focusActive: Boolean,
     onToggleFocus: () -> Unit,
     onOpenApp: (AppInfo) -> Unit,
+    widgets: com.igor.frosthome.widgets.WidgetController? = null,
+    onAddWidget: () -> Unit = {},
+    onRemoveWidget: (String) -> Unit = {},
+    onMoveWidget: (String, Int) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
@@ -120,6 +125,9 @@ fun TodayPage(
                 GoogleAvatar(state.settings.googleName.ifBlank { state.settings.googleEmail }, 48.dp)
             }
         }
+
+        // Widgets escolhidos (de outros apps ou do Nimbus), no mesmo estilo de vidro da interface
+        TodayWidgets(state, widgets, onAddWidget, onRemoveWidget, onMoveWidget)
 
         // Gmail (com a conta Google conectada)
         if (state.settings.googleGmail && state.settings.googleEmail.isNotEmpty()) {
@@ -338,5 +346,125 @@ private fun CardButton(text: String, onClick: () -> Unit) {
             .background(Glass.Accent.copy(alpha = 0.35f))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp),
+    )
+}
+
+
+// ======================= Widgets na página Hoje =======================
+
+/** Widgets do Nimbus que cabem dois por linha. */
+private val TodaySmall = setOf(
+    com.igor.frosthome.data.Ids.WEATHER, com.igor.frosthome.data.Ids.BATTERY, com.igor.frosthome.data.Ids.AGENDA,
+    com.igor.frosthome.data.Ids.GREETING_SMALL, com.igor.frosthome.data.Ids.GREETING_CLEAR, com.igor.frosthome.data.Ids.YEAR,
+    com.igor.frosthome.data.Ids.REMINDERS, com.igor.frosthome.data.Ids.WEATHER_DETAILS, com.igor.frosthome.data.Ids.ANALOG,
+    com.igor.frosthome.data.Ids.MONTH, com.igor.frosthome.data.Ids.WEATHER_PILL,
+)
+
+@Composable
+private fun TodayWidgets(
+    state: LauncherState,
+    widgets: com.igor.frosthome.widgets.WidgetController?,
+    onAdd: () -> Unit,
+    onRemove: (String) -> Unit,
+    onMove: (String, Int) -> Unit,
+) {
+    val s = state.settings
+    val ids = s.todayWidgets
+    var editing by remember { mutableStateOf(false) }
+    val views = remember { HashMap<Int, android.view.View>() }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // Agrupa: widgets pequenos do Nimbus lado a lado; os outros ocupam a largura toda
+    val rows = remember(ids) {
+        val out = mutableListOf<List<String>>()
+        var pending: String? = null
+        for (id in ids) {
+            if (id in TodaySmall) {
+                if (pending == null) pending = id else { out += listOf(pending, id); pending = null }
+            } else {
+                pending?.let { out += listOf(it); pending = null }
+                out += listOf(id)
+            }
+        }
+        pending?.let { out += listOf(it) }
+        out
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalWidgetCorner provides s.widgetCorner.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            rows.forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    row.forEach { id -> androidx.compose.runtime.key(id) {
+                        val small = id in TodaySmall
+                        val pill = id == com.igor.frosthome.data.Ids.WEATHER_PILL
+                        val hostH = remember(id) {
+                            if (!com.igor.frosthome.data.Ids.isWidget(id)) 0.dp else {
+                                val info = widgets?.info(com.igor.frosthome.data.Ids.widgetId(id))
+                                val byCells = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && (info?.targetCellHeight ?: 0) > 0)
+                                    info!!.targetCellHeight * 92f else 0f
+                                val byMin = (info?.minHeight ?: 0) / density.density
+                                maxOf(byCells, byMin, 110f).coerceAtMost(420f).dp
+                            }
+                        }
+                        val h = when {
+                            com.igor.frosthome.data.Ids.isWidget(id) -> hostH
+                            pill -> 72.dp
+                            small -> 0.dp // quadrado (aspectRatio)
+                            else -> 170.dp
+                        }
+                        val shape = RoundedCornerShape(s.widgetCorner.dp)
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .let { if (small && !pill) it.aspectRatio(1f) else it.height(h) }
+                                .let {
+                                    if (com.igor.frosthome.data.Ids.isWidget(id) && s.widgetBackdrop)
+                                        it.glass(shape, strength = 1.1f).glassTint(Color(0x22101828)).clip(shape)
+                                    else it
+                                }
+                        ) {
+                            if (com.igor.frosthome.data.Ids.isWidget(id)) {
+                                if (widgets != null) WidgetCell(com.igor.frosthome.data.Ids.widgetId(id), widgets, views)
+                            } else GlassWidgetById(id, s.userName)
+                            if (editing) Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                            ) {
+                                EditDot("↑") { onMove(id, -1) }
+                                EditDot("↓") { onMove(id, 1) }
+                                EditDot("✕") { onRemove(id) }
+                            }
+                        }
+                    } }
+                    // Linha com um só widget pequeno: completa o espaço
+                    if (row.size == 1 && row[0] in TodaySmall) Spacer(Modifier.weight(1f))
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
+                GlassPill("+ Adicionar widget", onAdd)
+                if (ids.isNotEmpty()) GlassPill(if (editing) "Concluir" else "Editar") { editing = !editing }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditDot(text: String, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable(onClick = onClick),
+    ) { Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+}
+
+@Composable
+private fun GlassPill(text: String, onClick: () -> Unit) {
+    Text(
+        text, style = LabelStyle, fontSize = 14.sp,
+        modifier = Modifier
+            .glass(RoundedCornerShape(50), strength = 1.1f)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
     )
 }

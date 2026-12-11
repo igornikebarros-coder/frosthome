@@ -1,5 +1,4 @@
 package com.igor.frosthome.ui
-import androidx.compose.animation.core.animateFloat
 
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
@@ -7,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.remember
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
