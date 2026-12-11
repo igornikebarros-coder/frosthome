@@ -1208,6 +1208,10 @@ private fun SectionScope.drawer(state: LauncherState, vm: LauncherViewModel) {
         ChoiceRow("Colunas", null) { listOf(4, 5, 6).forEach { n -> Chip(s.drawerColumns == n, "$n") { vm.updateSettings { it.copy(drawerColumns = n) } } } }
         SwitchRow("Abas automáticas", "Social, Jogos, Música… pela categoria do app", s.autoTabs) { b -> vm.updateSettings { it.copy(autoTabs = b) } }
         SwitchRow("Sugestões no topo", "Apps que você mais usa e abriu por último", s.showSuggestions) { b -> vm.updateSettings { it.copy(showSuggestions = b) } }
+        ChoiceRow("Segurar e arrastar um app", if (s.drawerDragToHome) "A gaveta fecha e o app vai para a tela inicial" else "Reorganiza a gaveta; arraste até o topo para levar à tela inicial") {
+            Chip(s.drawerDragToHome, "Levar à tela inicial") { vm.updateSettings { it.copy(drawerDragToHome = true) } }
+            Chip(!s.drawerDragToHome, "Reorganizar a gaveta") { vm.updateSettings { it.copy(drawerDragToHome = false) } }
+        }
         NavRow("Ordenar de A a Z", "Desfaz a ordem personalizada") { vm.sortDrawerAlphabetically() }
         Hint("Para criar pasta: arraste um app e segure em cima de outro. Para levar à tela inicial: arraste para cima da grade.")
     }

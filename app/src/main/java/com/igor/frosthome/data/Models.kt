@@ -225,6 +225,8 @@ data class Settings(
     // Gaveta
     val autoTabs: Boolean = true,
     val showSuggestions: Boolean = true,
+    /** Segurar e arrastar um app na gaveta leva para a tela inicial (senão, reorganiza a gaveta). */
+    val drawerDragToHome: Boolean = true,
     val searchContacts: Boolean = false,
     val searchWeb: Boolean = true,
     val protectHidden: Boolean = true,

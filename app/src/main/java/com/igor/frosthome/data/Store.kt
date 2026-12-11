@@ -337,6 +337,7 @@ class Store(context: Context) {
         put("iconSwipeUp", st.iconSwipeUp)
         put("autoTabs", st.autoTabs)
         put("showSuggestions", st.showSuggestions)
+        put("drawerDragToHome", st.drawerDragToHome)
         put("searchContacts", st.searchContacts)
         put("searchWeb", st.searchWeb)
         put("protectHidden", st.protectHidden)
@@ -423,6 +424,7 @@ class Store(context: Context) {
             iconSwipeUp = o.optBoolean("iconSwipeUp", d.iconSwipeUp),
             autoTabs = o.optBoolean("autoTabs", d.autoTabs),
             showSuggestions = o.optBoolean("showSuggestions", d.showSuggestions),
+            drawerDragToHome = o.optBoolean("drawerDragToHome", d.drawerDragToHome),
             searchContacts = o.optBoolean("searchContacts", d.searchContacts),
             searchWeb = o.optBoolean("searchWeb", d.searchWeb),
             protectHidden = o.optBoolean("protectHidden", d.protectHidden),

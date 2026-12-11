@@ -69,6 +69,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -197,9 +198,13 @@ fun DrawerScreen(
     }
 
     // Arrastar da gaveta para a tela inicial: ao subir acima da grade
+    val curDragToHome by rememberUpdatedState(s.drawerDragToHome)
     val detach = remember(homeDetach) {
         object : GridDetach {
-            override fun shouldDetach(id: String, window: Offset) = Ids.isIcon(id) && window.y < gridTop - with(density) { 8.dp.toPx() }
+            // Modo "levar à tela inicial": sai assim que o dedo começa a arrastar.
+            // Modo "reorganizar": sai quando sobe até a área da busca/abas.
+            override fun shouldDetach(id: String, window: Offset) = Ids.isIcon(id) &&
+                (curDragToHome || window.y < gridTop + with(density) { 24.dp.toPx() })
             override fun onDetach(id: String, window: Offset, size: IntSize, grab: Offset) = homeDetach.onDetach(id, window, size, grab)
             override fun onMove(window: Offset) = homeDetach.onMove(window)
             override fun onDrop(window: Offset) = homeDetach.onDrop(window)
@@ -423,7 +428,7 @@ fun DrawerScreen(
                 items = items,
                 columns = cols,
                 gridState = drawerGrid,
-                reorderEnabled = selection == null && isAll,
+                reorderEnabled = selection == null && isAll && !s.drawerDragToHome,
                 modifier = gridModifier,
                 verticalSpacing = 18.dp,
                 onMove = vm::moveDrawer,
