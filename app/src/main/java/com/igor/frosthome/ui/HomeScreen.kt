@@ -598,7 +598,9 @@ private fun CellGrid(
                                 val off = ((pagerState.currentPage - virtualPage) + pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
                                 if (off != 0f) {
                                     val lag = 0.10f + 0.30f * ((item.y + item.h / 2f) / rows)
-                                    translationX = off * lag * pageW
+                                    // Atraso máximo no meio da troca e zero quando a página para: antes, parado
+                                    // numa página vizinha (ex.: Hoje), os ícones de baixo "vazavam" pela borda
+                                    translationX = 2f * off * (1f - kotlin.math.abs(off)) * lag * pageW
                                     sc *= 1f - 0.08f * kotlin.math.abs(off)
                                 }
                             }
