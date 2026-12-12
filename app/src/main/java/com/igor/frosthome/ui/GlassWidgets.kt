@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -698,7 +699,11 @@ fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, only: Set<S
     }
     val order = listOf("Clima", "Saudação", "Relógio e datas", "Ferramentas", "Pessoas e fotos", "Busca")
     val byCat = gallery.groupBy { cat(it.id) }
-    order.filter { byCat.containsKey(it) }.forEach { c ->
+    val cats = order.filter { byCat.containsKey(it) }
+    // Lista com rolagem e altura limitada: antes as fileiras eram espremidas e se sobrepunham
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
+    items(cats.size) { ci ->
+        val c = cats[ci]
         val list = byCat.getValue(c)
         Text(
             c.uppercase(), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
@@ -730,6 +735,7 @@ fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, only: Set<S
                 }
             }
         }
+    }
     }
     Spacer(Modifier.height(10.dp))
 }

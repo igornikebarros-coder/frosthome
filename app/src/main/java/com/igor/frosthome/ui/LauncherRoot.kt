@@ -1107,8 +1107,36 @@ fun LauncherRoot(
                     vm.addToFolder(fid, sh.appKeys); selection = null; sheet = null
                 }
                 is Sheet.Widgets -> {
-                    if (sh.today) {
-                        SheetTitle("Adicionar à página Hoje")
+                    // Duas abas: widgets do Nimbus e widgets dos outros apps (antes ficava tudo
+                    // numa coluna só e a lista dos outros apps sumia lá embaixo)
+                    var wtab by remember { mutableIntStateOf(0) }
+                    SheetTitle(
+                        when {
+                            sh.today -> "Adicionar à página Hoje"
+                            sh.stackTarget != null -> "Adicionar à pilha"
+                            else -> "Adicionar widget"
+                        }
+                    )
+                    Row(
+                        Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("Do Nimbus", "De outros apps").forEachIndexed { i, label ->
+                            val sel = wtab == i
+                            Text(
+                                label, color = if (sel) Color.Black else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (sel) Color.White else Color.White.copy(alpha = 0.14f))
+                                    .clickable { wtab = i }
+                                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    if (wtab == 1) {
+                        WidgetPickerContent(widgets, showTitle = false) { info -> vm.stackTarget = sh.stackTarget; vm.todayTarget = sh.today; sheet = null; onAddWidget(info) }
+                    } else if (sh.today) {
                         NimbusWidgetGallery(
                             s.userName, s.clock24h, s.homeColumns,
                             only = GlassWidgetIds - Ids.GOOGLE_BAR,
@@ -1116,14 +1144,12 @@ fun LauncherRoot(
                     } else if (sh.stackTarget == null) {
                         NimbusWidgetGallery(s.userName, s.clock24h, s.homeColumns) { id, w, h -> sheet = null; vm.addToHome(id, w, h) }
                     } else {
-                        SheetTitle("Adicionar à pilha")
                         val target = sh.stackTarget
                         NimbusWidgetGallery(s.userName, s.clock24h, s.homeColumns, only = Ids.STACKABLE.toSet()) { id, _, _ ->
                             sheet = null
                             Ids.glassCode(id)?.let { vm.addToStack(target, it) }
                         }
                     }
-                    WidgetPickerContent(widgets) { info -> vm.stackTarget = sh.stackTarget; vm.todayTarget = sh.today; sheet = null; onAddWidget(info) }
                 }
                 Sheet.Hidden -> HiddenAppsContent(state, vm, onLaunch = { launchApp(it, Rect()) }, onClose = { sheet = null })
                 is Sheet.TabEditor -> TabEditorContent(sh.tab, state, vm, onDone = { sheet = null })

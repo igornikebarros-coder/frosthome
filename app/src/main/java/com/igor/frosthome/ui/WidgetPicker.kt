@@ -119,7 +119,7 @@ private fun loadPreview(context: Context, item: WidgetItem): ImageBitmap? {
 
 /** Todos os widgets de todos os apps, carregados em segundo plano (sem travar). */
 @Composable
-fun WidgetPickerContent(widgets: WidgetController, onPick: (AppWidgetProviderInfo) -> Unit) {
+fun WidgetPickerContent(widgets: WidgetController, showTitle: Boolean = true, onPick: (AppWidgetProviderInfo) -> Unit) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     val groups by produceState<List<WidgetGroup>?>(null) {
@@ -136,7 +136,7 @@ fun WidgetPickerContent(widgets: WidgetController, onPick: (AppWidgetProviderInf
         }
     }
 
-    SheetTitle("Adicionar widget")
+    if (showTitle) SheetTitle("Adicionar widget")
     groups?.let { g ->
         Text(
             "${g.sumOf { it.items.size }} widgets de ${g.size} apps",
