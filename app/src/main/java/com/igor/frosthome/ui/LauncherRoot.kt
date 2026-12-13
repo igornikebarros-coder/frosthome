@@ -990,7 +990,7 @@ fun LauncherRoot(
                             onResize = { id, sz -> vm.setTodaySize(id, sz) },
                             onAddSection = { k -> vm.addTodayWidget(k) },
                             onRemoveWidget = { id ->
-                                vm.checkpoint(if (id.startsWith("t:")) "Seção removida" else "Widget removido").forEach { widgets.delete(it) }
+                                vm.checkpoint(when { id.startsWith("t:") -> "Seção removida"; id.startsWith("a:") -> "App removido"; else -> "Widget removido" }).forEach { widgets.delete(it) }
                                 if (Ids.isWidget(id)) vm.deleteHostLater(Ids.widgetId(id))
                                 vm.removeTodayWidget(id)
                             },

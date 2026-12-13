@@ -361,7 +361,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addTodayWidget(id: String) = updateSettings { it.copy(todayWidgets = it.todayWidgets + id) }
     fun removeTodayWidget(id: String) = updateSettings { it.copy(todayWidgets = it.todayWidgets - id) }
-    fun setTodaySize(id: String, size: Int) = updateSettings { it.copy(todaySizes = it.todaySizes + (id to size.coerceIn(1, 3))) }
+    fun setTodaySize(id: String, size: Int) = updateSettings { it.copy(todaySizes = it.todaySizes + (id to size.coerceIn(1, 4))) }
     fun moveTodayWidget(id: String, delta: Int) = updateSettings { s ->
         val l = s.todayWidgets.toMutableList()
         val i = l.indexOf(id)

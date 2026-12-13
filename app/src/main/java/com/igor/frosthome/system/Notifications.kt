@@ -26,6 +26,8 @@ data class RecentNotification(
     val text: String,
     val time: Long,
     val intent: PendingIntent?,
+    val user: android.os.UserHandle,
+    val isSecret: Boolean,
 )
 
 /** Estado das notificações compartilhado entre o serviço e a interface. */
@@ -192,6 +194,8 @@ class NotificationCounter : NotificationListenerService() {
                 text = (ex?.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex?.getCharSequence(Notification.EXTRA_TEXT))?.toString() ?: "",
                 time = sbn.postTime,
                 intent = sbn.notification.contentIntent,
+                user = sbn.user,
+                isSecret = sbn.notification.visibility == Notification.VISIBILITY_SECRET,
             )
         }
         activeKeys = keys

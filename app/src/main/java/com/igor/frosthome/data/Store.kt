@@ -473,7 +473,7 @@ class Store(context: Context) {
                 if (o.optBoolean("todayV2", false)) old
                 else listOf("t:summary") + old + TodayDefaults.drop(1)
             },
-            todaySizes = o.optJSONObject("todaySizes")?.let { j -> j.keys().asSequence().associateWith { j.optInt(it, 2).coerceIn(1, 3) } } ?: emptyMap(),
+            todaySizes = o.optJSONObject("todaySizes")?.let { j -> j.keys().asSequence().associateWith { j.optInt(it, 2).coerceIn(1, 4) } } ?: emptyMap(),
             autoBackup = o.optBoolean("autoBackup", d.autoBackup),
             backupUri = o.optString("backupUri", d.backupUri),
             googleEmail = o.optString("googleEmail", d.googleEmail),

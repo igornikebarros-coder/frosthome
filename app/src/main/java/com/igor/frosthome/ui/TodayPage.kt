@@ -1,13 +1,17 @@
 package com.igor.frosthome.ui
 
+import androidx.compose.animation.core.animateFloat
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.border
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.foundation.layout.heightIn
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -357,7 +361,8 @@ fun TodayPage(
                 }
 
                 }
-                else -> TodayWidgetContent(id, size, state, widgets)
+                else -> if (id.startsWith("a:")) TodayAppCard(id.removePrefix("a:").let { key -> state.apps[key]?.takeUnless { key in state.hidden || key in state.settings.privateApps } }, size, onOpenApp)
+                else TodayWidgetContent(id, size, state, widgets)
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -439,6 +444,7 @@ fun TodayWidgetContent(id: String, size: Int, state: LauncherState, widgets: com
     val isHost = com.igor.frosthome.data.Ids.isWidget(id)
     val pill = id == com.igor.frosthome.data.Ids.WEATHER_PILL
     val tall = size >= 3
+    val half = size == 1 || size == 4
     val h = when {
         isHost -> hostHeight(id, widgets) * (if (tall) 1.6f else 1f)
         pill -> 72.dp
@@ -450,7 +456,8 @@ fun TodayWidgetContent(id: String, size: Int, state: LauncherState, widgets: com
         Box(
             Modifier
                 .fillMaxWidth()
-                .let { if (size == 1 && !pill && !isHost) it.aspectRatio(if (tall) 0.75f else 1f) else it.height(h) }
+                .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 380f))
+                .let { if (half && !pill && !isHost) it.aspectRatio(if (tall) 0.75f else 1f) else it.height(h) }
                 .let { if (isHost && s.widgetBackdrop) it.glass(shape, strength = 1.1f).glassTint(Color(0x22101828)).clip(shape) else it }
         ) {
             if (isHost) {
@@ -460,10 +467,27 @@ fun TodayWidgetContent(id: String, size: Int, state: LauncherState, widgets: com
     }
 }
 
+/** Meia largura (1 normal, 4 alto). */
+private fun isHalf(size: Int) = size == 1 || size == 4
+
+/** Estado de animação de cada item (fica fora das linhas para sobreviver quando o item muda de linha). */
+private class ItemAnim {
+    val w = androidx.compose.animation.core.Animatable(-1f)
+    val minH = androidx.compose.animation.core.Animatable(0f)
+    var target = -1f
+    // Valores do gesto da setinha (fora da composição para não zerar a cada recomposição)
+    var startW = 0f
+    var startH = 0f
+    var preview = 0
+}
+
+private val SizeSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.78f, stiffness = 380f)
+
 /**
- * Página Hoje editável: as seções e os widgets numa lista só. No modo de edição (segure a página
- * ou toque em "Editar"), cada item ganha uma alça para arrastar e mudar de lugar, um × para tirar
- * e uma setinha no canto para mudar o tamanho (meia largura, largura toda ou alto).
+ * Página Hoje editável: as seções, os widgets e os apps numa lista só. No modo de edição (segure a
+ * página ou toque em "Editar"), cada item ganha uma alça para mudar de lugar, um × para tirar e uma
+ * setinha para mudar o tamanho. O item acompanha o dedo enquanto você puxa a setinha e, ao soltar,
+ * assenta com mola no tamanho mais próximo (meia largura, largura toda, alto).
  */
 @Composable
 private fun TodayLayout(
@@ -485,7 +509,7 @@ private fun TodayLayout(
         val out = mutableListOf<List<String>>()
         var pending: String? = null
         for (id in ids) {
-            if (sizeOf(id) == 1) {
+            if (isHalf(sizeOf(id))) {
                 if (pending == null) pending = id else { out += listOf(pending, id); pending = null }
             } else {
                 pending?.let { out += listOf(it); pending = null }
@@ -495,58 +519,122 @@ private fun TodayLayout(
         pending?.let { out += listOf(it) }
         out
     }
+    val heights = remember { HashMap<String, Float>() }
     val centers = remember { HashMap<String, androidx.compose.ui.geometry.Offset>() }
+    val anims = remember { HashMap<String, ItemAnim>() }
     var dragging by remember { mutableStateOf<String?>(null) }
     var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var resizing by remember { mutableStateOf<String?>(null) }
+    var fullW by remember { mutableFloatStateOf(0f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val gap = with(density) { 12.dp.toPx() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var adding by remember { mutableStateOf(false) }
+    var pickingApp by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.onGloballyPositioned { fullW = it.size.width.toFloat() },
+    ) {
         rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().zIndex(if (row.any { it == dragging }) 1f else 0f)) {
-                row.forEach { id ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().zIndex(if (row.any { it == dragging || it == resizing }) 1f else 0f)) {
+                row.forEachIndexed { col, id ->
                     androidx.compose.runtime.key(id) {
+                        val size = sizeOf(id)
+                        val anim = anims.getOrPut(id) { ItemAnim() }
+                        val halfW = (fullW - gap) / 2f
+                        val target = if (fullW <= 0f) -1f else if (isHalf(size)) halfW else fullW
+                        // Muda de tamanho com mola (inclusive ao assentar depois de soltar a setinha)
+                        androidx.compose.runtime.LaunchedEffect(target) {
+                            anim.target = target
+                            if (target < 0f || resizing == id) return@LaunchedEffect
+                            if (anim.w.value < 0f) anim.w.snapTo(target) else anim.w.animateTo(target, SizeSpring)
+                        }
+                        // Item na metade direita cresce para a esquerda (a setinha fica do lado de dentro)
+                        val anchorEnd = isHalf(size) && col == 1
                         val isDragging = dragging == id
+                        val lifted = isDragging || resizing == id
                         Box(
                             Modifier
                                 .weight(1f)
-                                .then(if (sizeOf(id) == 3) Modifier.heightIn(min = 210.dp) else Modifier)
-                                .onGloballyPositioned { c ->
-                                    if (dragging != id) centers[id] = c.positionInRoot() +
-                                        androidx.compose.ui.geometry.Offset(c.size.width / 2f, c.size.height / 2f)
-                                }
-                                .zIndex(if (isDragging) 1f else 0f)
+                                .zIndex(if (lifted || anim.w.isRunning) 1f else 0f)
                                 .graphicsLayer {
                                     translationX = if (isDragging) drag.x else 0f
                                     translationY = if (isDragging) drag.y else 0f
-                                    val sc = if (isDragging) 1.03f else if (editing) 0.97f else 1f
+                                    val sc = if (isDragging) 1.03f else if (editing && resizing != id) 0.97f else 1f
                                     scaleX = sc; scaleY = sc
                                 }
+                                .layout { m, c ->
+                                    val cw = anim.w.value.let { if (it < 0f) c.maxWidth else it.toInt().coerceAtLeast(1) }
+                                    val tallHeight = if (size >= 3 && resizing != id) 200.dp.roundToPx() else 0
+                                    val mh = maxOf(tallHeight, anim.minH.value.toInt()).coerceIn(0, 2400)
+                                    val p = m.measure(androidx.compose.ui.unit.Constraints(minWidth = cw, maxWidth = cw, minHeight = mh))
+                                    layout(c.maxWidth, p.height) { p.place(if (anchorEnd) c.maxWidth - cw else 0, 0) }
+                                }
+                                .onGloballyPositioned { c ->
+                                    heights[id] = c.size.height.toFloat()
+                                    if (!lifted) centers[id] = c.positionInRoot() +
+                                        androidx.compose.ui.geometry.Offset(c.size.width / 2f, c.size.height / 2f)
+                                }
                         ) {
-                            render(id, sizeOf(id))
-                            if (editing) EditOverlay(
-                                onRemove = { onRemove(id) },
-                                onDragStart = { dragging = id; drag = androidx.compose.ui.geometry.Offset.Zero },
-                                onDrag = { delta -> drag += delta },
-                                onDragEnd = { commit ->
-                                    val from = ids.indexOf(id)
-                                    if (commit && from >= 0) centers[id]?.let { origin ->
-                                        val drop = origin + drag
-                                        val target = ids.indices.minByOrNull { ix ->
-                                            centers[ids[ix]]?.let { (it - drop).getDistanceSquared() } ?: Float.MAX_VALUE
-                                        } ?: from
-                                        if (target != from) onMove(id, target - from)
-                                    }
-                                    dragging = null
-                                    drag = androidx.compose.ui.geometry.Offset.Zero
-                                },
-                                size = sizeOf(id),
-                                onResize = { onResize(id, it) },
-                            )
+                            render(id, size)
+                            if (editing) {
+                                fun previewSize(width: Float, height: Float): Int {
+                                    val half = width < fullW * 0.75f
+                                    val tall = height > anim.startH * 1.3f || (size >= 3 && height > anim.startH * 0.8f)
+                                    return when { half && tall -> 4; half -> 1; tall -> 3; else -> 2 }
+                                }
+                                EditOverlay(
+                                    onRemove = { onRemove(id) },
+                                    onDragStart = { dragging = id; drag = androidx.compose.ui.geometry.Offset.Zero },
+                                    onDrag = { amount -> drag += amount },
+                                    onDragEnd = { commit ->
+                                        val from = ids.indexOf(id)
+                                        if (commit && from >= 0) centers[id]?.let { origin ->
+                                            val drop = origin + drag
+                                            val targetIndex = ids.indices.minByOrNull { ix ->
+                                                centers[ids[ix]]?.let { (it - drop).getDistanceSquared() } ?: Float.MAX_VALUE
+                                            } ?: from
+                                            if (targetIndex != from) onMove(id, targetIndex - from)
+                                        }
+                                        dragging = null
+                                        drag = androidx.compose.ui.geometry.Offset.Zero
+                                    },
+                                    anchorEnd = anchorEnd,
+                                    onResizeStart = {
+                                        if (fullW <= gap) return@EditOverlay
+                                        resizing = id
+                                        anim.startW = anim.w.value.takeIf { it > 0f } ?: target
+                                        anim.startH = heights[id] ?: 0f
+                                        anim.preview = size
+                                        scope.launch { anim.w.stop(); anim.minH.snapTo(anim.startH) }
+                                    },
+                                    onResize = { dx, dy ->
+                                        if (resizing != id || fullW <= gap) return@EditOverlay
+                                        val grow = if (anchorEnd) -dx else dx
+                                        val width = (anim.startW + grow).coerceIn(halfW * 0.85f, fullW)
+                                        val height = (anim.startH + dy).coerceIn(anim.startH * 0.6f, anim.startH * 2.2f + 1f)
+                                        scope.launch { anim.w.snapTo(width); anim.minH.snapTo(height) }
+                                        val p2 = previewSize(width, height)
+                                        if (p2 != anim.preview) { anim.preview = p2; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+                                    },
+                                    onResizeEnd = { commit ->
+                                        if (resizing != id) return@EditOverlay
+                                        val newSize = if (commit) anim.preview else size
+                                        resizing = null
+                                        scope.launch { anim.minH.animateTo(0f, SizeSpring) }
+                                        if (newSize != size) onResize(id, newSize)
+                                        // Mesma largura: volta com mola para o lugar
+                                        if (isHalf(newSize) == isHalf(size) && anim.target > 0f) scope.launch { anim.w.animateTo(anim.target, SizeSpring) }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
                 // Linha com um só item de meia largura: completa o espaço
-                if (row.size == 1 && sizeOf(row[0]) == 1) Spacer(Modifier.weight(1f))
+                if (row.size == 1 && isHalf(sizeOf(row[0]))) Spacer(Modifier.weight(1f))
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
@@ -565,25 +653,164 @@ private fun TodayLayout(
             title = { Text("Adicionar à página Hoje") },
             text = {
                 Column {
-                    hidden.forEach { (k, label) ->
-                        Text(
-                            label, fontSize = 16.sp,
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onAddSection(k); adding = false }.padding(vertical = 12.dp, horizontal = 4.dp),
-                        )
+                    AddRow("App ao vivo", "Notificações de um app, atualizando sozinhas") { adding = false; pickingApp = true }
+                    AddRow("Widget", "Do Nimbus ou de outros apps") { adding = false; onAdd() }
+                    if (hidden.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("SEÇÕES", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.padding(horizontal = 4.dp))
                     }
-                    if (hidden.isEmpty()) Text("Todas as seções já estão na página.", fontSize = 14.sp)
+                    hidden.forEach { (k, label) -> AddRow(label, null) { onAddSection(k); adding = false } }
                 }
             },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { adding = false; onAdd() }) { Text("Widget…") } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { adding = false }) { Text("Fechar") } },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { adding = false }) { Text("Fechar") } },
         )
+    }
+    if (pickingApp) TodayAppPicker(state, exclude = ids.toSet(), onDismiss = { pickingApp = false }) { key ->
+        pickingApp = false
+        onAddSection("a:$key")
+    }
+}
+
+@Composable
+private fun AddRow(title: String, subtitle: String?, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp)
+    ) {
+        Text(title, fontSize = 16.sp)
+        if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Escolher um app para acompanhar na página Hoje. Apps com notificações recentes aparecem primeiro. */
+@Composable
+private fun TodayAppPicker(state: LauncherState, exclude: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val activeNotifications by NotificationHub.recent.collectAsState()
+    var q by remember { mutableStateOf("") }
+    val active = remember(activeNotifications) { activeNotifications.filterNot { it.isSecret }.groupingBy { it.packageName to it.user }.eachCount() }
+    val shown = remember(state.apps, q, active) {
+        state.apps.values
+            .filter { it.key !in state.hidden && it.key !in state.settings.privateApps && "a:${it.key}" !in exclude && (q.isBlank() || it.label.contains(q, true)) }
+            .sortedWith(compareByDescending<AppInfo> { active[it.packageName to it.user] ?: 0 }.thenBy { it.label.lowercase() })
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Acompanhar qual app?") },
+        text = {
+            Column {
+                androidx.compose.material3.OutlinedTextField(value = q, onValueChange = { q = it }, singleLine = true, label = { Text("Buscar") }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                    items(shown.size, key = { shown[it].key }) { idx ->
+                        val app = shown[idx]
+                        val n = active[app.packageName to app.user] ?: 0
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(app.key) }.padding(vertical = 6.dp),
+                        ) {
+                            Image(app.icon, null, Modifier.size(32.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(app.label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (n > 0) Text("$n recentes", fontSize = 12.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+/** "agora", "5 min", "2 h", "ontem"… */
+private fun ago(time: Long, now: Long): String {
+    val m = ((now - time) / 60_000).coerceAtLeast(0)
+    return when {
+        m < 1 -> "agora"
+        m < 60 -> "$m min"
+        m < 24 * 60 -> "${m / 60} h"
+        m < 48 * 60 -> "ontem"
+        else -> "${m / (24 * 60)} d"
     }
 }
 
 /**
- * Controles do modo de edição por cima de cada item: alça para arrastar (canto de cima, à esquerda),
- * × para tirar (canto de cima, à direita) e uma setinha no canto de baixo para mudar o tamanho:
- * arrastar para a esquerda deixa em meia largura, para a direita em largura toda, para baixo fica alto.
+ * Cartão de um app na página Hoje: mostra as últimas notificações dele e vai atualizando na hora em
+ * que chegam (bom para apps de notícias, placar, entregas). Tocar numa notícia abre direto nela;
+ * tocar no cabeçalho abre o app. Meia largura mostra a última; largura toda, 3; alto, 6.
+ */
+@Composable
+fun TodayAppCard(app: AppInfo?, size: Int, onOpenApp: (AppInfo) -> Unit) {
+    val context = LocalContext.current
+    val activeNotifications by NotificationHub.recent.collectAsState()
+    val connected by NotificationHub.counts.collectAsState()
+    val items = remember(activeNotifications, app) { if (app == null) emptyList() else activeNotifications.filter { !it.isSecret && it.packageName == app.packageName && it.user == app.user } }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); now = System.currentTimeMillis() } }
+    val limit = when (size) { 1 -> 1; 4 -> 3; 3 -> 6; else -> 3 }
+    val hasAccess = remember(connected) { androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName) }
+    // Ponto "ao vivo" pulsando
+    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "live").animateFloat(
+        0.35f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse",
+    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .animateContentSize(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 400f))
+            .glass(RoundedCornerShape(26.dp), strength = 1.1f)
+            .glassTint(Color(0x22101828))
+            .padding(14.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = app != null) { app?.let(onOpenApp) },
+        ) {
+            if (app != null) Image(app.icon, null, Modifier.size(24.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                (app?.label ?: "App removido").uppercase(), color = Color.White.copy(alpha = 0.75f), fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            if (hasAccess) Box(Modifier.size(7.dp).graphicsLayer { alpha = pulse }.clip(CircleShape).background(Color(0xFFFF5A5F)))
+        }
+        Spacer(Modifier.height(8.dp))
+        when {
+            !hasAccess -> Text("Libere o acesso às notificações para acompanhar este app.", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+            items.isEmpty() -> Text("Novidades aparecem aqui assim que o app avisar.", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+            else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items.take(limit).forEach { n ->
+                    androidx.compose.runtime.key(n.key) {
+                        // Entrada suave de cada novidade
+                        val appear = remember { androidx.compose.animation.core.Animatable(0f) }
+                        androidx.compose.runtime.LaunchedEffect(Unit) { appear.animateTo(1f, androidx.compose.animation.core.tween(350)) }
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { alpha = appear.value; translationY = (1f - appear.value) * 24f }
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { if (!NotificationHub.open(context, n)) app?.let(onOpenApp) },
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    n.title.ifBlank { n.text }, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                                    maxLines = if (isHalf(size)) 3 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(ago(n.time, now), color = Color.White.copy(alpha = 0.55f), fontSize = 11.sp)
+                            }
+                            if (n.title.isNotBlank() && n.text.isNotBlank() && !isHalf(size)) Text(
+                                n.text, color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp,
+                                maxLines = if (size == 3) 3 else 2, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Controles do modo de edição por cima de cada item: alça para arrastar (em cima, à esquerda),
+ * × para tirar (em cima, à direita) e uma setinha embaixo para mudar o tamanho puxando.
  */
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.EditOverlay(
@@ -591,12 +818,15 @@ private fun androidx.compose.foundation.layout.BoxScope.EditOverlay(
     onDragStart: () -> Unit,
     onDrag: (androidx.compose.ui.geometry.Offset) -> Unit,
     onDragEnd: (Boolean) -> Unit,
-    size: Int,
-    onResize: (Int) -> Unit,
+    anchorEnd: Boolean,
+    onResizeStart: () -> Unit,
+    onResize: (Float, Float) -> Unit,
+    onResizeEnd: (Boolean) -> Unit,
 ) {
-    val latestDragEnd by androidx.compose.runtime.rememberUpdatedState(onDragEnd)
-    val curSize by androidx.compose.runtime.rememberUpdatedState(size)
-    val curResize by androidx.compose.runtime.rememberUpdatedState(onResize)
+    val dragEnd by androidx.compose.runtime.rememberUpdatedState(onDragEnd)
+    val start by androidx.compose.runtime.rememberUpdatedState(onResizeStart)
+    val move by androidx.compose.runtime.rememberUpdatedState(onResize)
+    val end by androidx.compose.runtime.rememberUpdatedState(onResizeEnd)
     // Contorno leve indicando que está editando
     Box(Modifier.matchParentSize().border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(26.dp)))
     // Alça (arrastar para cima/baixo)
@@ -611,8 +841,8 @@ private fun androidx.compose.foundation.layout.BoxScope.EditOverlay(
             .pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = { onDragStart() },
-                    onDragEnd = { latestDragEnd(true) },
-                    onDragCancel = { latestDragEnd(false) },
+                    onDragEnd = { dragEnd(true) },
+                    onDragCancel = { dragEnd(false) },
                 ) { change, amount -> change.consume(); onDrag(amount) }
             },
     ) {
@@ -635,32 +865,30 @@ private fun androidx.compose.foundation.layout.BoxScope.EditOverlay(
             .background(Color.Black.copy(alpha = 0.45f))
             .clickable(onClick = onRemove),
     ) { Text("✕", color = Color.White, fontSize = 13.sp) }
-    // Setinha de tamanho
+    // Setinha de tamanho: o item segue o dedo enquanto puxa
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .align(Alignment.BottomEnd)
+            .align(if (anchorEnd) Alignment.BottomStart else Alignment.BottomEnd)
             .padding(6.dp)
             .size(34.dp)
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.45f))
             .pointerInput(Unit) {
                 var acc = androidx.compose.ui.geometry.Offset.Zero
-                val step = 36.dp.toPx()
-                detectDragGestures(onDragStart = { acc = androidx.compose.ui.geometry.Offset.Zero }) { change, amount ->
+                detectDragGestures(
+                    onDragStart = { acc = androidx.compose.ui.geometry.Offset.Zero; start() },
+                    onDragEnd = { end(true) },
+                    onDragCancel = { end(false) },
+                ) { change, amount ->
                     change.consume()
                     acc += amount
-                    when {
-                        acc.x < -step && curSize != 1 -> { curResize(1); acc = androidx.compose.ui.geometry.Offset.Zero }
-                        acc.x > step && curSize == 1 -> { curResize(2); acc = androidx.compose.ui.geometry.Offset.Zero }
-                        acc.y > step && curSize != 3 -> { curResize(3); acc = androidx.compose.ui.geometry.Offset.Zero }
-                        acc.y < -step && curSize == 3 -> { curResize(2); acc = androidx.compose.ui.geometry.Offset.Zero }
-                    }
+                    move(acc.x, acc.y)
                 }
             },
     ) {
-        // Seta diagonal (↘)
-        androidx.compose.foundation.Canvas(Modifier.size(14.dp)) {
+        // Seta diagonal (↘, ou ↙ do lado esquerdo)
+        androidx.compose.foundation.Canvas(Modifier.size(14.dp).graphicsLayer { scaleX = if (anchorEnd) -1f else 1f }) {
             val w = this.size.width
             val st = 2.dp.toPx()
             val c = androidx.compose.ui.graphics.StrokeCap.Round
