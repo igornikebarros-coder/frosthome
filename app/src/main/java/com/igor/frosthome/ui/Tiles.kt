@@ -238,7 +238,12 @@ fun Badge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier, iconSize
     ) {
         val bc = BadgeLook.color
         val glassy = bc == com.igor.frosthome.data.BadgeColor.Glass
-        val fill = if (bc == com.igor.frosthome.data.BadgeColor.Theme) Glass.Accent else Color(bc.argb)
+        // "Vidro": vidro escuro com borda clara (o branco translúcido de antes sumia no papel de parede)
+        val fill = when (bc) {
+            com.igor.frosthome.data.BadgeColor.Theme -> Glass.Accent
+            com.igor.frosthome.data.BadgeColor.Glass -> Color(0xD91A1F2B)
+            else -> Color(bc.argb)
+        }
         val textColor = when {
             glassy -> Color.White
             bc == com.igor.frosthome.data.BadgeColor.Theme -> Color.Black
@@ -267,7 +272,7 @@ fun Badge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier, iconSize
             ).value
         } else 1f
         val bumpMod = Modifier.graphicsLayer { val v = bump.value * pulse; scaleX = v; scaleY = v }
-        val rim = Color.White.copy(alpha = if (glassy) 0.7f else 1f)
+        val rim = Color.White.copy(alpha = if (glassy) 0.85f else 1f)
         when (style) {
             BadgeStyle.Dot -> Box(
                 bumpMod
@@ -298,8 +303,11 @@ fun Badge(count: Int, style: BadgeStyle, modifier: Modifier = Modifier, iconSize
             else -> Text(
                 if (count > 99) "99+" else "$count",
                 color = textColor,
-                fontSize = (11f * sc).sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = (11.5f * sc).sp,
+                fontWeight = FontWeight.ExtraBold,
+                style = androidx.compose.ui.text.TextStyle(
+                    shadow = if (textColor == Color.White) androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.45f), blurRadius = 3f) else null,
+                ),
                 textAlign = TextAlign.Center,
                 modifier = bumpMod
                     .defaultMinSize(minWidth = 19.dp * sc)

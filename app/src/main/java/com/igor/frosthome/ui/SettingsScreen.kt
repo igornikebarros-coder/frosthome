@@ -105,6 +105,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -200,6 +201,8 @@ private enum class Page(val title: String) {
 @Composable
 fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> Unit) {
     var page by remember { mutableStateOf(Page.Hub) }
+    // Posição da rolagem de cada página: ao voltar, a página continua onde você estava
+    val pageLists = remember { mutableMapOf<Page, androidx.compose.foundation.lazy.LazyListState>() }
     /** Grupo para destacar ao abrir a página (vindo da busca). */
     var highlight by remember { mutableStateOf<String?>(null) }
     BackHandler {
@@ -236,9 +239,11 @@ fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> U
                 label = "settings",
             ) { p ->
                 val back = { highlight = null; page = if (p == Page.IconPacks) Page.Icons else Page.Hub }
+                CompositionLocalProvider(LocalPageList provides pageLists.getOrPut(p) { androidx.compose.foundation.lazy.LazyListState() }) {
                 val hl = highlight
                 when (p) {
-                    Page.Hub -> HubPage(state, vm, onBack = onClose, onOpen = { pg, g -> highlight = g; page = pg })
+                    // Entrar numa página pelo início começa do topo; voltar dela mantém o Início onde estava
+                    Page.Hub -> HubPage(state, vm, onBack = onClose, onOpen = { pg, g -> highlight = g; pageLists.remove(pg); page = pg })
                     Page.Appearance -> SubPage(p.title, back, hl) { appearance(state, vm) }
                     Page.Themes -> SubPage(p.title, back, hl) { themes(state, vm) }
                     Page.Wallpaper -> SubPage(p.title, back, hl) { wallpaper(state, vm) }
@@ -257,6 +262,7 @@ fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> U
                     Page.Routines -> SubPage(p.title, back, hl) { routines(state, vm) }
                     Page.Google -> SubPage(p.title, back, hl) { google(state, vm) }
                     Page.System -> SubPage(p.title, back, hl) { system(state, vm) }
+                }
                 }
             }
         }
@@ -284,7 +290,7 @@ private class SectionScope(val highlight: String? = null) {
 private fun SubPage(title: String, onBack: () -> Unit, highlight: String? = null, build: SectionScope.() -> Unit) {
     val scope = SectionScope(highlight).apply(build)
     val intro = PageIntros[title]
-    val listState = rememberLazyListState()
+    val listState = LocalPageList.current ?: rememberLazyListState()
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemScrollOffset + listState.firstVisibleItemIndex * 100000 }.collect { Backdrop.bump() }
     }
@@ -481,7 +487,7 @@ private fun HubPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> U
                 .take(30)
         }
     }
-    val listState = rememberLazyListState()
+    val listState = LocalPageList.current ?: rememberLazyListState()
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemScrollOffset + listState.firstVisibleItemIndex * 100000 }.collect { Backdrop.bump() }
     }
@@ -1077,6 +1083,9 @@ private fun ThemeModePicker(s: Settings, vm: LauncherViewModel) {
     }
 }
 
+/** Rolagem guardada da página atual dos Ajustes. */
+private val LocalPageList = androidx.compose.runtime.compositionLocalOf<androidx.compose.foundation.lazy.LazyListState?> { null }
+
 /** Descrição no topo de cada página dos Ajustes. */
 private class Intro(val icon: ImageVector, val color: Color, val text: String)
 
@@ -1586,11 +1595,15 @@ private fun SectionScope.folders(state: LauncherState, vm: LauncherViewModel) {
         ChoiceRow("Fundo", null) {
             com.igor.frosthome.data.FolderBg.entries.forEach { b -> Chip(s.folderBg == b, b.label) { vm.updateSettings { it.copy(folderBg = b) } } }
         }
-        ChoiceRow("Como mostrar os apps", null) {
-            FolderStyle.entries.forEach { st -> Chip(s.defaultFolderStyle == st, st.label) { vm.updateSettings { it.copy(defaultFolderStyle = st) } } }
-        }
-        NavRow("Usar esse jeito em todas as pastas", "\"${s.defaultFolderStyle.label}\" nas pastas que já existem") {
-            state.folders.values.forEach { f -> vm.setFolderStyle(f.id, s.defaultFolderStyle) }
+        // Muda na hora em todas as pastas (e vale para as novas). Para uma pasta diferente das outras:
+        // abra a pasta e troque o jeito só nela.
+        ChoiceRow("Como mostrar os apps", "Muda em todas as pastas. Para mudar só uma, abra a pasta e troque lá.") {
+            FolderStyle.entries.forEach { st ->
+                Chip(s.defaultFolderStyle == st, st.label) {
+                    vm.updateSettings { it.copy(defaultFolderStyle = st) }
+                    state.folders.values.forEach { f -> vm.setFolderStyle(f.id, st) }
+                }
+            }
         }
         ChoiceRow("Nome embaixo", null) {
             com.igor.frosthome.data.FolderNames.entries.forEach { f -> Chip(s.folderNames == f, f.label) { vm.updateSettings { it.copy(folderNames = f) } } }
@@ -1608,16 +1621,19 @@ private fun SectionScope.folders(state: LauncherState, vm: LauncherViewModel) {
         SliderRow("Largura", "${s.folderWidthPct}%", s.folderWidthPct.toFloat(), 60f..100f) { v -> vm.updateSettings { it.copy(folderWidthPct = v.roundToInt()) } }
         SliderRow("Altura máxima", "${s.folderHeightPct}% da tela", s.folderHeightPct.toFloat(), 30f..85f) { v -> vm.updateSettings { it.copy(folderHeightPct = v.roundToInt()) } }
     }
-    group("Novas pastas") {
+    group("Formato das pastas") {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("Formato", style = MaterialTheme.typography.bodyLarge)
+            Text("Muda em todas as pastas", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             val sample = remember(state.apps) { Folder("s", "", s.defaultFolderShape, s.defaultFolderStyle, state.apps.keys.take(9)) }
             Box(Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xFF2A3245)).padding(8.dp)) {
-                ShapePicker(s.defaultFolderShape, sample.copy(style = s.defaultFolderStyle), state.apps) { sh -> vm.updateSettings { it.copy(defaultFolderShape = sh) } }
+                ShapePicker(s.defaultFolderShape, sample.copy(style = s.defaultFolderStyle), state.apps) { sh ->
+                    vm.updateSettings { it.copy(defaultFolderShape = sh) }
+                    state.folders.values.forEach { f -> vm.updateFolder(f.id) { it.copy(shape = sh) } }
+                }
             }
         }
-        ChoiceRow("Ícones dentro da pasta", null) { FolderStyle.entries.forEach { st -> Chip(s.defaultFolderStyle == st, st.label) { vm.updateSettings { it.copy(defaultFolderStyle = st) } } } }
     }
 }
 
