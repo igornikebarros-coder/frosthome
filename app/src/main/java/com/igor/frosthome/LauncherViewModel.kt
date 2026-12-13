@@ -74,9 +74,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            val apps = repo.loadApps(_state.value.settings, _state.value.overrides)
+            val used = _state.value.settings
+            val usedOv = _state.value.overrides
+            val apps = repo.loadApps(used, usedOv)
             val wasLoaded = _state.value.loaded
             mutate { reconcile(it.copy(apps = apps, loaded = true)) }
+            // Se o pacote/formato mudou enquanto os ícones eram desenhados, desenha de novo com o atual
+            if (_state.value.settings.iconKey() != used.iconKey() || _state.value.overrides != usedOv) { refresh(); return@launch }
             // Backup diário mesmo sem mudanças
             if (!wasLoaded && System.currentTimeMillis() - AutoBackup.lastTime(getApplication<Application>()) > 24 * 3600_000L) scheduleBackup(5_000)
             if (firstRun) {
@@ -502,7 +506,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateSettings(change: (Settings) -> Settings) {
         val before = _state.value.settings
-        mutate { s -> reconcile(s.copy(settings = change(s.settings))) }
+        mutate { s ->
+            val next = change(s.settings)
+            // Trocou ou tirou o pacote: os ícones escolhidos um a um daquele pacote também saem
+            // (senão eles "grudavam" mesmo voltando para os ícones do sistema). O nome editado fica.
+            val ov = if (next.iconPack != before.iconPack && before.iconPack.isNotEmpty()) {
+                s.overrides.mapValues { (_, o) -> if (o.packName == before.iconPack) o.copy(packName = null, drawable = null) else o }
+                    .filterValues { !it.isEmpty }
+            } else s.overrides
+            reconcile(s.copy(settings = next, overrides = ov))
+        }
         if (before.iconKey() != _state.value.settings.iconKey()) refresh()
     }
 

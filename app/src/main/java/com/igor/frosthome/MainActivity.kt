@@ -59,6 +59,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         feed.resume()
+        // Religa o serviço de notificações se o Android não religou depois da atualização
+        com.igor.frosthome.system.NotificationHub.rebind(this)
     }
 
     override fun onPause() {

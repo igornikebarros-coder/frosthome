@@ -481,7 +481,26 @@ class IconRenderer(private val context: Context, settings: Settings) {
     }
 
     /** Formato dos ícones do pacote aplicado (para os apps que ele não tem). */
-    private val packMask: Bitmap? by lazy { pack?.takeIf { !it.hasMasking }?.shapeMask(size) }
+    private val packMask: Bitmap? by lazy { pack?.shapeMask(size) }
+
+    /** Cor média só dos pontos visíveis do ícone (sem o transparente, que deixava tudo esbranquiçado). */
+    private fun iconColor(d: Drawable): Int {
+        val b = d.toBitmap(16, 16)
+        var r = 0L; var g = 0L; var bl = 0L; var n = 0
+        for (y in 0 until 16) for (x in 0 until 16) {
+            val p = b.getPixel(x, y)
+            if ((p ushr 24) < 160) continue
+            // Ignora quase branco/quase preto para pegar a cor "de verdade" do app
+            val lum = (Color.red(p) + Color.green(p) + Color.blue(p)) / 3
+            if (lum > 240 || lum < 15) continue
+            r += Color.red(p); g += Color.green(p); bl += Color.blue(p); n++
+        }
+        if (n == 0) return 0xFF2B3140.toInt()
+        return Color.rgb((r / n).toInt(), (g / n).toInt(), (bl / n).toInt())
+    }
+
+    /** Fundo para ícone antigo (sem camadas): a cor do próprio app, um pouco mais escura. */
+    private fun legacyBg(d: Drawable): Int = ColorUtils.blendARGB(iconColor(d), Color.BLACK, 0.12f)
 
     /** Ícone sem versão no pacote, recortado no formato dos ícones do pacote. */
     private fun inPackShape(d: Drawable, mask: Bitmap): Bitmap {
@@ -493,11 +512,9 @@ class IconRenderer(private val context: Context, settings: Settings) {
             adaptive.background?.mutate()?.let { it.bounds = layerBounds(); it.draw(c) }
             adaptive.foreground?.mutate()?.let { it.bounds = layerBounds(); it.draw(c) }
         } else {
-            // Ícone antigo: fundo com a cor média dele, bem clara, e o ícone menor no meio
-            val small = d.toBitmap(8, 8)
-            val avg = Bitmap.createScaledBitmap(small, 1, 1, true).getPixel(0, 0)
-            c.drawColor(ColorUtils.blendARGB(avg or (0xFF shl 24), Color.WHITE, 0.82f))
-            val s = (size * 0.66f).toInt()
+            // Ícone antigo: fundo na cor do próprio app (nada de fundo branco) e o ícone no meio
+            c.drawColor(legacyBg(d))
+            val s = (size * 0.72f).toInt()
             val off = (size - s) / 2
             c.drawBitmap(d.toBitmap(s, s), off.toFloat(), off.toFloat(), Paint(Paint.FILTER_BITMAP_FLAG))
         }
@@ -506,10 +523,13 @@ class IconRenderer(private val context: Context, settings: Settings) {
     }
 
     private fun renderSystem(cn: ComponentName, d: Drawable): Bitmap {
-        // Com pacote aplicado, os apps que ele não tem seguem o formato do pacote
+        // Com pacote aplicado, os apps que ele não tem ficam com o MESMO formato dos ícones do
+        // pacote (descoberto olhando os ícones dele). O fundo/máscara do pacote fica só de reserva,
+        // porque muitos usam fundo branco.
         if (pack != null) {
-            if (pack.hasMasking) return pack.masked(d.toBitmap(size, size), size, cn.hashCode())
             packMask?.let { return inPackShape(d, it) }
+            if (pack.hasMasking) return pack.masked(d.toBitmap(size, size), size, cn.hashCode())
+            return d.toBitmap(size, size)
         }
         val adaptive = d as? AdaptiveIconDrawable
         if (themed && adaptive != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -555,8 +575,8 @@ class IconRenderer(private val context: Context, settings: Settings) {
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         val path = shapePath(shape)
-        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-        val s = (size * 0.68f).toInt()
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = legacyBg(d) })
+        val s = (size * 0.72f).toInt()
         val off = (size - s) / 2
         c.drawBitmap(d.toBitmap(s, s), off.toFloat(), off.toFloat(), Paint(Paint.FILTER_BITMAP_FLAG))
         return out

@@ -65,6 +65,18 @@ object NotificationHub {
     internal fun publish(counts: Map<String, Int>) { _counts.value = counts }
     internal fun statsChanged() { _statsVersion.value++ }
 
+    private var lastRebindAttempt: Long? = null
+
+    /** Ask Android to reconnect after an update, only with existing user permission. */
+    fun rebind(context: Context) {
+        if (NotificationCounter.instance != null || !hasAccess(context)) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastRebindAttempt?.let { now - it < 30_000L } == true) return
+        lastRebindAttempt = now
+        val cn = ComponentName(context, NotificationCounter::class.java)
+        runCatching { NotificationListenerService.requestRebind(cn) }
+    }
+
     fun hasAccess(context: Context): Boolean =
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 

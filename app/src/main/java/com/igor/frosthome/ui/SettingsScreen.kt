@@ -2171,7 +2171,7 @@ private fun IconPackPage(state: LauncherState, vm: LauncherViewModel, onBack: ()
         item {
             Column(Modifier.padding(horizontal = 28.dp, vertical = 12.dp)) {
                 Text(
-                    "Apps que o pacote não cobre recebem o fundo/máscara do próprio pacote, quando ele tiver.",
+                    "Apps que o pacote não tem ficam no mesmo formato dos ícones dele, com a cor do próprio app. Voltar para \"Ícones do sistema\" tira tudo do pacote, inclusive ícones escolhidos um a um dele.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(12.dp))
