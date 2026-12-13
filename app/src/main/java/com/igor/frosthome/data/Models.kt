@@ -214,6 +214,8 @@ data class Settings(
     val parallax: Parallax = Parallax.Pages,
     // Ícones
     val iconPack: String = "",
+    /** Usa o ícone original de cada app, ignorando temas de ícones do sistema (Theme Park da Samsung etc.). */
+    val originalIcons: Boolean = true,
     val iconShape: IconShape = IconShape.System,
     val themedIcons: Boolean = false,
     val glassIcons: GlassIcons = GlassIcons.Off,
@@ -329,7 +331,7 @@ data class Settings(
     val focusEnd: Int = 7 * 60,
     val focusDays: Int = 0b1111111, // bit 0 = domingo
 ) {
-    fun iconKey() = listOf(iconPack, iconShape, themedIcons, themeColors, glassIcons, glassIconTone, glassIconColor, glassIconOpacity)
+    fun iconKey() = listOf(iconPack, originalIcons, iconShape, themedIcons, themeColors, glassIcons, glassIconTone, glassIconColor, glassIconOpacity)
     fun gesture(g: Gesture): String = gestures[g.name] ?: g.default
 
     /** É "noite" agora, para o tom automático do vidro? */

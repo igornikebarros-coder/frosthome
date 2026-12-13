@@ -34,7 +34,11 @@ class AppRepository(private val context: Context) {
                         val baseKey = "${cn.packageName}/${cn.className}"
                         val key = if (user == Process.myUserHandle()) baseKey else "$baseKey@${user.hashCode()}"
                         val ov = overrides[key]
-                        val icon = runCatching { renderer.render(cn, a.getIcon(0), user, ov) }.getOrNull()
+                        // Ícone original do app (direto do APK dele), sem o tema de ícones do sistema
+                        val icon = runCatching {
+                            val systemIcon = if (settings.originalIcons && user == Process.myUserHandle()) originalIcon(a) else null
+                            renderer.render(cn, systemIcon ?: a.getIcon(0), user, ov)
+                        }.getOrNull()
                             ?: return@mapNotNull null
                         AppInfo(
                             key = key,
@@ -51,6 +55,22 @@ class AppRepository(private val context: Context) {
             }.awaitAll().flatten().associateBy { it.key }
         }
     }
+
+    /**
+     * Lê o ícone dos recursos do próprio app. Temas de ícones do sistema (como o Theme Park da
+     * One UI) trocam o ícone que o sistema entrega para as launchers; lendo direto do app,
+     * a launcher mostra o ícone de verdade. null se não conseguir (aí usa o do sistema).
+     */
+    private fun originalIcon(a: android.content.pm.LauncherActivityInfo): android.graphics.drawable.Drawable? = runCatching {
+        val pm = context.packageManager
+        val ai = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) a.activityInfo
+        else pm.getActivityInfo(a.componentName, 0)
+        val res = pm.getResourcesForApplication(a.applicationInfo)
+        val id = ai.iconResource.takeIf { it != 0 } ?: a.applicationInfo.icon
+        if (id == 0) return@runCatching null
+        val dpi = context.resources.displayMetrics.densityDpi
+        res.getDrawableForDensity(id, maxOf(dpi, android.util.DisplayMetrics.DENSITY_XXHIGH), null)
+    }.getOrNull()
 
     fun listen(onChange: () -> Unit) {
         val cb = object : LauncherApps.Callback() {

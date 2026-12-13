@@ -1170,6 +1170,7 @@ private val SettingsIndex = listOf(
     SearchEntry("Tamanho", Page.Icons, "Aparência dos ícones"),
     SearchEntry("Mostrar nomes (tela inicial, gaveta, dock)", Page.Icons, "Aparência dos ícones"),
     SearchEntry("Nome das pastas", Page.Icons, "Aparência dos ícones"),
+    SearchEntry("Ignorar Theme Park / tema de ícones do sistema", Page.IconPacks, null),
     SearchEntry("Tamanho do ícone da pasta", Page.Folders, "Ícone da pasta"),
     SearchEntry("Fundo do ícone da pasta", Page.Folders, "Ícone da pasta"),
     SearchEntry("Animação ao abrir app", Page.Animations, "Ao abrir um app"),
@@ -2161,6 +2162,11 @@ private fun IconPackPage(state: LauncherState, vm: LauncherViewModel, onBack: ()
         item {
             Group(null) {
                 PackRow(null, "Ícones do sistema", "Os ícones originais de cada app", current.isEmpty()) { vm.updateSettings { it.copy(iconPack = "") } }
+                SwitchRow(
+                    "Ignorar tema de ícones do sistema",
+                    "Tenta mostrar os ícones originais mesmo com um tema como o Theme Park. Se o ícone original não estiver disponível, usa o do sistema.",
+                    state.settings.originalIcons,
+                ) { b -> vm.updateSettings { it.copy(originalIcons = b) } }
                 val list = packs
                 if (list == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
                 else list.forEach { p ->

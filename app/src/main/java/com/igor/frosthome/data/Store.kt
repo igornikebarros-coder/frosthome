@@ -332,6 +332,7 @@ class Store(context: Context) {
         put("userName", st.userName)
         put("parallax", st.parallax.name)
         put("iconPack", st.iconPack)
+        put("originalIcons", st.originalIcons)
         put("iconShape", st.iconShape.name)
         put("themedIcons", st.themedIcons)
         put("badgeStyle", st.badgeStyle.name)
@@ -420,6 +421,7 @@ class Store(context: Context) {
             userName = o.optString("userName", d.userName),
             parallax = enumOr(o.optString("parallax"), d.parallax),
             iconPack = o.optString("iconPack", d.iconPack),
+            originalIcons = o.optBoolean("originalIcons", d.originalIcons),
             iconShape = enumOr(o.optString("iconShape"), d.iconShape),
             themedIcons = o.optBoolean("themedIcons", d.themedIcons),
             badgeStyle = enumOr(o.optString("badgeStyle"), d.badgeStyle),
