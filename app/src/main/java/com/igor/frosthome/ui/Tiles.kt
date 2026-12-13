@@ -90,6 +90,26 @@ fun ItemTile(
     compact: Boolean = false,
 ) {
     val pad = if (compact) Modifier.padding(start = 7.dp, end = 7.dp, top = 9.dp, bottom = 3.dp) else Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)
+    if (Ids.isShortcut(id)) {
+        // Atalho de app fixado: ícone do atalho com o ícone do app pequeno no canto
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val app = env.apps[Ids.shortcutApp(id)] ?: return
+        val sc by androidx.compose.runtime.produceState(com.igor.frosthome.system.Shortcuts.pinned[id], id, app) {
+            if (value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.igor.frosthome.system.Shortcuts.resolve(context, id, env.apps)
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            Box(pad.size(iconSize)) {
+                val ic = sc?.icon
+                if (ic != null) Image(ic, null, Modifier.fillMaxSize().clip(RoundedCornerShape(28)))
+                else Image(app.icon, null, Modifier.fillMaxSize())
+                Image(app.icon, null, Modifier.size(iconSize * 0.4f).align(Alignment.BottomEnd).offset(3.dp, 3.dp))
+            }
+            if (showLabel) Label(sc?.label ?: app.label, compact)
+        }
+        return
+    }
     if (Ids.isPair(id)) {
         val pair = env.pairs[Ids.raw(id)] ?: return
         val a = env.apps[pair.first] ?: return

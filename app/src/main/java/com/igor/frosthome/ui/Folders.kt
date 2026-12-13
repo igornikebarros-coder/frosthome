@@ -308,8 +308,8 @@ fun ShapePicker(selected: FolderShape, sample: Folder, apps: Map<String, AppInfo
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .then(if (isSel) Modifier.border(1.5.dp, Glass.Accent, RoundedCornerShape(14.dp)) else Modifier)
+                    .clip(RoundedCornerShape(16.dp))
+                    .then(if (isSel) Modifier.border(1.5.dp, Glass.Accent, RoundedCornerShape(16.dp)) else Modifier)
                     .clickable { onPick(sh) }
                     .padding(6.dp),
             ) {

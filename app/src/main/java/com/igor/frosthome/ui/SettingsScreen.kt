@@ -380,9 +380,9 @@ private fun Group(title: String?, flash: Boolean = false, content: @Composable C
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(26.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(2.dp, accent.copy(alpha = glow.value * 0.8f), RoundedCornerShape(28.dp))
+                .border(2.dp, accent.copy(alpha = glow.value * 0.8f), RoundedCornerShape(26.dp))
                 .padding(vertical = 6.dp),
             content = content,
         )
@@ -625,7 +625,7 @@ private fun QuickStyle(s: Settings, vm: LauncherViewModel) {
         ) {
             UiStyle.entries.forEach { u ->
                 val sel = s.uiStyle == u
-                val shape = RoundedCornerShape(14.dp)
+                val shape = RoundedCornerShape(16.dp)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -720,9 +720,9 @@ private fun AccountCard(s: Settings, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(26.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(26.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
@@ -775,11 +775,13 @@ private fun backupWhen(t: Long): String {
 
 /** Ícone colorido em "squircle", estilo One UI. */
 @Composable
+@Suppress("UNUSED_PARAMETER")
 private fun CategoryIcon(icon: ImageVector, color: Color, size: androidx.compose.ui.unit.Dp) {
+    // Um tom só (o do tema) em todas as categorias, como no Pixel — sem arco-íris
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(color),
-    ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(size * 0.55f)) }
+        modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(MaterialTheme.colorScheme.primaryContainer),
+    ) { Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(size * 0.55f)) }
 }
 
 @Composable
@@ -841,7 +843,6 @@ private fun SectionScope.widgetsPage(state: LauncherState, vm: LauncherViewModel
         Hint("Adicionar: segure um espaço vazio da tela inicial → Adicionar widget.")
         Hint("Empilhar: segure um widget → Empilhar outro widget. Deslize na pilha para trocar.")
         Hint("Página Hoje: role até o fim → + Adicionar widget.")
-        Hint("KWGT e outros apps de widget funcionam normalmente e ocupam o espaço inteiro.")
     }
 }
 
@@ -913,8 +914,8 @@ private fun SectionScope.animations(state: LauncherState, vm: LauncherViewModel)
         }
     }
     group("Desempenho") {
-        Hint("Celular travando ou quer economizar bateria? Desliga de uma vez os efeitos mais pesados (você pode religar um por um aqui).")
-        NavRow("Deixar tudo leve", "Sem cascata, onda, 3D, brilho, reação ao toque e dispersão de cor") {
+        Hint("Desliga de uma vez os efeitos mais pesados. Dá para religar um por um acima.")
+        NavRow("Modo leve", "Desliga cascata, onda, 3D, brilho, reação ao toque e dispersão de cor") {
             vm.updateSettings {
                 it.copy(
                     cascadeIcons = false, drawerWave = false, widget3d = false, touchGlow = false, pageIconMotion = false,
@@ -922,7 +923,7 @@ private fun SectionScope.animations(state: LauncherState, vm: LauncherViewModel)
                 )
             }
         }
-        NavRow("Deixar tudo caprichado", "Liga de novo todas as animações e efeitos") {
+        NavRow("Efeitos completos", "Liga de novo todas as animações e efeitos") {
             vm.updateSettings {
                 it.copy(
                     cascadeIcons = true, drawerWave = true, widget3d = true, touchGlow = true, pageIconMotion = true,
@@ -1044,7 +1045,7 @@ private fun ThemeModePicker(s: Settings, vm: LauncherViewModel) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable { vm.updateSettings { it.copy(appTheme = m) } }
                         .padding(4.dp),
                 ) {
@@ -1115,8 +1116,8 @@ private fun IntroCard(i: Intro) {
         modifier = Modifier
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(i.color.copy(alpha = 0.14f))
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(14.dp),
     ) {
         CategoryIcon(i.icon, i.color, 40.dp)
@@ -1195,6 +1196,12 @@ private val SettingsIndex = listOf(
     SearchEntry("Voltar ao ícone (fechar app)", Page.Animations, "Ao voltar para a tela inicial"),
     SearchEntry("Modo leve / desempenho", Page.Animations, "Desempenho"),
     SearchEntry("Rebote nas animações", Page.Animations, "Movimento na tela"),
+    SearchEntry("Papel de parede que troca sozinho", Page.Wallpaper, "Troca automática"),
+    SearchEntry("Notícias na página Hoje", Page.Home, "Página Hoje"),
+    SearchEntry("Buscas recentes", Page.Drawer, "Busca"),
+    SearchEntry("Preto e branco no foco", Page.Privacy, "Foco visual"),
+    SearchEntry("Cópia semanal", Page.Backup, "Cópia semanal"),
+    SearchEntry("Apresentação (primeira abertura)", Page.System, "Apresentação"),
     SearchEntry("Luz no vidro (inclinação)", Page.Appearance, "Liquid Glass"),
     SearchEntry("Pasta grande na tela inicial", Page.Folders, null),
     SearchEntry("Temas prontos", Page.Themes, "Prontos"),
@@ -1296,7 +1303,6 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
                 NavRow("Escuro a partir de", hhmm(s.nightStart)) {
                     TimePickerDialog(context, { _, h, m -> vm.updateSettings { it.copy(nightStart = h * 60 + m) } }, s.nightStart / 60, s.nightStart % 60, true).show()
                 }
-                Hint("O véu ao abrir apps também acompanha o horário.")
             }
             TintSchedule.System -> Hint("Segue o modo escuro do aparelho (inclusive se ele liga sozinho ao anoitecer).")
         }
@@ -1346,6 +1352,28 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
 
 private fun SectionScope.wallpaper(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
+    group("Troca automática") {
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var count by remember { mutableIntStateOf(WallpaperRotator.photos(context).size) }
+        val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { list ->
+            if (list.isNotEmpty()) {
+                WallpaperRotator.setPhotos(context, list)
+                count = list.size
+                if (s.wallRotateHours == 0) vm.updateSettings { it.copy(wallRotateHours = 24) }
+                scope.launch { WallpaperRotator.next(context, force = true) }
+            }
+        }
+        NavRow("Escolher fotos", if (count == 0) "Nenhuma foto escolhida" else "$count fotos") {
+            pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+        ChoiceRow("Trocar a cada", null) {
+            listOf(0 to "Desligado", 1 to "1 h", 3 to "3 h", 6 to "6 h", 12 to "12 h", 24 to "1 dia").forEach { (h, l) ->
+                Chip(s.wallRotateHours == h, l) { vm.updateSettings { it.copy(wallRotateHours = h) } }
+            }
+        }
+        if (count > 0) NavRow("Trocar agora", null) { scope.launch { WallpaperRotator.next(context, force = true) } }
+    }
     group("Fundo para o vidro") {
         BackdropStatus()
     }
@@ -1486,6 +1514,9 @@ private fun GlassColorPicker(current: Long, allowOriginal: Boolean = false, onPi
 
 private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
+    group("Página Hoje") {
+        SwitchRow("Notícias", "Ao ativar, o Nimbus consulta os feeds pela internet. Troque as fontes em \"Sites\" na página Hoje.", s.showNews) { b -> vm.updateSettings { it.copy(showNews = b) } }
+    }
     group("Grade") {
         ChoiceRow("Colunas", null) { (3..7).forEach { n -> Chip(s.homeColumns == n, "$n") { vm.updateSettings { it.copy(homeColumns = n) } } } }
         ChoiceRow("Linhas", null) { (4..9).forEach { n -> Chip(s.homeRows == n, "$n") { vm.updateSettings { it.copy(homeRows = n) } } } }
@@ -1493,7 +1524,6 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
             vm.updateSettings { it.copy(gridMargin = v.roundToInt()) }
         }
         Hint("Segure e arraste ícones e widgets para qualquer lugar. Encoste na borda para mudar de página.")
-        Hint("As opções dos widgets (cantos, fundo, espaço, 3D) ficam em Ajustes → Widgets.")
     }
     group("Páginas") {
         ChoiceRow("Transição", null) {
@@ -1523,7 +1553,6 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
                             "se não abrir, instale um app ponte do feed (bridge), como os usados pela Lawnchair."
                     }
                 )
-                Hint("Com o feed ativo, a tela infinita fica desligada.")
             }
             LeftPage.None -> Unit
         }
@@ -1535,6 +1564,13 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
 
 private fun SectionScope.drawer(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
+    group("Busca") {
+        val ctx = LocalContext.current
+        SwitchRow("Guardar buscas recentes", "Aparecem no Spotlight antes de digitar", s.searchHistory) { b ->
+            vm.updateSettings { it.copy(searchHistory = b) }
+            if (!b) SearchHistory.clear(ctx)
+        }
+    }
     group("Layout") {
         ChoiceRow("Colunas", null) { listOf(4, 5, 6).forEach { n -> Chip(s.drawerColumns == n, "$n") { vm.updateSettings { it.copy(drawerColumns = n) } } } }
         SwitchRow("Abas automáticas", "Social, Jogos, Música… pela categoria do app", s.autoTabs) { b -> vm.updateSettings { it.copy(autoTabs = b) } }
@@ -1545,11 +1581,7 @@ private fun SectionScope.drawer(state: LauncherState, vm: LauncherViewModel) {
     group("Busca universal") {
         SwitchRow("Buscar nos contatos", null, s.searchContacts) { b -> vm.updateSettings { it.copy(searchContacts = b) } }
         SwitchRow("Buscar na web e Play Store", null, s.searchWeb) { b -> vm.updateSettings { it.copy(searchWeb = b) } }
-        Hint("A busca (gaveta e Spotlight) também entende:")
-        Hint("• Contas: 25*4+10   • Porcentagem: 15% de 230")
-        Hint("• Medidas: 10 km em milhas, 70 kg em lb, 30 c em f, 2 gb em mb")
-        Hint("• Moedas: 100 usd em brl (cotação da internet)")
-        Hint("• Ajustes do sistema: Wi-Fi, Bluetooth, bateria…")
+        Hint("A busca entende contas (25*4+10), medidas (10 km em milhas), moedas (100 usd em brl) e ações: \"ligar para Ana\", \"alarme 7h\", \"timer 10 min\", \"lanterna\", \"rota para…\", \"lembrete…\".")
     }
 }
 
@@ -1657,7 +1689,7 @@ private fun LivePreviews(s: Settings) {
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                Box(Modifier.fillMaxWidth().aspectRatio(270f / 585f).clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.2f))) {
+                Box(Modifier.fillMaxWidth().aspectRatio(270f / 585f).clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.2f))) {
                     bmp?.let { Image(it, label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                 }
                 Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
@@ -1808,6 +1840,11 @@ private fun SectionScope.gestures(state: LauncherState, vm: LauncherViewModel) {
 
 private fun SectionScope.privacy(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
+    group("Foco visual") {
+        SwitchRow("Preto e branco durante o foco", "A tela inicial perde as cores enquanto o modo foco estiver ligado", s.focusGray) { b ->
+            vm.updateSettings { it.copy(focusGray = b) }
+        }
+    }
     group("Apps ocultos") {
         var picking by remember { mutableStateOf(false) }
         SwitchRow("Pedir digital para ver", "Usa a digital, o rosto ou a senha do aparelho", s.protectHidden) { b -> vm.updateSettings { it.copy(protectHidden = b) } }
@@ -1870,6 +1907,11 @@ private fun hhmm(min: Int) = "%02d:%02d".format(min / 60, min % 60)
 
 private fun SectionScope.backup(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
+    group("Cópia semanal") {
+        SwitchRow("Fazer uma cópia por semana", "Na pasta de backup e no Google Drive (o que estiver configurado)", s.weeklyBackup) { b ->
+            vm.updateSettings { it.copy(weeklyBackup = b) }
+        }
+    }
     group("Backup automático") {
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
@@ -1955,7 +1997,7 @@ private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(26.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(20.dp),
         ) {
@@ -2056,6 +2098,9 @@ private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
 
 private fun SectionScope.system(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
+    group("Apresentação") {
+        NavRow("Ver a apresentação de novo", "Estilo, permissões e launcher padrão") { vm.updateSettings { it.copy(onboarded = false) } }
+    }
     group("Bateria") {
         ChoiceRow("Modo economia", "Automático: liga com a economia de energia do Android ou com a bateria em 20% ou menos") {
             com.igor.frosthome.data.EcoMode.entries.forEach { m -> Chip(s.ecoMode == m, m.label) { vm.updateSettings { it.copy(ecoMode = m) } } }
@@ -2298,7 +2343,7 @@ private fun SummaryCards(items: List<Pair<String, String>>) {
             Column(
                 Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(20.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
@@ -2460,7 +2505,7 @@ private fun PermissionCard(title: String, text: String, onClick: () -> Unit) {
         Modifier
             .padding(16.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(26.dp))
             .background(MaterialTheme.colorScheme.primaryContainer)
             .padding(16.dp)
     ) {
@@ -2656,7 +2701,7 @@ private fun SliderRow(title: String, value: String, current: Float, range: Close
 @Composable
 private fun ColorSwatch(c: ThemeColors, selected: Boolean, onClick: () -> Unit) {
     val color = if (c == ThemeColors.MaterialYou) frostColorScheme(ThemeColors.MaterialYou, isSystemInDarkTheme()).primary else Color(c.argb)
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(4.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(4.dp)) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -2675,7 +2720,7 @@ private fun PreviewBackground(modifier: Modifier = Modifier, horizontalPadding: 
         modifier
             .padding(horizontal = horizontalPadding.dp, vertical = 8.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(26.dp))
             .then(
                 if (Backdrop.available) Modifier.backdropWindow()
                 else Modifier.background(Brush.linearGradient(listOf(Color(0xFF3A6FF7), Color(0xFFB84FE0), Color(0xFFF7B733))))

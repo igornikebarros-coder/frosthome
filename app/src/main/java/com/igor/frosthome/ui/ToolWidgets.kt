@@ -76,7 +76,7 @@ private fun Context.go(i: Intent) = runCatching { startActivity(i.addFlags(Inten
 
 // ======================= Atalhos rápidos =======================
 
-private object Torch {
+internal object Torch {
     var on = false
     fun toggle(context: Context): Boolean = runCatching {
         val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -99,26 +99,26 @@ fun QuickToggleWidget() {
         torch = Torch.on
         onPauseOrDispose { }
     }
-    data class Q(val emoji: String, val label: String, val active: Boolean, val onClick: () -> Unit)
+    data class Q(val glyph: Glyph, val label: String, val active: Boolean, val onClick: () -> Unit)
     val items = listOf(
-        Q("🔦", "Lanterna", torch) { if (Torch.toggle(context)) torch = Torch.on },
-        Q("📶", "Internet", false) {
+        Q(Glyph.Flashlight, "Lanterna", torch) { if (Torch.toggle(context)) torch = Torch.on },
+        Q(Glyph.Internet, "Internet", false) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) context.go(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
             else context.go(Intent(Settings.ACTION_WIFI_SETTINGS))
         },
-        Q("🌙", "Não perturbe", dnd) {
+        Q(Glyph.DoNotDisturb, "Não perturbe", dnd) {
             if (nm.isNotificationPolicyAccessGranted) {
                 val next = if (dnd) NotificationManager.INTERRUPTION_FILTER_ALL else NotificationManager.INTERRUPTION_FILTER_PRIORITY
                 nm.setInterruptionFilter(next)
                 dnd = !dnd
             } else context.go(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
         },
-        Q("🔊", "Volume", false) {
+        Q(Glyph.Volume, "Volume", false) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) context.go(Intent(Settings.Panel.ACTION_VOLUME))
             else context.go(Intent(Settings.ACTION_SOUND_SETTINGS))
         },
-        Q("🎧", "Bluetooth", false) { context.go(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
-        Q("☀️", "Tela", false) { context.go(Intent(Settings.ACTION_DISPLAY_SETTINGS)) },
+        Q(Glyph.Bluetooth, "Bluetooth", false) { context.go(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+        Q(Glyph.Brightness, "Tela", false) { context.go(Intent(Settings.ACTION_DISPLAY_SETTINGS)) },
     )
     GlassCard {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -138,7 +138,7 @@ fun QuickToggleWidget() {
                                         .background(if (q.active) Glass.Accent.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.16f))
                                         .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                                         .clickable(onClick = q.onClick),
-                                ) { Text(q.emoji, fontSize = 20.sp) }
+                                ) { GlyphIcon(q.glyph, 22.dp, color = if (q.active) Color(0xFF0E1420) else Color.White, filled = q.active) }
                                 if (tall) Text(q.label, color = Dim, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
                             }
                         }
@@ -192,7 +192,7 @@ fun ContactsWidget() {
         when {
             !granted -> Text("Contatos favoritos\nToque para permitir", color = Dim, fontSize = 13.sp)
             list == null -> Unit
-            list.isEmpty() -> Text("Marque contatos com ⭐ no app Contatos para eles aparecerem aqui", color = Dim, fontSize = 12.sp)
+            list.isEmpty() -> Text("Marque contatos como favoritos no app Contatos para eles aparecerem aqui", color = Dim, fontSize = 12.sp)
             else -> BoxWithConstraints(Modifier.fillMaxSize()) {
                 val tall = maxHeight > 110.dp
                 val cols = if (tall) 2.coerceAtLeast((maxWidth / 80.dp).toInt()) else (maxWidth / 70.dp).toInt().coerceAtLeast(2)
@@ -260,7 +260,7 @@ fun CountdownWidget() {
                     Text("$days", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Light)
                     Text(if (days == 1L) "dia restante" else "dias restantes", color = Dim, fontSize = 12.sp)
                 }
-                days == 0L -> Text("É hoje! 🎉", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Medium)
+                days == 0L -> Text("É hoje", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Light)
                 else -> {
                     Text("${-days}", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Light)
                     Text(if (days == -1L) "dia atrás" else "dias atrás", color = Dim, fontSize = 12.sp)
@@ -365,7 +365,7 @@ fun PhotosWidget() {
 
 // ======================= Bateria dos aparelhos =======================
 
-private data class Dev(val name: String, val level: Int, val emoji: String)
+private data class Dev(val name: String, val level: Int, val glyph: Glyph)
 
 @Suppress("MissingPermission")
 private fun connectedDevices(context: Context): List<Dev> {
@@ -379,13 +379,13 @@ private fun connectedDevices(context: Context): List<Dev> {
             if (!connected) return@mapNotNull null
             val level = runCatching { d.javaClass.getMethod("getBatteryLevel").invoke(d) as Int }.getOrDefault(-1)
             val cls = d.bluetoothClass?.majorDeviceClass
-            val emoji = when (cls) {
-                android.bluetooth.BluetoothClass.Device.Major.AUDIO_VIDEO -> "🎧"
-                android.bluetooth.BluetoothClass.Device.Major.WEARABLE -> "⌚"
-                android.bluetooth.BluetoothClass.Device.Major.PERIPHERAL -> "⌨️"
-                else -> "📱"
+            val glyph = when (cls) {
+                android.bluetooth.BluetoothClass.Device.Major.AUDIO_VIDEO -> Glyph.Headphones
+                android.bluetooth.BluetoothClass.Device.Major.WEARABLE -> Glyph.Watch
+                android.bluetooth.BluetoothClass.Device.Major.PERIPHERAL -> Glyph.Keyboard
+                else -> Glyph.Phone
             }
-            Dev(d.name ?: "Aparelho", level, emoji)
+            Dev(d.name ?: "Aparelho", level, glyph)
         }
     }.getOrDefault(emptyList())
 }
@@ -403,21 +403,21 @@ fun DevicesBatteryWidget() {
     }
     GlassCard(onClick = { if (needPerm) ask.launch(Manifest.permission.BLUETOOTH_CONNECT) else tick++ }) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            DeviceRow("📱", "Este celular", phone)
+            DeviceRow(Glyph.Phone, "Este celular", phone)
             when {
                 needPerm -> Text("Toque para ver fones e relógio", color = Dim, fontSize = 11.sp)
                 devices.isEmpty() -> Text("Nenhum aparelho Bluetooth conectado", color = Dim, fontSize = 11.sp)
-                else -> devices.take(3).forEach { DeviceRow(it.emoji, it.name, it.level) }
+                else -> devices.take(3).forEach { DeviceRow(it.glyph, it.name, it.level) }
             }
         }
     }
 }
 
 @Composable
-private fun DeviceRow(emoji: String, name: String, level: Int) {
+private fun DeviceRow(glyph: Glyph, name: String, level: Int) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(emoji, fontSize = 14.sp)
+            GlyphIcon(glyph, 16.dp)
             Spacer(Modifier.width(6.dp))
             Text(name, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text(if (level >= 0) "$level%" else "—", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)

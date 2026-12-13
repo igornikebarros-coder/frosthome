@@ -378,7 +378,7 @@ data class Forecast(
     }
 }
 
-data class CalendarEvent(val id: Long, val title: String, val begin: Long, val end: Long, val allDay: Boolean, val color: Int)
+data class CalendarEvent(val id: Long, val title: String, val begin: Long, val end: Long, val allDay: Boolean, val color: Int, val location: String = "")
 
 object Agenda {
     fun upcoming(context: Context): List<CalendarEvent> {
@@ -399,13 +399,14 @@ object Agenda {
                     CalendarContract.Instances.END,
                     CalendarContract.Instances.ALL_DAY,
                     CalendarContract.Instances.DISPLAY_COLOR,
+                    CalendarContract.Instances.EVENT_LOCATION,
                 ),
                 null, null, "${CalendarContract.Instances.BEGIN} ASC",
             )?.use { c ->
                 while (c.moveToNext() && out.size < 6) {
                     val end = c.getLong(3)
                     if (end < now) continue
-                    out += CalendarEvent(c.getLong(0), c.getString(1) ?: "(sem título)", c.getLong(2), end, c.getInt(4) == 1, c.getInt(5))
+                    out += CalendarEvent(c.getLong(0), c.getString(1) ?: "(sem título)", c.getLong(2), end, c.getInt(4) == 1, c.getInt(5), c.getString(6) ?: "")
                 }
             }
         }

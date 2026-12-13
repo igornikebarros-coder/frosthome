@@ -329,7 +329,7 @@ fun DrawerScreen(
                     .padding(horizontal = 16.dp)
                     .glass(RoundedCornerShape(50), strength = 1.4f)
                     .border(1.5.dp, Glass.Accent, RoundedCornerShape(50)),
-            ) { Text("⬆  Solte aqui para pôr na tela inicial", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+            ) { Text("Solte aqui para pôr na tela inicial", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
         }
         }
 
@@ -373,7 +373,7 @@ fun DrawerScreen(
                 modifier = Modifier
                     .padding(horizontal = 16.dp, vertical = 6.dp)
                     .fillMaxWidth()
-                    .glass(RoundedCornerShape(22.dp), strength = 1.2f)
+                    .glass(RoundedCornerShape(20.dp), strength = 1.2f)
                     .padding(horizontal = 8.dp),
             ) {
                 IconButton(onClick = onCancelSelection) { Icon(Icons.Filled.Close, "Cancelar", tint = Color.White) }
@@ -515,6 +515,8 @@ internal fun SearchResults(
     onTap: (String, Rect) -> Unit,
     onLong: (String, Rect) -> Unit,
     modifier: Modifier,
+    /** Depois de uma ação (alarme, ligação…): fecha a busca. */
+    onDone: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -529,6 +531,15 @@ internal fun SearchResults(
             withContext(Dispatchers.IO) { com.igor.frosthome.data.Converter.currency(context, v, a, b) }
         }
     }
+    // Ações ("ligar para…", "alarme 7h", "timer 10 min", "lanterna"…) e atalhos dos apps
+    val actions by produceState(emptyList<SpotlightActions.Action>(), query) {
+        value = withContext(Dispatchers.IO) { SpotlightActions.parse(context, query) }
+    }
+    val scHits by produceState(emptyList<Pair<com.igor.frosthome.data.AppInfo, com.igor.frosthome.system.AppShortcut>>(), query) {
+        value = if (query.trim().length < 3) emptyList() else withContext(Dispatchers.IO) {
+            ShortcutSearch.search(context, state, query.trim())
+        }
+    }
     var permTick by remember { mutableIntStateOf(0) }
     val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
     val contacts by produceState<List<ContactResult>>(emptyList(), query, permTick, s.searchContacts) {
@@ -536,6 +547,43 @@ internal fun SearchResults(
     }
 
     LazyColumn(modifier, contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)) {
+        actions.forEach { a ->
+            item {
+                ResultCard(onClick = { a.run(context); onDone() }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(36.dp).clip(CircleShape).background(Glass.Accent.copy(alpha = 0.3f)),
+                        ) { GlyphIcon(a.icon, 20.dp) }
+                        Spacer(Modifier.width(14.dp))
+                        Column {
+                            Text(a.title, color = Color.White, fontSize = 15.sp)
+                            a.subtitle?.let { Text(it, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp) }
+                        }
+                    }
+                }
+            }
+        }
+        if (scHits.isNotEmpty()) {
+            item { SectionLabel("Atalhos") }
+            scHits.forEach { (app, sc) ->
+                item {
+                    ResultCard(onClick = { com.igor.frosthome.system.Shortcuts.start(context, sc, null); onDone() }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(36.dp)) {
+                                if (sc.icon != null) androidx.compose.foundation.Image(sc.icon, null, Modifier.size(32.dp))
+                                androidx.compose.foundation.Image(app.icon, null, Modifier.size(16.dp).align(Alignment.BottomEnd))
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column {
+                                Text(sc.label, color = Color.White, fontSize = 15.sp)
+                                Text(app.label, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (calc != null) {
             item {
                 ResultCard(onClick = { clipboard.setText(AnnotatedString(Calculator.format(calc))) }) {

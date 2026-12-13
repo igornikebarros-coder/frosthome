@@ -91,7 +91,7 @@ fun GreetingClearWidget(userName: String, wide: Boolean, animated: Boolean = fal
                     Text("$greeting,", style = LabelStyle, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                     Text(name.ifEmpty { "você" }, style = LabelStyle, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (x != null && !animated) Text(x.emoji, fontSize = 26.sp)
+                if (x != null && !animated) GlyphIcon(weatherGlyph(x.code, isNightNow()), 26.dp)
             }
             Spacer(Modifier.weight(1f))
             Text(if (x != null) "${x.temp}°" else "--°", style = LabelStyle, fontSize = 40.sp, fontWeight = FontWeight.Light)
@@ -102,7 +102,7 @@ fun GreetingClearWidget(userName: String, wide: Boolean, animated: Boolean = fal
                     Text(if (name.isEmpty()) greeting else "$greeting, $name", style = LabelStyle, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(x?.description ?: "Carregando o clima…", color = Soft, fontSize = 14.sp)
                 }
-                if (x != null && !animated) Text(x.emoji, fontSize = 34.sp)
+                if (x != null && !animated) GlyphIcon(weatherGlyph(x.code, isNightNow()), 34.dp)
             }
             Spacer(Modifier.weight(1f))
             if (x != null) Row(verticalAlignment = Alignment.Bottom) {
@@ -130,7 +130,7 @@ fun WeatherHourlyWidget() {
                     Text(Weather(0, 0, 0, f.code, 0).description, color = Color.White, fontSize = 13.sp, maxLines = 1)
                     f.days.firstOrNull()?.let { Text("↑${it.max}°  ↓${it.min}°", color = Soft, fontSize = 12.sp) }
                 }
-                Text(Forecast.emoji(f.code), fontSize = 26.sp)
+                GlyphIcon(weatherGlyph(f.code, isNightNow()), 26.dp)
             }
             Spacer(Modifier.weight(1f))
             BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -139,7 +139,7 @@ fun WeatherHourlyWidget() {
                     f.hours.drop(1).take(n).forEach { h ->
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("${h.hour}h", color = Soft, fontSize = 11.sp)
-                            Text(Forecast.emoji(h.code), fontSize = 18.sp, modifier = Modifier.padding(vertical = 2.dp))
+                            GlyphIcon(weatherGlyph(h.code, h.hour < 6 || h.hour >= 19), 18.dp, Modifier.padding(vertical = 2.dp))
                             Text("${h.temp}°", color = Color.White, fontSize = 13.sp)
                             if (h.rain >= 20) Text("${h.rain}%", color = Color(0xFF8CC8FF), fontSize = 10.sp)
                         }
@@ -171,7 +171,7 @@ fun WeatherWeekWidget() {
                         val label = if (i == 0) "Hoje" else runCatching { outFmt.format(inFmt.parse(d.date)!!).trimEnd('.').replaceFirstChar { it.uppercase() } }.getOrDefault("")
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(label, color = Soft, fontSize = 12.sp)
-                            Text(Forecast.emoji(d.code), fontSize = 22.sp, modifier = Modifier.padding(vertical = 4.dp))
+                            GlyphIcon(weatherGlyph(d.code), 22.dp, Modifier.padding(vertical = 4.dp))
                             Text("${d.max}°", color = Color.White, fontSize = 14.sp)
                             Text("${d.min}°", color = Soft, fontSize = 12.sp)
                         }
@@ -184,7 +184,7 @@ fun WeatherWeekWidget() {
                         val label = if (i == 0) "Hoje" else runCatching { outFmt.format(inFmt.parse(d.date)!!).trimEnd('.').replaceFirstChar { it.uppercase() } }.getOrDefault("")
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(label, color = Color.White, fontSize = 13.sp, modifier = Modifier.width(44.dp))
-                            Text(Forecast.emoji(d.code), fontSize = 16.sp, modifier = Modifier.width(28.dp))
+                            GlyphIcon(weatherGlyph(d.code), 16.dp, Modifier.width(28.dp))
                             Text("${d.min}°", color = Soft, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.width(30.dp))
                             Canvas(Modifier.weight(1f).height(6.dp).padding(horizontal = 8.dp)) {
                                 val span = (hi - lo).coerceAtLeast(1).toFloat()
@@ -211,7 +211,7 @@ fun WeatherPillWidget() {
     GlassCard(onClick = { SystemActions.openWeather(context) }) {
         val x = w
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Text(x?.emoji ?: "🌡️", fontSize = 22.sp)
+            GlyphIcon(weatherGlyph(x?.code, isNightNow()), 22.dp)
             Spacer(Modifier.width(8.dp))
             Text(if (x != null) "${x.temp}°" else "--°", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Light)
             if (x != null) {
@@ -233,7 +233,7 @@ fun WeatherDetailsWidget() {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${f.temp}°", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Light, modifier = Modifier.weight(1f))
-                Text(Forecast.emoji(f.code), fontSize = 22.sp)
+                GlyphIcon(weatherGlyph(f.code, isNightNow()), 22.dp)
             }
             Detail("Sensação", "${f.feels}°")
             Detail("Umidade", "${f.humidity}%")

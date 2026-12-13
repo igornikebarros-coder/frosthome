@@ -1,5 +1,8 @@
 package com.igor.frosthome.ui
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
 import android.graphics.Rect
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -129,6 +132,7 @@ fun SpotlightOverlay(
                             cursorBrush = SolidColor(Glass.Accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = {
+                                if (s.searchHistory) SearchHistory.add(context, query)
                                 val first = state.apps.values
                                     .filter { it.key !in state.hidden && it.label.contains(query.trim(), ignoreCase = true) }
                                     .minByOrNull { if (it.label.startsWith(query.trim(), ignoreCase = true)) 0 else 1 }
@@ -151,7 +155,7 @@ fun SpotlightOverlay(
                     Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
-                        .glass(RoundedCornerShape(28.dp), strength = 1.1f)
+                        .glass(RoundedCornerShape(26.dp), strength = 1.1f)
                         .glassTint(Color(0x2A101828))
                 ) {
                     if (query.isBlank()) {
@@ -159,6 +163,28 @@ fun SpotlightOverlay(
                             vm.launchStats.top(s.drawerColumns.coerceAtMost(5)) { k -> k in state.apps && k !in state.hidden }.map(Ids::app)
                         }
                         Column(Modifier.padding(12.dp)) {
+                            var hist by remember { mutableStateOf(if (s.searchHistory) SearchHistory.all(context) else emptyList()) }
+                            if (hist.isNotEmpty()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("RECENTES", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp).weight(1f))
+                                    Text(
+                                        "Limpar", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp,
+                                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { SearchHistory.clear(context); hist = emptyList() }.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    hist.forEach { h ->
+                                        Text(
+                                            h, color = Color.White, fontSize = 13.sp,
+                                            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.14f))
+                                                .clickable { query = h }.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        )
+                                    }
+                                }
+                            }
                             Text("SUGESTÕES", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp))
                             Row(Modifier.fillMaxWidth()) {
                                 sugg.forEach { id ->
@@ -173,9 +199,10 @@ fun SpotlightOverlay(
                     } else {
                         SearchResults(
                             state, env, query, focusActive,
-                            onTap = { id, r -> onOpen(id, r); onClose() },
+                            onTap = { id, r -> if (s.searchHistory) SearchHistory.add(context, query); onOpen(id, r); onClose() },
                             onLong = onLong,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                            onDone = { if (s.searchHistory) SearchHistory.add(context, query); onClose() },
                         )
                     }
                 }

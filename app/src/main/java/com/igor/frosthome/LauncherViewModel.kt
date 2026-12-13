@@ -1,5 +1,7 @@
 package com.igor.frosthome
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -51,7 +53,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private var loadJob: Job? = null
 
     init {
-        val saved = store.load()
+        val saved0 = store.load()
+        // Modo seguro: depois de travamentos seguidos, volta para o visual mais leve
+        val saved = if (SafeMode.triggered) saved0.copy(
+            settings = saved0.settings.copy(
+                uiStyle = com.igor.frosthome.data.UiStyle.Glass, widget3d = false, glassLight = false,
+                liveWallpaper = false, pageIconMotion = false, cascadeIcons = false, drawerWave = false,
+            )
+        ) else saved0
         firstRun = saved.firstRun
         _state.value = LauncherState(
             drawer = saved.drawer,
@@ -102,6 +111,55 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun commit() = mutate { it }
 
+    // ================= desfazer =================
+
+    /** Como a tela estava antes da última remoção (para o "Desfazer"). */
+    private var undoState: LauncherState? = null
+    /** Widgets de outros apps que só são apagados de verdade quando o "Desfazer" some. */
+    private val pendingHostDeletes = mutableListOf<Int>()
+    var undoLabel by androidx.compose.runtime.mutableStateOf<String?>(null)
+        private set
+    var undoToken by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    /** Guarda a tela antes de remover algo. Devolve os widgets pendentes da remoção anterior (já podem ser apagados). */
+    fun checkpoint(label: String): List<Int> {
+        val old = pendingHostDeletes.toList()
+        pendingHostDeletes.clear()
+        undoState = _state.value
+        undoLabel = label
+        undoToken++
+        return old
+    }
+
+    /** O widget de outro app só é apagado quando não dá mais para desfazer. */
+    fun deleteHostLater(id: Int) { if (id >= 0) pendingHostDeletes += id }
+
+    fun undo() {
+        val prev = undoState ?: return
+        mutate { s ->
+            reconcile(
+                s.copy(
+                    home = prev.home, dock = prev.dock, folders = prev.folders, stacks = prev.stacks,
+                    pageCount = prev.pageCount, drawer = prev.drawer, pairs = prev.pairs,
+                    settings = s.settings.copy(todayWidgets = prev.settings.todayWidgets),
+                )
+            )
+        }
+        pendingHostDeletes.clear()
+        undoState = null
+        undoLabel = null
+    }
+
+    /** O tempo de desfazer acabou: devolve os widgets que podem ser apagados de vez. */
+    fun undoExpired(): List<Int> {
+        val out = pendingHostDeletes.toList()
+        pendingHostDeletes.clear()
+        undoState = null
+        undoLabel = null
+        return out
+    }
+
     /** Mantém tudo consistente depois de qualquer mudança. */
     private fun reconcile(s: LauncherState): LauncherState {
         if (s.apps.isEmpty()) return s
@@ -131,6 +189,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             Ids.isApp(id) -> visible(Ids.raw(id))
             Ids.isStack(id) -> Ids.raw(id) in stacksIn
             Ids.isPair(id) -> s.pairs[Ids.raw(id)]?.let { (a, b) -> visible(a) && visible(b) } == true
+            Ids.isShortcut(id) -> visible(Ids.shortcutApp(id))
             else -> true // widgets e widgets da FrostHome
         }
 
@@ -546,6 +605,22 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             delay(delayMs)
             if (local) backupNow()
             if (drive) backupToDrive()
+        }
+    }
+
+    /** Cópia de segurança semanal (na pasta escolhida e/ou no Google Drive). */
+    fun weeklyBackupIfDue() {
+        val app = getApplication<Application>()
+        val prefs = app.getSharedPreferences("weekly_backup", android.content.Context.MODE_PRIVATE)
+        if (System.currentTimeMillis() - prefs.getLong("time", 0L) < 7 * 24 * 3600_000L) return
+        val st = _state.value.settings
+        if (!_state.value.loaded || !st.weeklyBackup) return
+        val local = st.backupUri.isNotEmpty()
+        val drive = st.googleDrive && st.googleEmail.isNotEmpty()
+        if (!local && !drive) return
+        viewModelScope.launch {
+            val ok = (local && backupNow()) or (drive && backupToDrive())
+            if (ok) prefs.edit().putLong("time", System.currentTimeMillis()).apply()
         }
     }
 

@@ -96,6 +96,10 @@ enum class Gesture(val label: String, val default: String) {
     PinchIn("Pinça (fechar os dedos)", "settings"),
     PinchOut("Pinça (abrir os dedos)", "none"),
     DockUp("Deslizar para cima no dock", "drawer"),
+    DockLeft("Deslizar para a esquerda no dock", "none"),
+    DockRight("Deslizar para a direita no dock", "none"),
+    TwoLeft("Dois dedos para a esquerda", "none"),
+    TwoRight("Dois dedos para a direita", "none"),
 }
 
 /** Ações que um gesto pode fazer. "app:<chave>" abre um app. */
@@ -114,6 +118,10 @@ object Actions {
         "today" to "Página Hoje",
         "settings" to "Ajustes da launcher",
         "focus" to "Ligar/desligar modo foco",
+        "flashlight" to "Lanterna",
+        "camera" to "Abrir câmera",
+        "assistant" to "Assistente",
+        "wallpaper_next" to "Próximo papel de parede",
     )
 
     fun label(code: String, apps: Map<String, AppInfo>): String =
@@ -268,6 +276,19 @@ data class Settings(
     val widgetBackdrop: Boolean = false,
     /** Reflexo de luz no Liquid Glass que anda conforme o celular inclina (estilo HyperOS 4). */
     val glassLight: Boolean = true,
+    /** Já passou pela primeira abertura (apresentação). */
+    val onboarded: Boolean = false,
+    /** Sites de notícias da página Hoje (endereços de feed RSS). */
+    val newsSources: List<String> = emptyList(),
+    val showNews: Boolean = false,
+    /** Papel de parede que troca sozinho: intervalo em horas (0 = desligado). */
+    val wallRotateHours: Int = 0,
+    /** Modo foco deixa a launcher em preto e branco. */
+    val focusGray: Boolean = true,
+    /** Cópia de segurança semanal (pasta e/ou Google Drive). */
+    val weeklyBackup: Boolean = false,
+    /** Spotlight guarda as últimas buscas. */
+    val searchHistory: Boolean = true,
     /** Nomes embaixo dos apps na gaveta. */
     val drawerLabels: Boolean = true,
     /** Nome embaixo das pastas (tela inicial, gaveta e dock). */
@@ -385,7 +406,13 @@ object Ids {
     /** Widget de verdade (sozinho ou numa pilha) — não vai para backup, é do aparelho. */
     fun isHostWidget(id: String) = isWidget(id) || isStack(id)
     fun isBuiltin(id: String) = id.startsWith("c:")
-    fun isIcon(id: String) = isApp(id) || isFolder(id) || isPair(id)
+    fun isIcon(id: String) = isApp(id) || isFolder(id) || isPair(id) || isShortcut(id)
+
+    /** Atalho de app fixado na tela inicial: "h:<chave do app>|<id do atalho>". */
+    fun shortcut(appKey: String, shortcutId: String) = "h:$appKey|$shortcutId"
+    fun isShortcut(id: String) = id.startsWith("h:")
+    fun shortcutApp(id: String) = id.substring(2).substringBefore("|")
+    fun shortcutId(id: String) = id.substring(2).substringAfter("|")
     fun raw(id: String) = id.substring(2)
 
     /** Widgets do Nimbus que podem entrar numa pilha. Na pilha eles viram um número negativo. */

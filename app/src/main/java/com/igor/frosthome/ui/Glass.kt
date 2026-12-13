@@ -73,7 +73,7 @@ object Glass {
     val Accent: Color
         @Composable @ReadOnlyComposable get() = LocalPalette.current.accent
     val TextShadow = Shadow(color = Color(0x66000000), blurRadius = 8f)
-    val PanelShape = RoundedCornerShape(28.dp)
+    val PanelShape = RoundedCornerShape(26.dp)
 }
 
 /** O modo escolhido (Claro, Escuro, AMOLED ou igual ao sistema) está escuro agora? */

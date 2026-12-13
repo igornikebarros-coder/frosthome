@@ -3,6 +3,7 @@ package com.igor.frosthome.ui
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
+import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
 import android.widget.Toast
@@ -39,12 +40,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -84,6 +87,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -302,6 +306,7 @@ fun LauncherRoot(
         s.routines.firstOrNull { it.activeAt(dow, min) }
     }
     val focusActive = remember(s, minuteTick, activeRoutine) { focusNow(s) || activeRoutine?.focus == true }
+    val grayFocus = focusActive && s.focusGray
     /** Dock da rotina (se ela tiver um) no lugar do dock normal. */
     val dockOverride = remember(activeRoutine, state.apps) {
         activeRoutine?.dock?.filter { it in state.apps }?.takeIf { it.isNotEmpty() }?.map(Ids::app)
@@ -495,6 +500,10 @@ fun LauncherRoot(
     }
 
     fun open(id: String, bounds: Rect) {
+        if (Ids.isShortcut(id)) {
+            if (!Shortcuts.startPinned(context, id, state.apps, bounds)) state.apps[Ids.shortcutApp(id)]?.let { launchApp(it, bounds) }
+            return
+        }
         if (Ids.isPair(id)) {
             val pr = state.pairs[Ids.raw(id)] ?: return
             val a = state.apps[pr.first]; val b = state.apps[pr.second]
@@ -538,6 +547,14 @@ fun LauncherRoot(
             code == "focus" -> toggleFocus()
             code == "spotlight" -> spotlight = true
             code == "one_hand" -> oneHand = !oneHand
+            code == "flashlight" -> Torch.toggle(context)
+            code == "camera" -> runCatching {
+                context.startActivity(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            code == "assistant" -> runCatching {
+                context.startActivity(Intent(Intent.ACTION_VOICE_COMMAND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { runCatching { context.startActivity(Intent(Intent.ACTION_ASSIST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+            code == "wallpaper_next" -> scope.launch { WallpaperRotator.next(context, force = true) }
         }
     }
 
@@ -741,6 +758,11 @@ fun LauncherRoot(
             if (!ownBackdrop) Backdrop.setParallax(0f, 0f)
         }
     }
+    // O rodízio usa apenas as fotos escolhidas; a captura do efeito vidro continua manual.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (settings.wallRotateHours > 0) scope.launch { WallpaperRotator.next(context, hours = settings.wallRotateHours) }
+        if (settings.weeklyBackup) vm.weeklyBackupIfDue()
+    }
     LaunchedEffect(liquid) {
         if (liquid) snapshotFlow { drawer.progress + homeEnter.value + pagerState.currentPageOffsetFraction }.collect { Backdrop.bump() }
     }
@@ -780,7 +802,15 @@ fun LauncherRoot(
         Modifier
             .fillMaxSize()
             // Some por um instante enquanto o print do papel de parede é tirado
-            .graphicsLayer { alpha = if (WallpaperCapture.hiding) 0f else 1f }
+            .graphicsLayer {
+                alpha = if (WallpaperCapture.hiding) 0f else 1f
+                // Modo foco visual: a launcher fica em preto e branco (menos vontade de abrir app)
+                renderEffect = if (grayFocus && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    android.graphics.RenderEffect.createColorFilterEffect(
+                        android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
+                    ).asComposeRenderEffect()
+                } else null
+            }
             .onSizeChanged {
                 rootSize = it
                 drawer.heightPx = it.height.toFloat().coerceAtLeast(1f)
@@ -827,6 +857,8 @@ fun LauncherRoot(
                                     total += c.positionChange()
                                     tracker.addPosition(c.uptimeMillis, c.position)
                                     if (abs(total.y) > slop && abs(total.y) > abs(total.x)) { mode = 1; c.consume() }
+                                    // Deslizar para os lados no dock (gesto próprio); fora do dock é a troca de página
+                                    else if (abs(total.x) > slop && inDock && (settings.gesture(Gesture.DockLeft) != "none" || settings.gesture(Gesture.DockRight) != "none")) { mode = 3; c.consume() }
                                     else if (abs(total.x) > slop) return@awaitEachGesture
                                 }
                                 1 -> {
@@ -851,6 +883,11 @@ fun LauncherRoot(
                                     pan += ev.calculatePan()
                                     ev.changes.forEach { it.consume() }
                                 }
+                                3 -> {
+                                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    total += c.positionChange()
+                                    c.consume()
+                                }
                             }
                         }
                         when (mode) {
@@ -861,9 +898,15 @@ fun LauncherRoot(
                                     zoom > 1.35f -> Gesture.PinchOut
                                     pan.y < -110.dp.toPx() -> Gesture.TwoUp
                                     pan.y > 110.dp.toPx() -> Gesture.TwoDown
+                                    pan.x < -110.dp.toPx() -> Gesture.TwoLeft
+                                    pan.x > 110.dp.toPx() -> Gesture.TwoRight
                                     else -> null
                                 }
                                 if (g != null) perform(settings.gesture(g))
+                            }
+                            3 -> when {
+                                total.x < -70.dp.toPx() -> perform(settings.gesture(Gesture.DockLeft))
+                                total.x > 70.dp.toPx() -> perform(settings.gesture(Gesture.DockRight))
                             }
                         }
                     }
@@ -933,10 +976,12 @@ fun LauncherRoot(
                             widgets = widgets,
                             onAddWidget = { sheet = Sheet.Widgets(today = true) },
                             onRemoveWidget = { id ->
-                                if (Ids.isWidget(id)) widgets.delete(Ids.widgetId(id))
+                                vm.checkpoint("Widget removido").forEach { widgets.delete(it) }
+                                if (Ids.isWidget(id)) vm.deleteHostLater(Ids.widgetId(id))
                                 vm.removeTodayWidget(id)
                             },
                             onMoveWidget = { id, d -> vm.moveTodayWidget(id, d) },
+                            onUpdateSettings = { change -> vm.updateSettings(change) },
                         )
                     },
                 )
@@ -1059,7 +1104,7 @@ fun LauncherRoot(
                     maxGridHeight = maxGrid,
                     onOpen = ::open,
                     onItemMenu = { id, b -> popup = Popup.Item(id, Where.Folder, b, shownFolder.id) },
-                    onDissolve = { vm.dissolveFolder(shownFolder.id); openFolder = null },
+                    onDissolve = { vm.checkpoint("Pasta desfeita").forEach { widgets.delete(it) }; vm.dissolveFolder(shownFolder.id); openFolder = null },
                     dragOut = folderDetach,
                 )
             }
@@ -1079,7 +1124,12 @@ fun LauncherRoot(
                         scope.launch { delay(120); goToReal(curState.pageCount - 1 + curToday) }
                     }
                     if (state.pageCount > 1 && pageMap.real(pagerState.currentPage) >= todayOffset) {
-                        ActionRow(Icons.Filled.Delete, "Remover esta página", danger = true) { vm.removePage(homePage()); sheet = null }
+                        ActionRow(Icons.Filled.Delete, "Remover esta página", danger = true) {
+                            vm.checkpoint("Página removida").forEach { widgets.delete(it) }
+                            // Widgets da página só somem de vez quando o "Desfazer" acabar
+                            state.home.filter { it.page == homePage() && Ids.isWidget(it.id) }.forEach { vm.deleteHostLater(Ids.widgetId(it.id)) }
+                            vm.removePage(homePage()); sheet = null
+                        }
                     }
                     ActionRow(Icons.Filled.Face, "Papel de parede") { sheet = null; SystemActions.pickWallpaper(context) }
                     ActionRow(Icons.Filled.Settings, "Ajustes da launcher") { sheet = null; showSettings = true }
@@ -1251,18 +1301,21 @@ fun LauncherRoot(
                     if (stackId != null) {
                         if (wid != -1) PopupRow(Icons.Filled.Close, "Remover este widget", danger = true) {
                             popup = null
-                            if (wid >= 0) widgets.delete(wid)
+                            vm.checkpoint("Widget removido").forEach { widgets.delete(it) }
+                            vm.deleteHostLater(wid)
                             vm.removeFromStack(stackId, wid)
                         }
                         PopupRow(Icons.Filled.Delete, "Remover a pilha", danger = true) {
                             popup = null
                             if (resizingId == item.id) resizingId = null
-                            vm.deleteStack(stackId).filter { it >= 0 }.forEach { widgets.delete(it) }
+                            vm.checkpoint("Pilha removida").forEach { widgets.delete(it) }
+                            vm.deleteStack(stackId).filter { it >= 0 }.forEach { vm.deleteHostLater(it) }
                         }
                     } else PopupRow(Icons.Filled.Delete, "Remover", danger = true) {
                         popup = null
                         if (resizingId == item.id) resizingId = null
-                        if (wid >= 0) { widgets.delete(wid); vm.removeWidget(wid) } else vm.removeFromHome(item.id)
+                        vm.checkpoint("Widget removido").forEach { widgets.delete(it) }
+                        if (wid >= 0) { vm.deleteHostLater(wid); vm.removeWidget(wid) } else vm.removeFromHome(item.id)
                     }
                 }
                 null -> Unit
@@ -1301,8 +1354,8 @@ fun LauncherRoot(
                 val snap = drag.snapshot
                 when {
                     Ids.isIcon(dragging.id) -> ItemTile(dragging.id, env, s.iconSizeDp.dp, s.showLabels)
-                    snap != null -> Image(snap, null, Modifier.fillMaxSize().padding(6.dp).clip(RoundedCornerShape(22.dp)))
-                    else -> Box(Modifier.fillMaxSize().padding(6.dp).glass(RoundedCornerShape(22.dp), 1.3f))
+                    snap != null -> Image(snap, null, Modifier.fillMaxSize().padding(6.dp).clip(RoundedCornerShape(20.dp)))
+                    else -> Box(Modifier.fillMaxSize().padding(6.dp).glass(RoundedCornerShape(20.dp), 1.3f))
                 }
             }
         }
@@ -1342,6 +1395,43 @@ fun LauncherRoot(
                 )
             }
         }
+
+        // ---------- Desfazer (por alguns segundos depois de remover algo) ----------
+        val undoLabel = vm.undoLabel
+        val undoToken = vm.undoToken
+        LaunchedEffect(undoToken) {
+            if (vm.undoLabel == null) return@LaunchedEffect
+            delay(5_000)
+            vm.undoExpired().forEach { widgets.delete(it) }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = undoLabel != null,
+            enter = fadeIn() + androidx.compose.animation.slideInVertically { it / 2 },
+            exit = fadeOut() + androidx.compose.animation.slideOutVertically { it / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 120.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .glass(RoundedCornerShape(50), strength = 1.3f)
+                    .glassTint(Color(0x55101828))
+                    .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            ) {
+                Text(undoLabel ?: "", color = Color.White, fontSize = 14.sp)
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "Desfazer", color = Glass.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { vm.undo() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
+
+        // ---------- Primeira abertura ----------
+        if (state.loaded && !s.onboarded && !showSettings) Onboarding(state, vm)
 
         // ---------- Janela volta ao ícone (ao sair do app) ----------
         shrink?.let { m ->
@@ -1469,22 +1559,49 @@ private fun ItemPopupContent(
                 PopupIconButton(Icons.Filled.Delete, "Remover", danger = true) { act { SystemActions.uninstall(context, app) } }
             }
 
-            // Notificações do app (até 2) — apps protegidos não mostram prévia
+            // Prévia das notificações do app (apps protegidos não mostram)
             val isPrivate = app.key in state.settings.privateApps
-            recent.filter { it.packageName == app.packageName && !isPrivate }.take(2).forEach { n ->
-                Column(
-                    Modifier
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .clickable { if (!NotificationHub.open(context, n)) onLaunch(app); onClose() }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Text(n.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (n.text.isNotEmpty()) Text(n.text, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val mine = recent.filter { it.packageName == app.packageName && !isPrivate }
+            if (mine.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp)) {
+                    Text("Notificações · ${mine.size}", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    if (mine.size > 1) Text(
+                        "Limpar", color = Glass.Accent, fontSize = 12.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { mine.forEach { NotificationHub.dismiss(it) } }.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
                 }
             }
+            mine.take(3).forEach { n ->
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.09f))
+                        .clickable { if (!NotificationHub.open(context, n)) onLaunch(app); onClose() }
+                        .padding(start = 12.dp, top = 9.dp, bottom = 9.dp, end = 4.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(n.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            Text(
+                                "  " + android.text.format.DateUtils.getRelativeTimeSpanString(n.time, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS),
+                                color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, maxLines = 1,
+                            )
+                        }
+                        if (n.text.isNotEmpty()) Text(n.text, color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(
+                        "✕", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp,
+                        modifier = Modifier.clip(CircleShape).clickable { NotificationHub.dismiss(n) }.padding(8.dp),
+                    )
+                }
+            }
+            if (mine.size > 3) Text(
+                "+${mine.size - 3} na barra de notificações", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp,
+                modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 4.dp),
+            )
 
             // Atalhos do app
             shortcuts.take(if (isPrivate) 0 else 4).forEach { sc ->
@@ -1494,7 +1611,18 @@ private fun ItemPopupContent(
                 ) {
                     if (sc.icon != null) Image(sc.icon, null, Modifier.size(20.dp)) else Spacer(Modifier.size(20.dp))
                     Spacer(Modifier.width(12.dp))
-                    Text(sc.label, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(sc.label, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    // Fixar o atalho na tela inicial como um ícone
+                    val scId = Ids.shortcut(app.key, sc.info.id)
+                    if (state.home.none { it.id == scId }) Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .clickable { Shortcuts.pinned[scId] = sc; vm.addToHome(scId); onClose() },
+                    ) { Text("+", color = Color.White, fontSize = 16.sp) }
                 }
             }
             Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
@@ -1528,7 +1656,7 @@ private fun ItemPopupContent(
                     if (state.folders.isNotEmpty()) PopupRow(Icons.Filled.Create, "Mover para pasta") { onPickFolder(listOf(app.key)) }
                     PopupRow(Icons.Filled.Check, "Selecionar vários") { act { onSelect(id) } }
                 }
-                if (folder != null) PopupRow(Icons.Filled.ExitToApp, "Desfazer pasta", danger = true) { act { vm.dissolveFolder(folder.id) } }
+                if (folder != null) PopupRow(Icons.Filled.ExitToApp, "Desfazer pasta", danger = true) { act { vm.checkpoint("Pasta desfeita"); vm.dissolveFolder(folder.id) } }
             }
             Where.Home -> {
                 if (folder != null) PopupRow(Icons.Filled.Edit, "Abrir pasta") { act { onOpenFolder(folder.id) } }
@@ -1566,7 +1694,7 @@ private fun ItemPopupContent(
                     }
                 }
                 if (!dockFull && !inDock) PopupRow(Icons.Filled.Star, "Mover para o dock") { act { vm.addToDock(id) } }
-                PopupRow(Icons.Filled.Close, "Tirar da tela inicial") { act { vm.removeFromHome(id) } }
+                PopupRow(Icons.Filled.Close, "Tirar da tela inicial") { act { vm.checkpoint("Removido da tela inicial"); vm.removeFromHome(id) } }
             }
             Where.Dock -> {
                 if (folder != null) PopupRow(Icons.Filled.Edit, "Abrir pasta") { act { onOpenFolder(folder.id) } }

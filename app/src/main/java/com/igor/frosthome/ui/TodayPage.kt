@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -86,6 +87,7 @@ fun TodayPage(
     onAddWidget: () -> Unit = {},
     onRemoveWidget: (String) -> Unit = {},
     onMoveWidget: (String, Int) -> Unit = { _, _ -> },
+    onUpdateSettings: ((com.igor.frosthome.data.Settings) -> com.igor.frosthome.data.Settings) -> Unit = {},
 ) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
@@ -127,7 +129,13 @@ fun TodayPage(
         }
 
         // Widgets escolhidos (de outros apps ou do Nimbus), no mesmo estilo de vidro da interface
+        // Resumo inteligente do dia (chuva, próximo compromisso, bateria…)
+        SmartSummary(weather, events, recent.size)
+
         TodayWidgets(state, widgets, onAddWidget, onRemoveWidget, onMoveWidget)
+
+        // Notícias dos sites escolhidos (como o Discover do Google)
+        if (state.settings.showNews) NewsSection(state.settings.newsSources, refresh) { list -> onUpdateSettings { it.copy(newsSources = list) } }
 
         // Gmail (com a conta Google conectada)
         if (state.settings.googleGmail && state.settings.googleEmail.isNotEmpty()) {
@@ -143,7 +151,7 @@ fun TodayPage(
                 }
                 when {
                     box == null -> Text("Carregando… (precisa de internet)", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
-                    box.unread == 0 -> Text("Nenhum e-mail não lido 🎉", color = Color.White, fontSize = 15.sp)
+                    box.unread == 0 -> Text("Nenhum e-mail não lido", color = Color.White, fontSize = 15.sp)
                     else -> Column(Modifier.fillMaxWidth().clickable { openGmail() }) {
                         Text("${box.unread} não lidos", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Light)
                         box.latest.forEach { m ->
@@ -165,7 +173,7 @@ fun TodayPage(
                     CardButton("Permitir localização aproximada") { askPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
                 w == null -> Text("Carregando… (precisa de internet e localização recente)", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
                 else -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(w.emoji, fontSize = 40.sp)
+                    GlyphIcon(weatherGlyph(w.code, isNightNow()), 40.dp)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text("${w.temp}°", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Light)
@@ -181,7 +189,7 @@ fun TodayPage(
             if (!context.granted(Manifest.permission.READ_CALENDAR)) {
                 CardButton("Mostrar meus compromissos") { askPermission.launch(Manifest.permission.READ_CALENDAR) }
             } else if (events.isEmpty()) {
-                Text("Nada nas próximas 48 horas 🎉", color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp)
+                Text("Nada nas próximas 48 horas", color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp)
             } else {
                 events.forEach { e ->
                     Row(
@@ -467,5 +475,199 @@ private fun GlassPill(text: String, onClick: () -> Unit) {
             .glass(RoundedCornerShape(50), strength = 1.1f)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
+    )
+}
+
+
+// ======================= Resumo inteligente =======================
+
+@Composable
+private fun SmartSummary(weather: Weather?, events: List<CalendarEvent>, notifCount: Int) {
+    val context = LocalContext.current
+    val forecast by produceState<com.igor.frosthome.data.Forecast?>(null) {
+        value = withContext(Dispatchers.IO) { WeatherRepo.forecast(context) }
+    }
+    val minute = rememberTicker(60_000L)
+    val now = remember(minute) { System.currentTimeMillis() }
+    val battery = remember(minute) {
+        val i = context.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val lvl = i?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val sc = i?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val plugged = (i?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        if (lvl < 0) null else (lvl * 100 / sc) to plugged
+    }
+    class Line(val glyph: Glyph, val text: String, val action: Pair<String, () -> Unit>? = null)
+    val lines = buildList {
+        // Chuva nas próximas 12 horas
+        val rain = forecast?.hours?.take(12)?.firstOrNull { it.rain >= 50 }
+        if (rain != null) add(Line(Glyph.Rain, "Chuva por volta das ${rain.hour}h (${rain.rain}%). Leve guarda-chuva."))
+        else forecast?.days?.firstOrNull()?.let { d ->
+            if (d.max >= 30) add(Line(Glyph.Sun, "Dia quente: máxima de ${d.max}°. Beba água."))
+            else if (d.min <= 12) add(Line(Glyph.Thermometer, "Mínima de ${d.min}°. Leve um casaco."))
+        }
+        // Próximo compromisso
+        val next = events.firstOrNull { !it.allDay && it.begin > now }
+        if (next != null) {
+            val mins = ((next.begin - now) / 60_000L).toInt()
+            val whenTxt = when {
+                mins < 1 -> "agora"
+                mins < 60 -> "em $mins min"
+                mins < 24 * 60 -> "às " + SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(Date(next.begin))
+                else -> "amanhã"
+            }
+            val act = if (next.location.isNotBlank() && mins < 6 * 60) "Rota" to {
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=" + android.net.Uri.encode(next.location)))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+                Unit
+            } else null
+            add(Line(Glyph.Alarm, "${next.title} $whenTxt" + (if (next.location.isNotBlank()) " · ${next.location}" else ""), act))
+        }
+        val today = events.count { val c = Calendar.getInstance().apply { timeInMillis = it.begin }; c.get(Calendar.DAY_OF_YEAR) == Calendar.getInstance().get(Calendar.DAY_OF_YEAR) }
+        if (today > 1) add(Line(Glyph.Check, "$today compromissos hoje"))
+        battery?.let { (lvl, plugged) -> if (lvl <= 20 && !plugged) add(Line(Glyph.Phone, "Bateria em $lvl%. Carregue antes de sair.")) }
+        if (notifCount >= 5) add(Line(Glyph.Message, "$notifCount notificações esperando"))
+    }
+    if (lines.isEmpty()) return
+    TodayCard("Seu dia") {
+        lines.forEach { l ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 5.dp)) {
+                GlyphIcon(l.glyph, 20.dp)
+                Spacer(Modifier.width(12.dp))
+                Text(l.text, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                l.action?.let { (label, run) ->
+                    Text(
+                        label, color = Glass.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).clickable { run() }.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ======================= Notícias =======================
+
+@Composable
+private fun NewsSection(sources: List<String>, refresh: Int, onSources: (List<String>) -> Unit) {
+    val context = LocalContext.current
+    var force by remember { mutableIntStateOf(0) }
+    val items by produceState<List<com.igor.frosthome.data.NewsItem>?>(null, sources, refresh, force) {
+        value = withContext(Dispatchers.IO) { com.igor.frosthome.data.News.load(context, sources, force > 0) }
+    }
+    var choosing by remember { mutableStateOf(false) }
+    var showAll by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp, top = 6.dp)) {
+        Text("Notícias", style = LabelStyle, fontSize = 20.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(
+            "Sites", color = Color.White, fontSize = 13.sp,
+            modifier = Modifier.clip(RoundedCornerShape(50)).glass(RoundedCornerShape(50), strength = 1.0f, sampleBackdrop = false)
+                .clickable { choosing = true }.padding(horizontal = 14.dp, vertical = 7.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "Atualizar", color = Color.White, fontSize = 13.sp,
+            modifier = Modifier.clip(RoundedCornerShape(50)).glass(RoundedCornerShape(50), strength = 1.0f, sampleBackdrop = false)
+                .clickable { force++ }.padding(horizontal = 14.dp, vertical = 7.dp),
+        )
+    }
+    val list = items
+    when {
+        list == null -> Text("Carregando notícias…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, modifier = Modifier.padding(6.dp))
+        list.isEmpty() -> Text("Sem notícias agora. Confira a internet ou escolha outros sites.", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, modifier = Modifier.padding(6.dp))
+        else -> {
+            val shown = if (showAll) list else list.take(8)
+            shown.forEachIndexed { i, n -> NewsCard(n, big = i == 0 || i % 5 == 0) }
+            if (list.size > shown.size) Text(
+                "Mostrar mais", color = Glass.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).clickable { showAll = true }.padding(12.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+    }
+    if (choosing) NewsSourcesDialog(sources.ifEmpty { com.igor.frosthome.data.News.defaults }, onDone = { onSources(it); choosing = false }, onCancel = { choosing = false })
+}
+
+@Composable
+private fun NewsCard(n: com.igor.frosthome.data.NewsItem, big: Boolean) {
+    val context = LocalContext.current
+    val img by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, n.image) {
+        value = n.image?.let { u -> withContext(Dispatchers.IO) { com.igor.frosthome.data.News.image(u)?.asImageBitmap() } }
+    }
+    val ago = if (n.time > 0) android.text.format.DateUtils.getRelativeTimeSpanString(n.time, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString() else ""
+    val open = {
+        if (com.igor.frosthome.data.News.isWebLink(n.link)) runCatching {
+            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(n.link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        Unit
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .glass(RoundedCornerShape(26.dp), strength = 1.1f)
+            .glassTint(Color(0x22101828))
+            .clickable { open() }
+    ) {
+        if (big && img != null) {
+            androidx.compose.foundation.Image(
+                img!!, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().height(180.dp),
+            )
+        }
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(n.title, color = Color.White, fontSize = if (big) 17.sp else 15.sp, fontWeight = FontWeight.Medium, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Spacer(Modifier.height(6.dp))
+                Text(listOf(n.source, ago).filter { it.isNotEmpty() }.joinToString(" · "), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+            }
+            if (!big && img != null) {
+                Spacer(Modifier.width(12.dp))
+                androidx.compose.foundation.Image(
+                    img!!, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(16.dp)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewsSourcesDialog(current: List<String>, onDone: (List<String>) -> Unit, onCancel: () -> Unit) {
+    var picked by remember { mutableStateOf(current.toSet()) }
+    var custom by remember { mutableStateOf("") }
+    val extra = current.filter { u -> com.igor.frosthome.data.News.presets.none { it.url == u } }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Sites de notícias") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                (com.igor.frosthome.data.News.presets.map { it.name to it.url } + extra.map { com.igor.frosthome.data.News.nameFor(it) to it }).forEach { (name, url) ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().clickable { picked = if (url in picked) picked - url else picked + url }.padding(vertical = 2.dp),
+                    ) {
+                        androidx.compose.material3.Checkbox(url in picked, { picked = if (url in picked) picked - url else picked + url })
+                        Text(name)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                androidx.compose.material3.OutlinedTextField(
+                    custom, { custom = it }, singleLine = true,
+                    label = { Text("Outro site (endereço do feed RSS)") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                val c = custom.trim().let { if (it.isNotEmpty() && !it.startsWith("http")) "https://$it" else it }
+                onDone((picked + listOfNotNull(c.ifEmpty { null })).toList())
+            }) { Text("Salvar") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onCancel) { Text("Cancelar") } },
     )
 }

@@ -33,7 +33,7 @@ fun GoogleFeedPage(feed: GoogleFeed?, onSettings: () -> Unit) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(
             Modifier
-                .glass(RoundedCornerShape(28.dp), strength = 1.3f)
+                .glass(RoundedCornerShape(26.dp), strength = 1.3f)
                 .glassTint(Color(0x33101828))
                 .padding(22.dp)
         ) {

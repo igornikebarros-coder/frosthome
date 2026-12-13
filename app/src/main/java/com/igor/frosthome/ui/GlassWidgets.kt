@@ -193,7 +193,7 @@ fun WeatherGlassWidget() {
         } else BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth > maxHeight * 1.4f
             if (wide) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize()) {
-                Text(x.emoji, fontSize = 40.sp)
+                GlyphIcon(weatherGlyph(x.code, isNightNow()), 40.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("${x.temp}°", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Light)
@@ -203,7 +203,7 @@ fun WeatherGlassWidget() {
             } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(x.description, color = Dim, fontSize = 13.sp, maxLines = 2, modifier = Modifier.weight(1f))
-                    Text(x.emoji, fontSize = 26.sp)
+                    GlyphIcon(weatherGlyph(x.code, isNightNow()), 26.dp)
                 }
                 Column {
                     Text("${x.temp}°", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Light)
@@ -231,7 +231,7 @@ fun BatteryGlassWidget() {
     }
     GlassCard(onClick = { SystemActions.openSettingsAction(context, Intent.ACTION_POWER_USAGE_SUMMARY) }) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(if (info.charging) "Carregando ⚡" else "Bateria", color = Dim, fontSize = 13.sp)
+            Text(if (info.charging) "Carregando" else "Bateria", color = Dim, fontSize = 13.sp)
             Column {
                 Text("${info.level}%", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Light)
                 Spacer(Modifier.height(6.dp))
@@ -350,7 +350,7 @@ fun MusicGlassWidget() {
             }
             else -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize()) {
                 Box(
-                    Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.15f)),
+                    Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (n.art != null) Image(n.art, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

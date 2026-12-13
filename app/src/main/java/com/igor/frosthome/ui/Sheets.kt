@@ -335,7 +335,7 @@ private fun PackIconGrid(packName: String, hint: String, onPick: (String) -> Uni
             }
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.aspectRatio(1f).padding(6.dp).clip(RoundedCornerShape(14.dp)).clickable { onPick(name) },
+                modifier = Modifier.aspectRatio(1f).padding(6.dp).clip(RoundedCornerShape(16.dp)).clickable { onPick(name) },
             ) { img?.let { Image(it, name, Modifier.size(48.dp)) } }
         }
     }

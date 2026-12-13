@@ -280,6 +280,13 @@ class Store(context: Context) {
         put("widgetCorner", st.widgetCorner)
         put("widgetBackdrop", st.widgetBackdrop)
         put("glassLight", st.glassLight)
+        put("onboarded", st.onboarded)
+        put("newsSources", JSONArray(st.newsSources))
+        put("showNews", st.showNews)
+        put("wallRotateHours", st.wallRotateHours)
+        put("focusGray", st.focusGray)
+        put("weeklyBackup", st.weeklyBackup)
+        put("searchHistory", st.searchHistory)
         put("drawerLabels", st.drawerLabels)
         put("folderNames", st.folderNames.name)
         put("folderIconScale", st.folderIconScale)
@@ -476,6 +483,14 @@ class Store(context: Context) {
             widgetCorner = o.optInt("widgetCorner", d.widgetCorner),
             widgetBackdrop = o.optBoolean("widgetBackdrop", d.widgetBackdrop),
             glassLight = o.optBoolean("glassLight", d.glassLight),
+            // Quem já usava o Nimbus antes desta versão não vê a apresentação
+            onboarded = o.optBoolean("onboarded", o.has("homeColumns")),
+            newsSources = strings(o.optJSONArray("newsSources")?.toString()),
+            showNews = o.optBoolean("showNews", d.showNews),
+            wallRotateHours = o.optInt("wallRotateHours", d.wallRotateHours),
+            focusGray = o.optBoolean("focusGray", d.focusGray),
+            weeklyBackup = o.optBoolean("weeklyBackup", d.weeklyBackup),
+            searchHistory = o.optBoolean("searchHistory", d.searchHistory),
             drawerLabels = o.optBoolean("drawerLabels", d.drawerLabels),
             folderNames = enumOr(o.optString("folderNames"), d.folderNames),
             folderIconScale = o.optInt("folderIconScale", d.folderIconScale),

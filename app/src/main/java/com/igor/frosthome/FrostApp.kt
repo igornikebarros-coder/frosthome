@@ -15,11 +15,26 @@ class FrostApp : Application() {
     override fun onCreate() {
         super.onCreate()
         val previous = Thread.getDefaultUncaughtExceptionHandler()
+        // Travou 2 vezes em menos de 1 minuto? Liga o modo seguro (efeitos pesados desligados)
+        val prefs = getSharedPreferences("crash_guard", Context.MODE_PRIVATE)
+        val times = prefs.getString("times", "")!!.split(',').mapNotNull { it.toLongOrNull() }
+            .filter { System.currentTimeMillis() - it < 60_000L }
+        SafeMode.triggered = times.size >= 2
+        if (SafeMode.triggered) prefs.edit().remove("times").commit()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching { CrashLog.save(this, thread, error) }
+            runCatching {
+                val now = (times + System.currentTimeMillis()).takeLast(5).joinToString(",")
+                prefs.edit().putString("times", now).commit()
+            }
             previous?.uncaughtException(thread, error)
         }
     }
+}
+
+/** Proteção contra travamentos seguidos: desliga os efeitos pesados uma vez e avisa. */
+object SafeMode {
+    @Volatile var triggered = false
 }
 
 object CrashLog {

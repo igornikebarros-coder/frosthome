@@ -29,6 +29,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (SafeMode.triggered && savedInstanceState == null) {
+            android.widget.Toast.makeText(this, "O Nimbus travou seguidas vezes: os efeitos pesados foram desligados", android.widget.Toast.LENGTH_LONG).show()
+        }
         // Ícones da barra de status sempre claros sobre o papel de parede
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),

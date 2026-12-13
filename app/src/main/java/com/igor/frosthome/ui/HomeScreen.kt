@@ -539,9 +539,9 @@ private fun CellGrid(
                         .size(cw, ch)
                         .padding(3.dp)
                         .graphicsLayer { alpha = guides }
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(Color.White.copy(alpha = 0.06f))
-                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
                 )
             }
         }
@@ -556,9 +556,9 @@ private fun CellGrid(
                     .offset(tx, ty)
                     .size(cw * t.w, ch * t.h)
                     .padding(4.dp)
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(20.dp))
                     .background(Color.White.copy(alpha = 0.10f))
-                    .border(2.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                    .border(2.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
             )
         }
 
@@ -683,9 +683,9 @@ private fun ResizeFrame(item: HomeItem, cw: Dp, ch: Dp, cols: Int, rows: Int, on
             Modifier
                 .fillMaxSize()
                 .padding(3.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(accent.copy(alpha = 0.12f))
-                .border(2.dp, accent, RoundedCornerShape(22.dp))
+                .border(2.dp, accent, RoundedCornerShape(20.dp))
         )
         // Tamanho atual no meio
         Text(

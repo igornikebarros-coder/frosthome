@@ -192,7 +192,7 @@ fun BoxScope.AnchoredPopup(
                 Modifier
                     .width(width)
                     .graphicsLayerCompat(anim, origin)
-                    .glass(RoundedCornerShape(22.dp), strength = 1.5f)
+                    .glass(RoundedCornerShape(20.dp), strength = 1.5f)
                     .glassTint(Color(0x66101828))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .padding(vertical = 6.dp),
@@ -254,7 +254,7 @@ fun PopupIconButton(icon: ImageVector, label: String, danger: Boolean = false, o
     val color = if (danger) Color(0xFFFF8A8A) else Color.White
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 6.dp),
+        modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 6.dp),
     ) {
         Box(
             contentAlignment = Alignment.Center,
