@@ -264,6 +264,8 @@ class Store(context: Context) {
         put("nightStart", st.nightStart)
         put("privateApps", JSONArray(st.privateApps.toList()))
         put("todayWidgets", JSONArray(st.todayWidgets))
+        put("todayV2", true)
+        put("todaySizes", JSONObject().apply { st.todaySizes.forEach { (k, v) -> put(k, v) } })
         put("autoBackup", st.autoBackup)
         put("backupUri", st.backupUri)
         put("googleEmail", st.googleEmail)
@@ -466,7 +468,12 @@ class Store(context: Context) {
             dayStart = o.optInt("dayStart", d.dayStart),
             nightStart = o.optInt("nightStart", d.nightStart),
             privateApps = strings(o.optJSONArray("privateApps")?.toString()).toSet(),
-            todayWidgets = strings(o.optJSONArray("todayWidgets")?.toString()),
+            // Antes os widgets da página Hoje ficavam numa lista só deles; agora as seções entram junto
+            todayWidgets = strings(o.optJSONArray("todayWidgets")?.toString()).let { old ->
+                if (o.optBoolean("todayV2", false)) old
+                else listOf("t:summary") + old + TodayDefaults.drop(1)
+            },
+            todaySizes = o.optJSONObject("todaySizes")?.let { j -> j.keys().asSequence().associateWith { j.optInt(it, 2).coerceIn(1, 3) } } ?: emptyMap(),
             autoBackup = o.optBoolean("autoBackup", d.autoBackup),
             backupUri = o.optString("backupUri", d.backupUri),
             googleEmail = o.optString("googleEmail", d.googleEmail),

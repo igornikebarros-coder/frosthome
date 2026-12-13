@@ -443,7 +443,7 @@ private fun HubPage(state: LauncherState, vm: LauncherViewModel, onBack: () -> U
         else runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(s.iconPack, 0)).toString() }.getOrDefault("Pacote")
     }
     val activeGestures = Gesture.entries.count { s.gesture(it) != "none" }
-    val widgetCount = state.home.count { it.id.startsWith("w:") || it.id.startsWith("c:") || it.id.startsWith("s:") } + s.todayWidgets.size
+    val widgetCount = state.home.count { it.id.startsWith("w:") || it.id.startsWith("c:") || it.id.startsWith("s:") } + s.todayWidgets.count { !it.startsWith("t:") }
     val sections = listOf(
         "Visual" to listOf(
             Category(Page.Appearance, Icons.Filled.Star, Color(0xFF5B7CFA), "Estilo do vidro, cores e tom por horário", s.uiStyle.label),

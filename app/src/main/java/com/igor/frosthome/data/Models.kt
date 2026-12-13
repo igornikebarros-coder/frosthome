@@ -44,6 +44,20 @@ enum class ThemeColors(val label: String, val argb: Long) {
     Orange("Laranja", 0xFFFFB77A),
 }
 
+/** Seções próprias da página Hoje (ficam na mesma lista dos widgets, na ordem que o usuário quiser). */
+val TodaySections = linkedMapOf(
+    "t:summary" to "Seu dia",
+    "t:weather" to "Clima",
+    "t:agenda" to "Agenda",
+    "t:reminders" to "Lembretes",
+    "t:notifications" to "Notificações",
+    "t:usage" to "Tempo de tela",
+    "t:focus" to "Modo foco",
+    "t:gmail" to "Gmail",
+    "t:news" to "Notícias",
+)
+val TodayDefaults = TodaySections.keys.toList()
+
 /** Modo claro/escuro dos Ajustes, menus e janelas da launcher. */
 enum class AppTheme(val label: String) { System("Igual ao sistema"), Light("Claro"), Dark("Escuro"), Amoled("Escuro AMOLED") }
 enum class UiStyle(val label: String) { Glass("Vidro fosco"), Liquid("Liquid Glass"), Blur("Desfoque") }
@@ -251,7 +265,9 @@ data class Settings(
     /** Apps que pedem digital para abrir. */
     val privateApps: Set<String> = emptySet(),
     /** Widgets na página Hoje ("w:<id>" de outros apps ou ids dos widgets do Nimbus), em ordem. */
-    val todayWidgets: List<String> = emptyList(),
+    val todayWidgets: List<String> = TodayDefaults,
+    /** Tamanho de cada item da página Hoje: 1 = meia largura, 2 = largura toda, 3 = alto. */
+    val todaySizes: Map<String, Int> = emptyMap(),
     // Backup automático (pasta escolhida pelo usuário, via SAF)
     val autoBackup: Boolean = false,
     val backupUri: String = "",

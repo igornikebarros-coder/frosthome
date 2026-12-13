@@ -229,6 +229,8 @@ fun LauncherRoot(
     var lastLaunchAt by remember { mutableStateOf(0L) }
     /** Janela encolhendo até o ícone ao voltar para a tela inicial. */
     var shrink by remember { mutableStateOf<Morph?>(null) }
+    /** Página Hoje em modo de edição. */
+    var todayEditing by remember { mutableStateOf(false) }
     /** 0..1: desfoque da tela inicial durante a animação de abrir app. */
     val openBlur = remember { Animatable(0f) }
     var popup by remember { mutableStateOf<Popup?>(null) }
@@ -367,6 +369,10 @@ fun LauncherRoot(
     }
     val curToday by rememberUpdatedState(todayOffset)
     fun homePage() = (curMap.real(pagerState.currentPage) - curToday).coerceAtLeast(0)
+    // Saiu da página Hoje: sai do modo de edição dela
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }.collect { if (curToday != 1 || curMap.real(it) != 0) todayEditing = false }
+    }
 
     fun goToReal(real: Int) = scope.launch { pagerState.animateScrollToPage(curMap.nearest(pagerState.currentPage, real)) }
 
@@ -914,7 +920,11 @@ fun LauncherRoot(
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onDoubleTap = { perform(settings.gesture(Gesture.DoubleTap)) },
-                        onLongPress = { sheet = Sheet.HomeMenu },
+                        // Na página Hoje, segurar entra no modo de edição dela (não no menu da tela inicial)
+                        onLongPress = {
+                            if (curToday == 1 && curMap.real(pagerState.currentPage) == 0) todayEditing = true
+                            else sheet = Sheet.HomeMenu
+                        },
                     )
                 }
         ) {
@@ -975,8 +985,12 @@ fun LauncherRoot(
                             state, focusActive, onToggleFocus = { toggleFocus() }, onOpenApp = { launchApp(it, Rect()) },
                             widgets = widgets,
                             onAddWidget = { sheet = Sheet.Widgets(today = true) },
+                            editing = todayEditing,
+                            onEditingChange = { todayEditing = it },
+                            onResize = { id, sz -> vm.setTodaySize(id, sz) },
+                            onAddSection = { k -> vm.addTodayWidget(k) },
                             onRemoveWidget = { id ->
-                                vm.checkpoint("Widget removido").forEach { widgets.delete(it) }
+                                vm.checkpoint(if (id.startsWith("t:")) "Seção removida" else "Widget removido").forEach { widgets.delete(it) }
                                 if (Ids.isWidget(id)) vm.deleteHostLater(Ids.widgetId(id))
                                 vm.removeTodayWidget(id)
                             },
