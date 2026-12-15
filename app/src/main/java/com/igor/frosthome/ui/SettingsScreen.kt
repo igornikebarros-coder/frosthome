@@ -1,5 +1,7 @@
 package com.igor.frosthome.ui
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.derivedStateOf
 import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.graphicsLayer
@@ -124,7 +126,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material.icons.materialPath
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -280,6 +281,8 @@ private class SectionScope(val highlight: String? = null) {
         items.add { Group(title, flash, content) }
     }
     fun custom(content: @Composable () -> Unit) { titles.add(null); items.add(content) }
+    /** Conteúdo fixo no alto da página (não rola junto). Recebe se a lista já rolou. */
+    var pinned: (@Composable (Boolean) -> Unit)? = null
 }
 
 /**
@@ -302,7 +305,7 @@ private fun SubPage(title: String, onBack: () -> Unit, highlight: String? = null
             listState.animateScrollToItem(i, scrollOffset = -40)
         }
     }
-    CollapsingPage(title, onBack, listState, header = intro?.let { { IntroCard(it) } }) {
+    CollapsingPage(title, onBack, listState, header = intro?.let { { IntroCard(it) } }, pinned = scope.pinned) {
         items(scope.items.size) { i -> scope.items[i]() }
     }
 }
@@ -318,6 +321,7 @@ private fun CollapsingPage(
     listState: androidx.compose.foundation.lazy.LazyListState,
     subtitle: String? = null,
     header: (@Composable () -> Unit)? = null,
+    pinned: (@Composable (Boolean) -> Unit)? = null,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 8 } }
@@ -341,7 +345,9 @@ private fun CollapsingPage(
                 if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp)) {
+        // Prévia fixa: fica sempre à vista enquanto você mexe nos ajustes de baixo
+        if (pinned != null) Box(Modifier.fillMaxWidth().background(barBg)) { pinned(scrolled) }
+        LazyColumn(Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 720.dp).fillMaxWidth(), state = listState, contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp)) {
             if (header != null) item { header() }
             content()
             item { Spacer(Modifier.navigationBarsPadding()) }
@@ -396,7 +402,7 @@ private data class Category(val page: Page, val icon: ImageVector, val color: Co
 /** Ícones desenhados (o pacote básico de ícones não tem grade, dock e pasta). */
 private object NimbusIcons {
     val Grid: ImageVector = androidx.compose.material.icons.materialIcon("NimbusGrid") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(3f, 3f); lineTo(10.5f, 3f); lineTo(10.5f, 10.5f); lineTo(3f, 10.5f); close()
             moveTo(13.5f, 3f); lineTo(21f, 3f); lineTo(21f, 10.5f); lineTo(13.5f, 10.5f); close()
             moveTo(3f, 13.5f); lineTo(10.5f, 13.5f); lineTo(10.5f, 21f); lineTo(3f, 21f); close()
@@ -404,7 +410,7 @@ private object NimbusIcons {
         }
     }
     val Apps: ImageVector = androidx.compose.material.icons.materialIcon("NimbusApps") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             for (r in 0..2) for (c in 0..2) {
                 val x = 4f + c * 6.5f; val y = 4f + r * 6.5f
                 moveTo(x, y); lineTo(x + 3.5f, y); lineTo(x + 3.5f, y + 3.5f); lineTo(x, y + 3.5f); close()
@@ -412,18 +418,18 @@ private object NimbusIcons {
         }
     }
     val Dock: ImageVector = androidx.compose.material.icons.materialIcon("NimbusDock") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(3f, 5f); lineTo(21f, 5f); lineTo(21f, 15f); lineTo(3f, 15f); close()
             moveTo(5f, 17f); lineTo(19f, 17f); lineTo(19f, 20f); lineTo(5f, 20f); close()
         }
     }
     val Folder: ImageVector = androidx.compose.material.icons.materialIcon("NimbusFolder") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(3f, 5f); lineTo(10f, 5f); lineTo(12f, 7.5f); lineTo(21f, 7.5f); lineTo(21f, 19f); lineTo(3f, 19f); close()
         }
     }
     val Cloud: ImageVector = androidx.compose.material.icons.materialIcon("NimbusCloud") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(7f, 19f)
             curveTo(3.5f, 19f, 2.5f, 14.5f, 5.5f, 13.2f)
             curveTo(5.5f, 9.5f, 9.5f, 7.5f, 12.3f, 9.6f)
@@ -912,6 +918,15 @@ private fun SectionScope.animations(state: LauncherState, vm: LauncherViewModel)
         SwitchRow("Ícones em onda ao trocar de página", "Os ícones acompanham o dedo com um leve atraso", s.pageIconMotion) { b ->
             vm.updateSettings { it.copy(pageIconMotion = b) }
         }
+        SwitchRow("Pastas abrem em leque", "Os apps da pasta aparecem um depois do outro, com mola", s.folderStagger) { b ->
+            vm.updateSettings { it.copy(folderStagger = b) }
+        }
+        SwitchRow("Ícone com peso ao arrastar", "Inclina para o lado conforme a velocidade do dedo", s.dragTilt) { b ->
+            vm.updateSettings { it.copy(dragTilt = b) }
+        }
+        SwitchRow("Ícone balança com notificação", "Dá uma balançada quando chega notificação nova", s.notifWiggle) { b ->
+            vm.updateSettings { it.copy(notifWiggle = b) }
+        }
     }
     group("Desempenho") {
         Hint("Desliga de uma vez os efeitos mais pesados. Dá para religar um por um acima.")
@@ -920,6 +935,7 @@ private fun SectionScope.animations(state: LauncherState, vm: LauncherViewModel)
                 it.copy(
                     cascadeIcons = false, drawerWave = false, widget3d = false, touchGlow = false, pageIconMotion = false,
                     liquidTouch = false, liquidDispersion = 0, badgePulse = false,
+                    folderStagger = false, dragTilt = false, notifWiggle = false,
                 )
             }
         }
@@ -927,6 +943,7 @@ private fun SectionScope.animations(state: LauncherState, vm: LauncherViewModel)
             vm.updateSettings {
                 it.copy(
                     cascadeIcons = true, drawerWave = true, widget3d = true, touchGlow = true, pageIconMotion = true,
+                    folderStagger = true, dragTilt = true, notifWiggle = true,
                     liquidTouch = true, liquidDispersion = if (it.liquidDispersion == 0) 25 else it.liquidDispersion,
                 )
             }
@@ -1276,6 +1293,9 @@ private fun String.norm(): String =
 
 private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
+    // Prévia do vidro fixa no topo, no estilo escolhido, atualizando ao vivo
+    val kind = when (s.uiStyle) { UiStyle.Liquid -> SurfaceKind.Liquid; UiStyle.Blur -> SurfaceKind.Blur; UiStyle.Glass -> SurfaceKind.Frosted }
+    pinned = { compact -> LiquidPreview(kind, compact) }
     group("Modo") { ThemeModePicker(s, vm) }
     group("Estilo") {
         ChoiceRow("Estilo da interface", null) {
@@ -1329,7 +1349,6 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
         }
     }
     if (s.uiStyle == UiStyle.Liquid || s.dockStyle == DockStyle.Liquid) {
-        custom { LiquidPreview() }
         group("Liquid Glass") {
         SwitchRow("Luz no vidro", "Um reflexo de luz anda pelas bordas do vidro conforme você inclina o celular", s.glassLight) { b ->
             vm.updateSettings { it.copy(glassLight = b) }
@@ -1514,8 +1533,16 @@ private fun GlassColorPicker(current: Long, allowOriginal: Boolean = false, onPi
 
 private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
+    group("Girar a tela") {
+        ChoiceRow("Orientação", "Deitado: os ícones se ajustam à altura, a gaveta ganha mais colunas e a dock fica mais baixa") {
+            com.igor.frosthome.data.ScreenRotation.entries.forEach { r -> Chip(s.rotation == r, r.label) { vm.updateSettings { it.copy(rotation = r) } } }
+        }
+    }
+    group("Tela dividida") {
+        Hint("Segure um app e toque em \"Abrir em tela dividida\": ele vai para cima e a launcher aparece embaixo para você escolher o segundo app. Pares de apps abrem os dois de uma vez. Precisa do Nimbus ligado em Acessibilidade.")
+    }
     group("Página Hoje") {
-        SwitchRow("Notícias", "Ao ativar, o Nimbus consulta os feeds pela internet. Troque as fontes em \"Sites\" na página Hoje.", s.showNews) { b -> vm.updateSettings { it.copy(showNews = b) } }
+        SwitchRow("Notícias", "Dos sites que você escolher (toque em \"Sites\" na página Hoje)", s.showNews) { b -> vm.updateSettings { it.copy(showNews = b) } }
     }
     group("Grade") {
         ChoiceRow("Colunas", null) { (3..7).forEach { n -> Chip(s.homeColumns == n, "$n") { vm.updateSettings { it.copy(homeColumns = n) } } } }
@@ -2209,7 +2236,7 @@ private fun IconPackPage(state: LauncherState, vm: LauncherViewModel, onBack: ()
                 PackRow(null, "Ícones do sistema", "Os ícones originais de cada app", current.isEmpty()) { vm.updateSettings { it.copy(iconPack = "") } }
                 SwitchRow(
                     "Ignorar tema de ícones do sistema",
-                    "Tenta mostrar os ícones originais mesmo com um tema como o Theme Park. Se o ícone original não estiver disponível, usa o do sistema.",
+                    "Mostra o ícone original do app mesmo com um tema de ícones aplicado no celular (Theme Park da Samsung, temas da Xiaomi…)",
                     state.settings.originalIcons,
                 ) { b -> vm.updateSettings { it.copy(originalIcons = b) } }
                 val list = packs
@@ -2730,17 +2757,20 @@ private fun PreviewBackground(modifier: Modifier = Modifier, horizontalPadding: 
 }
 
 @Composable
-private fun LiquidPreview() {
-    PreviewBackground(Modifier.height(170.dp)) {
+private fun LiquidPreview(kind: SurfaceKind = SurfaceKind.Liquid, compact: Boolean = false) {
+    // Encolhe um pouco ao rolar, para sobrar mais espaço para os ajustes
+    val h by androidx.compose.animation.core.animateDpAsState(if (compact) 118.dp else 160.dp, tween(220), label = "ph")
+    val sc by androidx.compose.animation.core.animateFloatAsState(if (compact) 0.78f else 1f, tween(220), label = "ps")
+    PreviewBackground(Modifier.height(h)) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.align(Alignment.Center),
+            modifier = Modifier.align(Alignment.Center).graphicsLayer { scaleX = sc; scaleY = sc },
         ) {
-            Box(Modifier.size(88.dp).surface(SurfaceKind.Liquid, CircleShape))
+            Box(Modifier.size(88.dp).surface(kind, CircleShape))
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(width = 150.dp, height = 72.dp).surface(SurfaceKind.Liquid, RoundedCornerShape(26.dp)),
+                modifier = Modifier.size(width = 150.dp, height = 72.dp).surface(kind, RoundedCornerShape(26.dp)),
             ) { Text("Toque aqui", color = Color.White, fontWeight = FontWeight.SemiBold) }
         }
     }
@@ -2749,7 +2779,6 @@ private fun LiquidPreview() {
 @Composable
 private fun BackdropStatus() {
     val context = LocalContext.current
-    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch { Backdrop.setFromUri(context, uri) }
@@ -2770,10 +2799,9 @@ private fun BackdropStatus() {
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Escolher papel de parede") }
-                if (WallpaperCapture.supported) Text("A captura faz um print da tela para o efeito de vidro. A imagem fica só neste aparelho.", style = MaterialTheme.typography.bodySmall)
                 if (WallpaperCapture.supported) OutlinedButton(onClick = {
                     scope.launch {
-                        when (WallpaperCapture.capture(context) { view.isAttachedToWindow && view.hasWindowFocus() }) {
+                        when (WallpaperCapture.capture(context)) {
                             WallpaperCapture.Result.Ok -> Toast.makeText(context, "Papel de parede capturado", Toast.LENGTH_SHORT).show()
                             WallpaperCapture.Result.NeedService -> {
                                 Toast.makeText(context, "Ative \"Nimbus gestos\" em Acessibilidade para capturar", Toast.LENGTH_LONG).show()

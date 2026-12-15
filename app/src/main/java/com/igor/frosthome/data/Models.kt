@@ -85,6 +85,7 @@ enum class PageTransition(val label: String) {
     Default("Padrão"), Cube("Cubo"), Carousel("Carrossel"), Depth("Profundidade"), Zoom("Zoom"), Flip("Virar"),
     Stack("Pilha"), Rotate("Rotação"), Accordion("Sanfona"), Tablet("Tablet"), Cards("Cartas"),
 }
+enum class ScreenRotation(val label: String) { Auto("Automática"), Portrait("Sempre em pé"), Landscape("Sempre deitado") }
 enum class Parallax(val label: String) { Off("Desligado"), Pages("Ao trocar de página"), Tilt("Ao inclinar"), Both("Os dois") }
 enum class OpenAnimation(val label: String) {
     System("Padrão do sistema"), Scale("Crescer do ícone"), Reveal("Revelar do ícone"), Liquid("Desfoque líquido"),
@@ -251,6 +252,10 @@ data class Settings(
     val badgeColor: BadgeColor = BadgeColor.Theme,
     val badgeScale: Int = 100,        // tamanho do contador (%)
     val badgeLeft: Boolean = false,   // canto esquerdo em vez do direito
+    val rotation: ScreenRotation = ScreenRotation.Auto,
+    val folderStagger: Boolean = true,   // apps da pasta entram em leque
+    val dragTilt: Boolean = true,        // ícone arrastado inclina conforme a velocidade
+    val notifWiggle: Boolean = true,     // ícone balança quando chega notificação
     val badgePulse: Boolean = false,  // pulsa devagar enquanto houver notificação
     val openAnimation: OpenAnimation = OpenAnimation.Liquid,
     val iconSwipeUp: Boolean = false,
@@ -296,13 +301,13 @@ data class Settings(
     val onboarded: Boolean = false,
     /** Sites de notícias da página Hoje (endereços de feed RSS). */
     val newsSources: List<String> = emptyList(),
-    val showNews: Boolean = false,
+    val showNews: Boolean = true,
     /** Papel de parede que troca sozinho: intervalo em horas (0 = desligado). */
     val wallRotateHours: Int = 0,
     /** Modo foco deixa a launcher em preto e branco. */
     val focusGray: Boolean = true,
     /** Cópia de segurança semanal (pasta e/ou Google Drive). */
-    val weeklyBackup: Boolean = false,
+    val weeklyBackup: Boolean = true,
     /** Spotlight guarda as últimas buscas. */
     val searchHistory: Boolean = true,
     /** Nomes embaixo dos apps na gaveta. */

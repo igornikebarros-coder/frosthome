@@ -8,7 +8,6 @@ import android.util.Xml
 import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
-import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -47,52 +46,10 @@ object News {
     fun nameFor(url: String): String = presets.firstOrNull { it.url == url }?.name
         ?: runCatching { URL(url).host.removePrefix("www.").removePrefix("feeds.").removePrefix("rss.") }.getOrDefault(url)
 
-    fun isWebLink(value: String): Boolean = secureUrl(value) != null
-
-    private fun secureUrl(value: String): URL? = runCatching {
-        URL(value).takeIf { it.protocol.equals("https", ignoreCase = true) && it.host.isNotBlank() && it.userInfo == null }
-    }.getOrNull()
-
-    private fun readWebBytes(raw: String, limit: Int): ByteArray? {
-        var url = secureUrl(raw) ?: return null
-        repeat(4) {
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 6000
-                readTimeout = 8000
-                instanceFollowRedirects = false
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Android) Nimbus")
-            }
-            try {
-                val status = conn.responseCode
-                if (status in listOf(301, 302, 303, 307, 308)) {
-                    val location = conn.getHeaderField("Location") ?: return null
-                    url = secureUrl(URL(url, location).toExternalForm()) ?: return null
-                } else {
-                    if (status != 200 || conn.contentLengthLong > limit) return null
-                    conn.inputStream.use { input ->
-                        val bytes = ByteArrayOutputStream()
-                        val chunk = ByteArray(8192)
-                        while (true) {
-                            val n = input.read(chunk)
-                            if (n < 0) return bytes.toByteArray()
-                            if (bytes.size() + n > limit) return null
-                            bytes.write(chunk, 0, n)
-                        }
-                    }
-                }
-            } finally {
-                conn.disconnect()
-            }
-        }
-        return null
-    }
-
-    private val images = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
-    }
+    private val images = LruCache<String, Bitmap>(40)
 
     fun load(context: Context, sources: List<String>, force: Boolean = false): List<NewsItem> {
-        val urls = sources.ifEmpty { defaults }.filter(::isWebLink).distinct().take(15)
+        val urls = sources.ifEmpty { defaults }
         val prefs = context.getSharedPreferences("news", Context.MODE_PRIVATE)
         val key = urls.joinToString("|")
         val cached = prefs.getString("items", null)?.takeIf { prefs.getString("key", "") == key }?.let { parseCache(it) }
@@ -107,12 +64,15 @@ object News {
     }
 
     private fun fetch(url: String): List<NewsItem> {
-        val bytes = readWebBytes(url, 2 * 1024 * 1024) ?: return emptyList()
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6000; readTimeout = 8000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "Mozilla/5.0 (Android) Nimbus")
+        }
         val source = nameFor(url)
-        bytes.inputStream().use { input ->
+        conn.inputStream.use { input ->
             val p = Xml.newPullParser()
             p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
-            p.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
             p.setInput(input, null)
             val out = mutableListOf<NewsItem>()
             var inItem = false
@@ -150,7 +110,7 @@ object News {
                         if ((n == "item" || n == "entry") && inItem) {
                             inItem = false
                             val clean = android.text.Html.fromHtml(title.trim(), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
-                            if (clean.isNotEmpty() && isWebLink(link)) out += NewsItem(clean.take(300), link, source, parseDate(date), image?.takeIf(::isWebLink))
+                            if (clean.isNotEmpty() && link.isNotEmpty()) out += NewsItem(clean, link, source, parseDate(date), image)
                         }
                         tag = ""
                     }
@@ -176,12 +136,12 @@ object News {
     fun image(url: String): Bitmap? {
         images.get(url)?.let { return it }
         return runCatching {
-            val bytes = readWebBytes(url, 4 * 1024 * 1024) ?: return null
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply { connectTimeout = 6000; readTimeout = 8000 }
+            val bytes = conn.inputStream.use { it.readBytes() }
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
             var sample = 1
-            if (o.outWidth <= 0 || o.outHeight <= 0) return null
-            while (maxOf(o.outWidth, o.outHeight) / sample > 1400) sample *= 2
+            while (o.outWidth / (sample * 2) >= 700) sample *= 2
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
         }.getOrNull()?.also { images.put(url, it) }
     }

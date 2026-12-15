@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.remember
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
@@ -158,12 +157,35 @@ fun AppTile(
     compact: Boolean = false,
 ) {
     val dim by animateFloatAsState(if ((selectionMode && !selected) || locked) 0.45f else 1f, label = "dim")
+    // Balança de leve quando chega notificação nova (como um "toc toc")
+    val shake = remember { androidx.compose.animation.core.Animatable(0f) }
+    var lastBadge by remember { androidx.compose.runtime.mutableIntStateOf(badge) }
+    LaunchedEffect(badge) {
+        if (badge > lastBadge && BadgeLook.wiggle && badgeStyle != BadgeStyle.Off) {
+            shake.snapTo(0f)
+            shake.animateTo(1f, androidx.compose.animation.core.tween(620, easing = androidx.compose.animation.core.LinearEasing))
+            shake.snapTo(0f)
+        }
+        lastBadge = badge
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = dim },
     ) {
         Box(if (compact) Modifier.padding(start = 7.dp, end = 7.dp, top = 9.dp, bottom = 3.dp) else Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)) {
-            Image(app.icon, contentDescription = app.label, modifier = Modifier.size(iconSize))
+            Image(
+                app.icon, contentDescription = app.label,
+                modifier = Modifier.size(iconSize).graphicsLayer {
+                    val t = shake.value
+                    if (t > 0f) {
+                        // Seno amortecido: 3 balançadas que vão diminuindo
+                        val damp = 1f - t
+                        rotationZ = kotlin.math.sin(t * 6f * Math.PI.toFloat()) * 12f * damp
+                        val pop = 1f + 0.08f * kotlin.math.sin(t * Math.PI.toFloat())
+                        scaleX = pop; scaleY = pop
+                    }
+                },
+            )
             if (selectionMode) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -231,6 +253,8 @@ object BadgeLook {
     var scale by androidx.compose.runtime.mutableFloatStateOf(1f)
     var left by androidx.compose.runtime.mutableStateOf(false)
     var pulse by androidx.compose.runtime.mutableStateOf(false)
+    /** O ícone balança quando chega uma notificação nova. */
+    var wiggle by androidx.compose.runtime.mutableStateOf(true)
 }
 
 /** Onde o contador fica no ícone. */

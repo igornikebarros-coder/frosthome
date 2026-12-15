@@ -26,6 +26,7 @@ import kotlin.coroutines.resume
  */
 object WallpaperCapture {
     private const val FILE = "captured_wallpaper.jpg"
+    private const val PREFS = "wall_capture"
 
     /** true enquanto o print é tirado: a interface inteira fica invisível. */
     var hiding by mutableStateOf(false)
@@ -35,7 +36,7 @@ object WallpaperCapture {
 
     enum class Result { Ok, NeedService, Unsupported, Failed }
 
-    fun file(context: Context) = File(context.noBackupFilesDir, FILE)
+    fun file(context: Context) = File(context.filesDir, FILE)
 
     val supported get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
@@ -47,6 +48,13 @@ object WallpaperCapture {
 
     private fun systemReadable(context: Context): Boolean =
         runCatching { WallpaperManager.getInstance(context).drawable != null }.getOrDefault(false)
+
+    private fun wallpaperKey(context: Context): String = runCatching {
+        val wm = WallpaperManager.getInstance(context)
+        val comp = wm.wallpaperInfo?.component?.flattenToString() ?: "static"
+        val id = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM) else 0
+        "$comp#$id"
+    }.getOrDefault("?")
 
     /** O vidro deve usar o print em vez do papel de parede do sistema? */
     fun shouldUse(context: Context): Boolean =
@@ -61,22 +69,29 @@ object WallpaperCapture {
         BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
     }.getOrNull()
 
-    suspend fun capture(context: Context, isForeground: () -> Boolean): Result {
+    /** Tirar um print sozinho (sem pedir)? Só quando precisa e o papel de parede mudou desde o último. */
+    fun shouldAutoCapture(context: Context): Boolean {
+        if (!supported || GestureService.instance == null) return false
+        if (!thirdPartyLive(context) && systemReadable(context)) return false
+        val last = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("key", null)
+        return !file(context).exists() || last != wallpaperKey(context)
+    }
+
+    suspend fun capture(context: Context): Result {
         if (!supported) return Result.Unsupported
         val service = GestureService.instance ?: return Result.NeedService
-        if (busy || !isForeground()) return Result.Failed
+        if (busy) return Result.Failed
         busy = true
         try {
             hiding = true
             delay(380) // espera a interface sumir da tela
-            if (!isForeground()) return Result.Failed
             val shot = service.captureScreen()
             hiding = false
             shot ?: return Result.Failed
-            if (!isForeground()) return Result.Failed
             withContext(Dispatchers.IO) {
                 val clean = coverBars(context, shot)
                 file(context).outputStream().use { clean.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("key", wallpaperKey(context)).apply()
             }
             Backdrop.requestReload()
             return Result.Ok

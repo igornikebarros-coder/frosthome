@@ -46,6 +46,14 @@ class MainActivity : ComponentActivity() {
         pendingWidgetId = savedInstanceState?.getInt(KEY_PENDING, -1) ?: -1
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
+            // Girar a tela: automática, sempre em pé ou sempre deitada
+            androidx.compose.runtime.LaunchedEffect(state.settings.rotation) {
+                requestedOrientation = when (state.settings.rotation) {
+                    com.igor.frosthome.data.ScreenRotation.Auto -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+                    com.igor.frosthome.data.ScreenRotation.Portrait -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+                    com.igor.frosthome.data.ScreenRotation.Landscape -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+                }
+            }
             FrostTheme(state.settings) {
                 LauncherRoot(
                     vm = vm,
@@ -61,6 +69,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        com.igor.frosthome.system.SystemActions.multiWindow = isInMultiWindowMode
         feed.resume()
         // Religa o serviço de notificações se o Android não religou depois da atualização
         com.igor.frosthome.system.NotificationHub.rebind(this)
@@ -69,6 +78,17 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         feed.pause()
+        vm.flush()
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        com.igor.frosthome.system.SystemActions.multiWindow = isInMultiWindowMode
+    }
+
+    override fun onStop() {
+        super.onStop()
+        vm.flush()
     }
 
     override fun onAttachedToWindow() {

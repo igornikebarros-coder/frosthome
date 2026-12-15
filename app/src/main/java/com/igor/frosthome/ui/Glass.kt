@@ -77,6 +77,11 @@ object Glass {
 }
 
 /** O modo escolhido (Claro, Escuro, AMOLED ou igual ao sistema) está escuro agora? */
+/** Celular deitado (ou tablet na horizontal). */
+@Composable
+fun isLandscape(): Boolean =
+    androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
 @Composable
 fun Settings.darkMode(): Boolean = when (appTheme) {
     com.igor.frosthome.data.AppTheme.System -> isSystemInDarkTheme()

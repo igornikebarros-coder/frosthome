@@ -191,7 +191,23 @@ fun ColumnScope.FolderContent(
         onLongPress = onItemMenu,
         detach = detach,
     ) { id, _, _ ->
-        ItemTile(id, env, if (st.folderColumns >= 5) 46.dp else 52.dp, showLabel = true)
+        // Ao abrir, os apps entram em leque: um depois do outro, com mola
+        val order = remember(id) { shownApps.indexOf(Ids.raw(id)).coerceAtLeast(0) }
+        val pop = remember { androidx.compose.animation.core.Animatable(if (st.folderStagger) 0f else 1f) }
+        LaunchedEffect(Unit) {
+            if (pop.value < 1f) {
+                kotlinx.coroutines.delay(30L + order.coerceAtMost(15) * 22L)
+                pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.58f, stiffness = 420f))
+            }
+        }
+        Box(Modifier.graphicsLayer {
+            val p = pop.value
+            alpha = p.coerceIn(0f, 1f)
+            scaleX = 0.5f + 0.5f * p; scaleY = scaleX
+            translationY = (1f - p) * 28f
+        }) {
+            ItemTile(id, env, if (st.folderColumns >= 5) 46.dp else 52.dp, showLabel = true)
+        }
     }
 
     if (showLook && !adding) {

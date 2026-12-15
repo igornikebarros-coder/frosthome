@@ -41,8 +41,14 @@ class WidgetController(private val context: Context) {
     }
 
     /** Informa ao widget o tamanho real dele — sem isso muitos widgets ficam com layout errado. */
+    /** Último tamanho enviado a cada widget: não reenvia o mesmo (cada envio faz o app redesenhar). */
+    private val sentSize = HashMap<Int, Long>()
+
     fun applySize(view: AppWidgetHostView, widthDp: Int, heightDp: Int) {
         if (widthDp <= 0 || heightDp <= 0) return
+        val packed = (widthDp.toLong() shl 32) or heightDp.toLong()
+        if (sentSize[view.appWidgetId] == packed) return
+        sentSize[view.appWidgetId] = packed
         val opts = Bundle().apply {
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, widthDp)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, widthDp)
@@ -93,6 +99,20 @@ class FrostWidgetHost(context: Context, id: Int) : AppWidgetHost(context, id) {
 /** View de widget que detecta "pressionar e segurar" sem atrapalhar os botões do widget. */
 class FrostWidgetHostView(context: Context) : AppWidgetHostView(context) {
     var onLongPress: (() -> Unit)? = null
+
+    // Um widget de outro app com defeito não pode derrubar a launcher inteira
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        try { super.dispatchDraw(canvas) } catch (_: Throwable) { }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        try { super.onLayout(changed, left, top, right, bottom) } catch (_: Throwable) { }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        try { super.onMeasure(widthMeasureSpec, heightMeasureSpec) }
+        catch (_: Throwable) { setMeasuredDimension(android.view.View.MeasureSpec.getSize(widthMeasureSpec), android.view.View.MeasureSpec.getSize(heightMeasureSpec)) }
+    }
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f

@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.content.pm.LauncherApps
 import android.graphics.Rect
 import android.net.Uri
@@ -17,10 +19,44 @@ import android.widget.Toast
 import com.igor.frosthome.data.AppInfo
 
 object SystemActions {
+    /** A launcher está numa metade da tela dividida: os apps abrem na outra metade. */
+    var multiWindow by androidx.compose.runtime.mutableStateOf(false)
+
+    /** Abre o app ao lado (na outra metade da tela dividida). */
+    private fun launchAdjacent(context: Context, app: AppInfo): Boolean = runCatching {
+        if (app.user != android.os.Process.myUserHandle()) return false
+        context.startActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(app.component)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        )
+        true
+    }.getOrDefault(false)
+
+    private fun needAccessibility(context: Context) {
+        Toast.makeText(context, "Para a tela dividida, ative o Nimbus em Acessibilidade", Toast.LENGTH_LONG).show()
+        runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    /**
+     * Tela dividida a partir de um app: abre o app, divide a tela (ele fica em cima) e a launcher
+     * aparece na outra metade para você escolher o segundo app.
+     */
+    fun splitScreen(context: Context, app: AppInfo) {
+        if (GestureService.instance == null) { needAccessibility(context); return }
+        if (multiWindow) { launchAdjacent(context, app); return }
+        launch(context, app, style = 0)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (!global(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)) {
+                Toast.makeText(context, "Este aparelho não deixou dividir a tela", Toast.LENGTH_SHORT).show()
+            }
+        }, 650)
+    }
 
     /** Abre o app "crescendo" a partir do ícone tocado. */
     /** style: 0 = padrão do sistema, 1 = crescer do ícone, 2 = revelar do ícone. */
     fun launch(context: Context, app: AppInfo, bounds: Rect? = null, view: View? = null, style: Int = 1) {
+        // Com a tela dividida, o app abre na outra metade (a launcher continua na dela)
+        if (multiWindow && launchAdjacent(context, app)) return
         runCatching {
             val opts = if (style == 3) {
                 // A launcher já fez a animação (ícone virando janela): o app só aparece suave
@@ -41,6 +77,14 @@ object SystemActions {
      * (FLAG_ACTIVITY_LAUNCH_ADJACENT). Em aparelhos que não aceitam, abre só o primeiro.
      */
     fun launchPair(context: Context, top: AppInfo, bottom: AppInfo) {
+        // Com o serviço de acessibilidade: abre o primeiro, divide a tela e põe o segundo embaixo
+        if (GestureService.instance != null && !multiWindow) {
+            launch(context, top, style = 0)
+            val h = android.os.Handler(android.os.Looper.getMainLooper())
+            h.postDelayed({ global(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN) }, 650)
+            h.postDelayed({ if (!launchAdjacent(context, bottom)) launch(context, bottom) }, 1500)
+            return
+        }
         launch(context, top)
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             runCatching {

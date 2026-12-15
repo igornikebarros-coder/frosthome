@@ -350,6 +350,10 @@ class Store(context: Context) {
         put("badgeScale", st.badgeScale)
         put("badgeLeft", st.badgeLeft)
         put("badgePulse", st.badgePulse)
+        put("rotation", st.rotation.name)
+        put("folderStagger", st.folderStagger)
+        put("dragTilt", st.dragTilt)
+        put("notifWiggle", st.notifWiggle)
         put("openAnimation", st.openAnimation.name)
         put("iconSwipeUp", st.iconSwipeUp)
         put("autoTabs", st.autoTabs)
@@ -439,6 +443,10 @@ class Store(context: Context) {
             badgeScale = o.optInt("badgeScale", d.badgeScale),
             badgeLeft = o.optBoolean("badgeLeft", d.badgeLeft),
             badgePulse = o.optBoolean("badgePulse", d.badgePulse),
+            rotation = enumOr(o.optString("rotation"), d.rotation),
+            folderStagger = o.optBoolean("folderStagger", d.folderStagger),
+            dragTilt = o.optBoolean("dragTilt", d.dragTilt),
+            notifWiggle = o.optBoolean("notifWiggle", d.notifWiggle),
             openAnimation = enumOr(o.optString("openAnimation"), d.openAnimation),
             iconSwipeUp = o.optBoolean("iconSwipeUp", d.iconSwipeUp),
             autoTabs = o.optBoolean("autoTabs", d.autoTabs),
@@ -473,7 +481,7 @@ class Store(context: Context) {
                 if (o.optBoolean("todayV2", false)) old
                 else listOf("t:summary") + old + TodayDefaults.drop(1)
             },
-            todaySizes = o.optJSONObject("todaySizes")?.let { j -> j.keys().asSequence().associateWith { j.optInt(it, 2).coerceIn(1, 4) } } ?: emptyMap(),
+            todaySizes = o.optJSONObject("todaySizes")?.let { j -> j.keys().asSequence().associateWith { j.optInt(it, 2) } } ?: emptyMap(),
             autoBackup = o.optBoolean("autoBackup", d.autoBackup),
             backupUri = o.optString("backupUri", d.backupUri),
             googleEmail = o.optString("googleEmail", d.googleEmail),

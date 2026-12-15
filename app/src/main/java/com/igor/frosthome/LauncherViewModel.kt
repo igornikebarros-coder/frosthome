@@ -6,6 +6,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.igor.frosthome.data.AppRepository
+import com.igor.frosthome.data.IconCache
 import com.igor.frosthome.data.DrawerTab
 import com.igor.frosthome.data.Folder
 import com.igor.frosthome.data.FolderShape
@@ -85,7 +86,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         loadJob = viewModelScope.launch {
             val used = _state.value.settings
             val usedOv = _state.value.overrides
+            // Abertura rápida: mostra na hora os ícones guardados da última vez enquanto desenha os atuais
+            if (_state.value.apps.isEmpty()) {
+                val cached = IconCache.load(getApplication<Application>(), used.iconKey().toString() + usedOv.hashCode())
+                if (cached.isNotEmpty() && _state.value.apps.isEmpty()) _state.update { it.copy(apps = cached) }
+            }
             val apps = repo.loadApps(used, usedOv)
+            viewModelScope.launch { delay(1500); IconCache.save(getApplication<Application>(), used.iconKey().toString() + usedOv.hashCode(), apps) }
             val wasLoaded = _state.value.loaded
             mutate { reconcile(it.copy(apps = apps, loaded = true)) }
             // Se o pacote/formato mudou enquanto os ícones eram desenhados, desenha de novo com o atual
@@ -104,9 +111,32 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun mutate(persist: Boolean = true, block: (LauncherState) -> LauncherState) {
         _state.update(block)
         if (persist && _state.value.loaded) {
-            store.save(_state.value)
+            scheduleSave()
             scheduleBackup()
         }
+    }
+
+    /**
+     * Gravar tudo a cada mudança (ex.: cada passo de um slider) travava a tela: o JSON era montado na
+     * linha principal. Agora junta as mudanças e grava fora dela, um instante depois.
+     */
+    private var saveJob: Job? = null
+    @Volatile private var savePending = false
+    private fun scheduleSave() {
+        savePending = true
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch(Dispatchers.Default) {
+            delay(250)
+            if (savePending) { savePending = false; store.save(_state.value) }
+        }
+    }
+
+    /** Grava agora o que estiver pendente (ao sair da launcher). */
+    fun flush() {
+        if (!savePending) return
+        savePending = false
+        saveJob?.cancel()
+        runCatching { store.save(_state.value) }
     }
 
     fun commit() = mutate { it }
@@ -615,9 +645,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val prefs = app.getSharedPreferences("weekly_backup", android.content.Context.MODE_PRIVATE)
         if (System.currentTimeMillis() - prefs.getLong("time", 0L) < 7 * 24 * 3600_000L) return
         val st = _state.value.settings
-        if (!_state.value.loaded || !st.weeklyBackup) return
+        if (!_state.value.loaded) return
         val local = st.backupUri.isNotEmpty()
-        val drive = st.googleDrive && st.googleEmail.isNotEmpty()
+        val drive = st.googleEmail.isNotEmpty()
         if (!local && !drive) return
         viewModelScope.launch {
             val ok = (local && backupNow()) or (drive && backupToDrive())

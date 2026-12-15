@@ -26,8 +26,6 @@ data class RecentNotification(
     val text: String,
     val time: Long,
     val intent: PendingIntent?,
-    val user: android.os.UserHandle,
-    val isSecret: Boolean,
 )
 
 /** Estado das notificações compartilhado entre o serviço e a interface. */
@@ -36,6 +34,49 @@ object NotificationHub {
     /** Notificações ativas, mais novas primeiro. */
     val recent: StateFlow<List<RecentNotification>> = _recent.asStateFlow()
     internal fun publishRecent(list: List<RecentNotification>) { _recent.value = list }
+
+    private val _history = MutableStateFlow<List<RecentNotification>>(emptyList())
+    /**
+     * Histórico das últimas notificações (inclusive as já dispensadas), mais novas primeiro.
+     * Alimenta os cartões de app da página Hoje, que vão se atualizando sozinhos.
+     */
+    val history: StateFlow<List<RecentNotification>> = _history.asStateFlow()
+    private var historyLoaded = false
+
+    /** Junta as notificações ativas ao histórico e salva (sem os PendingIntents, que não sobrevivem). */
+    internal fun record(context: Context, active: List<RecentNotification>) {
+        if (!historyLoaded) { historyLoaded = true; _history.value = loadHistory(context) }
+        val old = _history.value
+        val seen = old.mapTo(HashSet()) { it.packageName + "\u0000" + it.title + "\u0000" + it.text }
+        val fresh = active.filter { (it.title.isNotBlank() || it.text.isNotBlank()) && seen.add(it.packageName + "\u0000" + it.title + "\u0000" + it.text) }
+        // Atualiza o intent das que continuam ativas (para abrir direto na notícia)
+        val byKey = active.associateBy { it.packageName + "\u0000" + it.title + "\u0000" + it.text }
+        val merged = (fresh + old.map { byKey[it.packageName + "\u0000" + it.title + "\u0000" + it.text] ?: it })
+            .sortedByDescending { it.time }
+            .take(200)
+        if (merged == old) return
+        _history.value = merged
+        if (fresh.isNotEmpty()) runCatching {
+            val arr = org.json.JSONArray()
+            merged.forEach { n -> arr.put(JSONObject().put("p", n.packageName).put("t", n.title).put("x", n.text).put("w", n.time)) }
+            java.io.File(context.filesDir, "notif_history.json").writeText(arr.toString())
+        }
+    }
+
+    private fun loadHistory(context: Context): List<RecentNotification> = runCatching {
+        val arr = org.json.JSONArray(java.io.File(context.filesDir, "notif_history.json").readText())
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            RecentNotification("h$i", o.optString("p"), o.optString("t"), o.optString("x"), o.optLong("w"), null)
+        }
+    }.getOrDefault(emptyList())
+
+    /** Carrega o histórico salvo (para mostrar algo antes do serviço conectar). */
+    fun ensureHistory(context: Context) {
+        if (historyLoaded) return
+        historyLoaded = true
+        _history.value = loadHistory(context.applicationContext)
+    }
 
     /** Abre a notificação (como tocar nela na barra). */
     fun open(context: Context, n: RecentNotification): Boolean {
@@ -67,16 +108,21 @@ object NotificationHub {
     internal fun publish(counts: Map<String, Int>) { _counts.value = counts }
     internal fun statsChanged() { _statsVersion.value++ }
 
-    private var lastRebindAttempt: Long? = null
-
-    /** Ask Android to reconnect after an update, only with existing user permission. */
+    /**
+     * Depois de atualizar o app, o Android muitas vezes não religa o serviço de notificações sozinho
+     * (contadores e a página Hoje ficam vazios até reiniciar o celular). Chamado ao abrir a launcher:
+     * se tem permissão mas o serviço não está conectado, pede para religar.
+     */
     fun rebind(context: Context) {
         if (NotificationCounter.instance != null || !hasAccess(context)) return
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (lastRebindAttempt?.let { now - it < 30_000L } == true) return
-        lastRebindAttempt = now
         val cn = ComponentName(context, NotificationCounter::class.java)
         runCatching { NotificationListenerService.requestRebind(cn) }
+        // Plano B: desliga e liga o componente, o que força o sistema a conectar de novo
+        runCatching {
+            val pm = context.packageManager
+            pm.setComponentEnabledSetting(cn, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+            pm.setComponentEnabledSetting(cn, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+        }
     }
 
     fun hasAccess(context: Context): Boolean =
@@ -154,6 +200,8 @@ class NotificationCounter : NotificationListenerService() {
         instance = null
         NotificationHub.publish(emptyMap())
         NotificationHub.publishRecent(emptyList())
+        // O Android às vezes solta o serviço (atualização do app, falta de memória): pede para religar
+        NotificationHub.rebind(applicationContext)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -194,12 +242,11 @@ class NotificationCounter : NotificationListenerService() {
                 text = (ex?.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex?.getCharSequence(Notification.EXTRA_TEXT))?.toString() ?: "",
                 time = sbn.postTime,
                 intent = sbn.notification.contentIntent,
-                user = sbn.user,
-                isSecret = sbn.notification.visibility == Notification.VISIBILITY_SECRET,
             )
         }
         activeKeys = keys
         NotificationHub.publish(counts)
         NotificationHub.publishRecent(recent.sortedByDescending { it.time }.take(60))
+        NotificationHub.record(applicationContext, recent)
     }
 }

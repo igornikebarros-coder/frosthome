@@ -12,6 +12,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -235,6 +236,22 @@ fun IconEditorContent(app: AppInfo, state: LauncherState, vm: LauncherViewModel,
         }
     }
 
+    // Opções prontas: ícones que o próprio app traz + estilos gerados pelo Nimbus
+    val options by produceState<Pair<List<com.igor.frosthome.data.IconStyles.Choice>, List<com.igor.frosthome.data.IconStyles.Choice>>?>(null, app.key) {
+        value = withContext(Dispatchers.Default) {
+            com.igor.frosthome.data.IconStyles.alternates(context, app) to com.igor.frosthome.data.IconStyles.styles(context, app)
+        }
+    }
+    val applyChoice: (Bitmap) -> Unit = { bmp ->
+        scope.launch {
+            val path = withContext(Dispatchers.IO) { com.igor.frosthome.data.IconStyles.save(context, app.key, bmp) }
+            if (path != null) {
+                vm.setOverride(app.key, current.copy(label = name.ifBlank { null }, image = path, packName = null, drawable = null))
+                onDone()
+            }
+        }
+    }
+
     AnimatedContent(page, label = "iconEditor") { p ->
         Column {
             when (p) {
@@ -246,6 +263,13 @@ fun IconEditorContent(app: AppInfo, state: LauncherState, vm: LauncherViewModel,
                         Column(Modifier.weight(1f)) {
                             GlassField(name, { name = it }, app.label)
                         }
+                    }
+                    val opts = options
+                    if (opts == null) {
+                        Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(24.dp)) }
+                    } else {
+                        if (opts.first.isNotEmpty()) IconChoiceStrip("Do próprio app", opts.first, applyChoice)
+                        if (opts.second.isNotEmpty()) IconChoiceStrip("Estilos do Nimbus", opts.second, applyChoice)
                     }
                     ActionRow(Icons.Filled.Check, "Salvar nome") {
                         vm.setOverride(app.key, current.copy(label = name.ifBlank { null }))
@@ -302,6 +326,32 @@ fun IconEditorContent(app: AppInfo, state: LauncherState, vm: LauncherViewModel,
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Fileira de opções de ícone com prévia; tocar aplica na hora. */
+@Composable
+private fun IconChoiceStrip(title: String, items: List<com.igor.frosthome.data.IconStyles.Choice>, onPick: (Bitmap) -> Unit) {
+    Text(
+        title.uppercase(), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+        letterSpacing = 1.sp, modifier = Modifier.padding(start = 22.dp, top = 10.dp, bottom = 6.dp),
+    )
+    androidx.compose.foundation.lazy.LazyRow(
+        contentPadding = PaddingValues(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(items.size) { i ->
+            val c = items[i]
+            val img = remember(c) { c.bitmap.asImageBitmap() }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.width(68.dp).clip(RoundedCornerShape(16.dp)).clickable { onPick(c.bitmap) }.padding(vertical = 4.dp),
+            ) {
+                Image(img, c.label, Modifier.size(56.dp).clip(RoundedCornerShape(30)))
+                Spacer(Modifier.height(4.dp))
+                Text(c.label, color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
     }

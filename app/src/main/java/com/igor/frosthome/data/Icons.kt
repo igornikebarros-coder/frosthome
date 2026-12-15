@@ -468,8 +468,11 @@ class IconRenderer(private val context: Context, settings: Settings) {
             val bmp = runCatching { android.graphics.BitmapFactory.decodeFile(path) }.getOrNull() ?: return@let
             val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val c = Canvas(out)
-            if (shape != IconShape.System) c.clipPath(shapePath(shape)) else c.clipPath(shapePath(IconShape.Squircle))
-            c.drawBitmap(bmp, null, Rect(0, 0, size, size), Paint(Paint.FILTER_BITMAP_FLAG))
+            // Imagem própria ou estilo gerado: recortada no mesmo formato de todos os ícones
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            c.drawPath(outline(shape), paint)
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+            c.drawBitmap(bmp, null, Rect(0, 0, size, size), paint)
             return out
         }
         val pkg = o.packName ?: return null
@@ -529,7 +532,7 @@ class IconRenderer(private val context: Context, settings: Settings) {
         if (pack != null) {
             packMask?.let { return inPackShape(d, it) }
             if (pack.hasMasking) return pack.masked(d.toBitmap(size, size), size, cn.hashCode())
-            return d.toBitmap(size, size)
+            return if (d is AdaptiveIconDrawable) d.toBitmap(size, size) else legacyInShape(d)
         }
         val adaptive = d as? AdaptiveIconDrawable
         if (themed && adaptive != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -538,8 +541,9 @@ class IconRenderer(private val context: Context, settings: Settings) {
         }
         if (adaptive != null && shape != IconShape.System) return shapedAdaptive(adaptive)
         if (pack != null && pack.hasMasking) return pack.masked(d.toBitmap(size, size), size, cn.hashCode())
-        if (shape != IconShape.System) return legacyInShape(d)
-        return d.toBitmap(size, size)
+        if (adaptive != null) return d.toBitmap(size, size)
+        // Ícone antigo (quadrado, sem camadas, como o do RG Digital): recorta no mesmo formato dos outros
+        return legacyInShape(d)
     }
 
     private fun layerBounds(): Rect {
@@ -560,7 +564,7 @@ class IconRenderer(private val context: Context, settings: Settings) {
     private fun themedIcon(mono: Drawable): Bitmap {
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        val path = shapePath(if (shape == IconShape.System) IconShape.Circle else shape)
+        val path = outline(shape)
         c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = themeBg })
         c.clipPath(path)
         mono.mutate().let {
@@ -574,13 +578,25 @@ class IconRenderer(private val context: Context, settings: Settings) {
     private fun legacyInShape(d: Drawable): Bitmap {
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        val path = shapePath(shape)
-        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = legacyBg(d) })
-        val s = (size * 0.72f).toInt()
-        val off = (size - s) / 2
-        c.drawBitmap(d.toBitmap(s, s), off.toFloat(), off.toFloat(), Paint(Paint.FILTER_BITMAP_FLAG))
+        val square = squareIcon(d, size) { legacyBg(d) }
+        // Recorte com borda suave: desenha o formato e "pinta" o ícone só dentro dele
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        c.drawPath(outline(shape), paint)
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+        c.drawBitmap(square, 0f, 0f, paint)
         return out
     }
+
+    /** Formato que o sistema usa nos ícones (o mesmo dos ícones adaptáveis do celular). */
+    private val systemPath: Path by lazy {
+        runCatching {
+            AdaptiveIconDrawable(android.graphics.drawable.ColorDrawable(Color.WHITE), android.graphics.drawable.ColorDrawable(0))
+                .apply { setBounds(0, 0, size, size) }.iconMask.let { Path(it) }
+        }.getOrElse { shapePath(IconShape.Squircle) }
+    }
+
+    /** Contorno de todos os ícones: o escolhido nos ajustes, ou o do sistema. */
+    private fun outline(sh: IconShape): Path = if (sh == IconShape.System) systemPath else shapePath(sh)
 
     private fun shapePath(sh: IconShape): Path {
         val s = size.toFloat()
@@ -613,4 +629,48 @@ class IconRenderer(private val context: Context, settings: Settings) {
         }
         return path
     }
+}
+
+
+/**
+ * Ícone desenhado num quadrado cheio, pronto para ser recortado em qualquer formato.
+ * - Adaptável: as duas camadas ocupando tudo.
+ * - Antigo que já preenche o quadrado (ex.: RG Digital): usa inteiro.
+ * - Antigo redondo/arredondado: fundo da cor da borda dele, ícone no tamanho todo.
+ * - Antigo com desenho solto (logo com transparência): fundo da cor do app, desenho no meio.
+ */
+internal fun squareIcon(d: Drawable, size: Int, fallbackBg: () -> Int): Bitmap {
+    val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val c = Canvas(out)
+    if (d is AdaptiveIconDrawable) {
+        val inset = size / 4
+        val b = Rect(-inset, -inset, size + inset, size + inset)
+        d.background?.mutate()?.let { it.bounds = b; it.draw(c) }
+        d.foreground?.mutate()?.let { it.bounds = b; it.draw(c) }
+        return out
+    }
+    val full = d.toBitmap(size, size, Bitmap.Config.ARGB_8888)
+    fun opaque(x: Int, y: Int) = (full.getPixel(x.coerceIn(0, size - 1), y.coerceIn(0, size - 1)) ushr 24) > 200
+    val i = (size * 0.06f).toInt()
+    val e = (size * 0.03f).toInt()
+    val m = size / 2
+    val corners = opaque(i, i) && opaque(size - 1 - i, i) && opaque(i, size - 1 - i) && opaque(size - 1 - i, size - 1 - i)
+    val edges = opaque(e, m) && opaque(size - 1 - e, m) && opaque(m, e) && opaque(m, size - 1 - e)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    when {
+        corners -> c.drawBitmap(full, 0f, 0f, paint)
+        edges -> {
+            // Redondo: o fundo pega a cor da borda dele e o ícone cresce um pouquinho para não ficar anel
+            c.drawColor(full.getPixel(e + 2, m) or (0xFF shl 24))
+            val g = (size * 0.03f)
+            c.drawBitmap(full, null, RectF(-g, -g, size + g, size + g), paint)
+        }
+        else -> {
+            c.drawColor(fallbackBg())
+            val s = (size * 0.72f).toInt()
+            val off = (size - s) / 2f
+            c.drawBitmap(d.toBitmap(s, s, Bitmap.Config.ARGB_8888), off, off, paint)
+        }
+    }
+    return out
 }

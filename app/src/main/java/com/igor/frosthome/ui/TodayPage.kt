@@ -1,5 +1,7 @@
 package com.igor.frosthome.ui
 
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.core.animateFloat
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.heightIn
@@ -11,7 +13,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -123,10 +124,19 @@ fun TodayPage(
     val greeting = when (hour) { in 5..11 -> "Bom dia"; in 12..17 -> "Boa tarde"; else -> "Boa noite" }
     val name = state.settings.userName.trim()
 
+    // Ao rolar, o vidro dos cartões precisa acompanhar (senão o fundo "pula" e parece travado)
+    val todayScroll = rememberScrollState()
+    androidx.compose.runtime.LaunchedEffect(todayScroll) {
+        androidx.compose.runtime.snapshotFlow { todayScroll.value }.collect { Backdrop.bump() }
+    }
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            // Deitado/tablet: coluna centralizada, sem esticar os cartões de ponta a ponta
+            .wrapContentWidth()
+            .widthIn(max = 760.dp)
+            .fillMaxWidth()
+            .verticalScroll(todayScroll)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -361,7 +371,7 @@ fun TodayPage(
                 }
 
                 }
-                else -> if (id.startsWith("a:")) TodayAppCard(id.removePrefix("a:").let { key -> state.apps[key]?.takeUnless { key in state.hidden || key in state.settings.privateApps } }, size, onOpenApp)
+                else -> if (id.startsWith("a:")) TodayAppCard(state.apps[id.removePrefix("a:")], size, onOpenApp)
                 else TodayWidgetContent(id, size, state, widgets)
             }
         }
@@ -520,10 +530,9 @@ private fun TodayLayout(
         out
     }
     val heights = remember { HashMap<String, Float>() }
-    val centers = remember { HashMap<String, androidx.compose.ui.geometry.Offset>() }
     val anims = remember { HashMap<String, ItemAnim>() }
     var dragging by remember { mutableStateOf<String?>(null) }
-    var drag by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var dragY by remember { mutableFloatStateOf(0f) }
     var resizing by remember { mutableStateOf<String?>(null) }
     var fullW by remember { mutableFloatStateOf(0f) }
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -538,7 +547,7 @@ private fun TodayLayout(
         modifier = Modifier.onGloballyPositioned { fullW = it.size.width.toFloat() },
     ) {
         rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().zIndex(if (row.any { it == dragging || it == resizing }) 1f else 0f)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 row.forEachIndexed { col, id ->
                     androidx.compose.runtime.key(id) {
                         val size = sizeOf(id)
@@ -560,50 +569,41 @@ private fun TodayLayout(
                                 .weight(1f)
                                 .zIndex(if (lifted || anim.w.isRunning) 1f else 0f)
                                 .graphicsLayer {
-                                    translationX = if (isDragging) drag.x else 0f
-                                    translationY = if (isDragging) drag.y else 0f
+                                    translationY = if (isDragging) dragY else 0f
                                     val sc = if (isDragging) 1.03f else if (editing && resizing != id) 0.97f else 1f
                                     scaleX = sc; scaleY = sc
                                 }
                                 .layout { m, c ->
                                     val cw = anim.w.value.let { if (it < 0f) c.maxWidth else it.toInt().coerceAtLeast(1) }
-                                    val tallHeight = if (size >= 3 && resizing != id) 200.dp.roundToPx() else 0
-                                    val mh = maxOf(tallHeight, anim.minH.value.toInt()).coerceIn(0, 2400)
+                                    val mh = anim.minH.value.toInt().coerceAtLeast(0)
                                     val p = m.measure(androidx.compose.ui.unit.Constraints(minWidth = cw, maxWidth = cw, minHeight = mh))
                                     layout(c.maxWidth, p.height) { p.place(if (anchorEnd) c.maxWidth - cw else 0, 0) }
                                 }
-                                .onGloballyPositioned { c ->
-                                    heights[id] = c.size.height.toFloat()
-                                    if (!lifted) centers[id] = c.positionInRoot() +
-                                        androidx.compose.ui.geometry.Offset(c.size.width / 2f, c.size.height / 2f)
-                                }
+                                .onGloballyPositioned { heights[id] = it.size.height.toFloat() }
                         ) {
                             render(id, size)
                             if (editing) {
-                                fun previewSize(width: Float, height: Float): Int {
-                                    val half = width < fullW * 0.75f
-                                    val tall = height > anim.startH * 1.3f || (size >= 3 && height > anim.startH * 0.8f)
+                                fun previewSize(): Int {
+                                    val half = anim.w.value < fullW * 0.75f
+                                    val tall = anim.minH.value > anim.startH * 1.3f || (size >= 3 && anim.minH.value > anim.startH * 0.8f)
                                     return when { half && tall -> 4; half -> 1; tall -> 3; else -> 2 }
                                 }
                                 EditOverlay(
                                     onRemove = { onRemove(id) },
-                                    onDragStart = { dragging = id; drag = androidx.compose.ui.geometry.Offset.Zero },
-                                    onDrag = { amount -> drag += amount },
-                                    onDragEnd = { commit ->
-                                        val from = ids.indexOf(id)
-                                        if (commit && from >= 0) centers[id]?.let { origin ->
-                                            val drop = origin + drag
-                                            val targetIndex = ids.indices.minByOrNull { ix ->
-                                                centers[ids[ix]]?.let { (it - drop).getDistanceSquared() } ?: Float.MAX_VALUE
-                                            } ?: from
-                                            if (targetIndex != from) onMove(id, targetIndex - from)
-                                        }
-                                        dragging = null
-                                        drag = androidx.compose.ui.geometry.Offset.Zero
+                                    onDragStart = { dragging = id; dragY = 0f },
+                                    onDrag = { dy ->
+                                        dragY += dy
+                                        val i = ids.indexOf(id)
+                                        val next = ids.getOrNull(i + 1)
+                                        val prev = ids.getOrNull(i - 1)
+                                        val nh = next?.let { heights[it] } ?: Float.MAX_VALUE
+                                        val ph = prev?.let { heights[it] } ?: Float.MAX_VALUE
+                                        if (next != null && dragY > nh / 2 + gap) { onMove(id, 1); dragY -= nh + gap }
+                                        else if (prev != null && dragY < -(ph / 2 + gap)) { onMove(id, -1); dragY += ph + gap }
                                     },
+                                    onDragEnd = { dragging = null; dragY = 0f },
                                     anchorEnd = anchorEnd,
                                     onResizeStart = {
-                                        if (fullW <= gap) return@EditOverlay
                                         resizing = id
                                         anim.startW = anim.w.value.takeIf { it > 0f } ?: target
                                         anim.startH = heights[id] ?: 0f
@@ -611,17 +611,16 @@ private fun TodayLayout(
                                         scope.launch { anim.w.stop(); anim.minH.snapTo(anim.startH) }
                                     },
                                     onResize = { dx, dy ->
-                                        if (resizing != id || fullW <= gap) return@EditOverlay
                                         val grow = if (anchorEnd) -dx else dx
-                                        val width = (anim.startW + grow).coerceIn(halfW * 0.85f, fullW)
-                                        val height = (anim.startH + dy).coerceIn(anim.startH * 0.6f, anim.startH * 2.2f + 1f)
-                                        scope.launch { anim.w.snapTo(width); anim.minH.snapTo(height) }
-                                        val p2 = previewSize(width, height)
+                                        scope.launch {
+                                            anim.w.snapTo((anim.startW + grow).coerceIn(halfW * 0.85f, fullW))
+                                            anim.minH.snapTo((anim.startH + dy).coerceIn(anim.startH * 0.6f, anim.startH * 2.2f + 1f))
+                                        }
+                                        val p2 = previewSize()
                                         if (p2 != anim.preview) { anim.preview = p2; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
                                     },
-                                    onResizeEnd = { commit ->
-                                        if (resizing != id) return@EditOverlay
-                                        val newSize = if (commit) anim.preview else size
+                                    onResizeEnd = {
+                                        val newSize = previewSize()
                                         resizing = null
                                         scope.launch { anim.minH.animateTo(0f, SizeSpring) }
                                         if (newSize != size) onResize(id, newSize)
@@ -684,13 +683,13 @@ private fun AddRow(title: String, subtitle: String?, onClick: () -> Unit) {
 /** Escolher um app para acompanhar na página Hoje. Apps com notificações recentes aparecem primeiro. */
 @Composable
 private fun TodayAppPicker(state: LauncherState, exclude: Set<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    val activeNotifications by NotificationHub.recent.collectAsState()
+    val history by NotificationHub.history.collectAsState()
     var q by remember { mutableStateOf("") }
-    val active = remember(activeNotifications) { activeNotifications.filterNot { it.isSecret }.groupingBy { it.packageName to it.user }.eachCount() }
+    val active = remember(history) { history.groupingBy { it.packageName }.eachCount() }
     val shown = remember(state.apps, q, active) {
         state.apps.values
-            .filter { it.key !in state.hidden && it.key !in state.settings.privateApps && "a:${it.key}" !in exclude && (q.isBlank() || it.label.contains(q, true)) }
-            .sortedWith(compareByDescending<AppInfo> { active[it.packageName to it.user] ?: 0 }.thenBy { it.label.lowercase() })
+            .filter { "a:${it.key}" !in exclude && (q.isBlank() || it.label.contains(q, true)) }
+            .sortedWith(compareByDescending<AppInfo> { active[it.packageName] ?: 0 }.thenBy { it.label.lowercase() })
     }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
@@ -702,7 +701,7 @@ private fun TodayAppPicker(state: LauncherState, exclude: Set<String>, onDismiss
                 androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     items(shown.size, key = { shown[it].key }) { idx ->
                         val app = shown[idx]
-                        val n = active[app.packageName to app.user] ?: 0
+                        val n = active[app.packageName] ?: 0
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(app.key) }.padding(vertical = 6.dp),
@@ -740,17 +739,25 @@ private fun ago(time: Long, now: Long): String {
 @Composable
 fun TodayAppCard(app: AppInfo?, size: Int, onOpenApp: (AppInfo) -> Unit) {
     val context = LocalContext.current
-    val activeNotifications by NotificationHub.recent.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) { NotificationHub.ensureHistory(context) }
+    val history by NotificationHub.history.collectAsState()
     val connected by NotificationHub.counts.collectAsState()
-    val items = remember(activeNotifications, app) { if (app == null) emptyList() else activeNotifications.filter { !it.isSecret && it.packageName == app.packageName && it.user == app.user } }
+    val items = remember(history, app) { if (app == null) emptyList() else history.filter { it.packageName == app.packageName } }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); now = System.currentTimeMillis() } }
     val limit = when (size) { 1 -> 1; 4 -> 3; 3 -> 6; else -> 3 }
     val hasAccess = remember(connected) { androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName) }
-    // Ponto "ao vivo" pulsando
-    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "live").animateFloat(
-        0.35f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse",
-    )
+    // Ponto "ao vivo": pisca só quando chega novidade (piscar sem parar redesenhava a página toda hora)
+    val pulseAnim = remember { androidx.compose.animation.core.Animatable(1f) }
+    val newest = items.firstOrNull()?.time
+    androidx.compose.runtime.LaunchedEffect(newest) {
+        if (newest == null) return@LaunchedEffect
+        repeat(3) {
+            pulseAnim.animateTo(0.25f, androidx.compose.animation.core.tween(350))
+            pulseAnim.animateTo(1f, androidx.compose.animation.core.tween(350))
+        }
+    }
+    val pulse = pulseAnim.value
     Column(
         Modifier
             .fillMaxWidth()
@@ -777,7 +784,7 @@ fun TodayAppCard(app: AppInfo?, size: Int, onOpenApp: (AppInfo) -> Unit) {
             items.isEmpty() -> Text("Novidades aparecem aqui assim que o app avisar.", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
             else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items.take(limit).forEach { n ->
-                    androidx.compose.runtime.key(n.key) {
+                    androidx.compose.runtime.key(n.packageName + n.title + n.text) {
                         // Entrada suave de cada novidade
                         val appear = remember { androidx.compose.animation.core.Animatable(0f) }
                         androidx.compose.runtime.LaunchedEffect(Unit) { appear.animateTo(1f, androidx.compose.animation.core.tween(350)) }
@@ -816,14 +823,13 @@ fun TodayAppCard(app: AppInfo?, size: Int, onOpenApp: (AppInfo) -> Unit) {
 private fun androidx.compose.foundation.layout.BoxScope.EditOverlay(
     onRemove: () -> Unit,
     onDragStart: () -> Unit,
-    onDrag: (androidx.compose.ui.geometry.Offset) -> Unit,
-    onDragEnd: (Boolean) -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
     anchorEnd: Boolean,
     onResizeStart: () -> Unit,
     onResize: (Float, Float) -> Unit,
-    onResizeEnd: (Boolean) -> Unit,
+    onResizeEnd: () -> Unit,
 ) {
-    val dragEnd by androidx.compose.runtime.rememberUpdatedState(onDragEnd)
     val start by androidx.compose.runtime.rememberUpdatedState(onResizeStart)
     val move by androidx.compose.runtime.rememberUpdatedState(onResize)
     val end by androidx.compose.runtime.rememberUpdatedState(onResizeEnd)
@@ -841,9 +847,9 @@ private fun androidx.compose.foundation.layout.BoxScope.EditOverlay(
             .pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = { onDragStart() },
-                    onDragEnd = { dragEnd(true) },
-                    onDragCancel = { dragEnd(false) },
-                ) { change, amount -> change.consume(); onDrag(amount) }
+                    onDragEnd = { onDragEnd() },
+                    onDragCancel = { onDragEnd() },
+                ) { change, amount -> change.consume(); onDrag(amount.y) }
             },
     ) {
         androidx.compose.foundation.Canvas(Modifier.size(14.dp)) {
@@ -878,8 +884,8 @@ private fun androidx.compose.foundation.layout.BoxScope.EditOverlay(
                 var acc = androidx.compose.ui.geometry.Offset.Zero
                 detectDragGestures(
                     onDragStart = { acc = androidx.compose.ui.geometry.Offset.Zero; start() },
-                    onDragEnd = { end(true) },
-                    onDragCancel = { end(false) },
+                    onDragEnd = { end() },
+                    onDragCancel = { end() },
                 ) { change, amount ->
                     change.consume()
                     acc += amount
@@ -1047,7 +1053,7 @@ private fun NewsCard(n: com.igor.frosthome.data.NewsItem, big: Boolean) {
     }
     val ago = if (n.time > 0) android.text.format.DateUtils.getRelativeTimeSpanString(n.time, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString() else ""
     val open = {
-        if (com.igor.frosthome.data.News.isWebLink(n.link)) runCatching {
+        runCatching {
             context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(n.link)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         Unit

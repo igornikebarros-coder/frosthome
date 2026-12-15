@@ -9,7 +9,6 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -30,7 +29,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -268,6 +267,7 @@ fun LauncherRoot(
         BadgeLook.scale = s.badgeScale / 100f
         BadgeLook.left = s.badgeLeft
         BadgeLook.pulse = s.badgePulse
+        BadgeLook.wiggle = s.notifWiggle
     }
     // Com papel de parede animado de outro app, a launcher não desenha a cópia parada por cima dele
     val otherLive = remember(Backdrop.reloadToken.intValue) { WallpaperCapture.thirdPartyLive(context) }
@@ -764,10 +764,15 @@ fun LauncherRoot(
             if (!ownBackdrop) Backdrop.setParallax(0f, 0f)
         }
     }
-    // O rodízio usa apenas as fotos escolhidas; a captura do efeito vidro continua manual.
+    // Print automático do papel de parede quando ele não pode ser lido (animado de outro app)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        // Papel de parede automático e cópia semanal: conferidos ao voltar para a tela inicial
         if (settings.wallRotateHours > 0) scope.launch { WallpaperRotator.next(context, hours = settings.wallRotateHours) }
         if (settings.weeklyBackup) vm.weeklyBackupIfDue()
+        if (liquid && WallpaperCapture.shouldAutoCapture(context)) scope.launch {
+            delay(700) // deixa a animação de volta terminar
+            WallpaperCapture.capture(context)
+        }
     }
     LaunchedEffect(liquid) {
         if (liquid) snapshotFlow { drawer.progress + homeEnter.value + pagerState.currentPageOffsetFraction }.collect { Backdrop.bump() }
@@ -1032,8 +1037,13 @@ fun LauncherRoot(
                     if (folderSnapshot != null) alpha *= 1f - folderLevel.value
                 }
         ) {
+            // Deitado: mais colunas na gaveta (a tela fica larga)
+            val landDrawer = isLandscape()
+            val drawerState = remember(state, landDrawer) {
+                if (landDrawer) state.copy(settings = state.settings.copy(drawerColumns = state.settings.drawerColumns + 3)) else state
+            }
             DrawerScreen(
-                state = state,
+                state = drawerState,
                 env = env,
                 vm = vm,
                 drawer = drawer,
@@ -1358,12 +1368,24 @@ fun LauncherRoot(
             val pos = drag.finger - drag.grab
             val w = with(density) { drag.size.width.toDp() }
             val h = with(density) { drag.size.height.toDp() }
+            // Inclina conforme a velocidade do dedo, como se o ícone tivesse peso
+            var tilt by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+            if (s.dragTilt) LaunchedEffect(dragging.id) {
+                var last = drag.finger
+                while (true) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    val dx = drag.finger.x - last.x
+                    last = drag.finger
+                    val target = (dx * 0.9f).coerceIn(-16f, 16f)
+                    tilt += (target - tilt) * 0.22f
+                }
+            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt()) }
                     .size(w, h)
-                    .graphicsLayer { scaleX = 1.08f; scaleY = 1.08f; alpha = 0.95f },
+                    .graphicsLayer { scaleX = 1.08f; scaleY = 1.08f; alpha = 0.95f; rotationZ = tilt },
             ) {
                 val snap = drag.snapshot
                 when {
@@ -1417,6 +1439,18 @@ fun LauncherRoot(
             if (vm.undoLabel == null) return@LaunchedEffect
             delay(5_000)
             vm.undoExpired().forEach { widgets.delete(it) }
+        }
+        // Tela dividida: lembrete de escolher o segundo app
+        androidx.compose.animation.AnimatedVisibility(
+            visible = com.igor.frosthome.system.SystemActions.multiWindow,
+            enter = fadeIn() + androidx.compose.animation.slideInVertically { -it },
+            exit = fadeOut() + androidx.compose.animation.slideOutVertically { -it },
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
+        ) {
+            Text(
+                "Tela dividida: toque no segundo app", color = Color.White, fontSize = 13.sp,
+                modifier = Modifier.glass(RoundedCornerShape(50), strength = 1.2f).padding(horizontal = 16.dp, vertical = 8.dp),
+            )
         }
         androidx.compose.animation.AnimatedVisibility(
             visible = undoLabel != null,
@@ -1567,7 +1601,7 @@ private fun ItemPopupContent(
         if (app != null) {
             // Ações rápidas em ícones
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly) {
-                PopupIconButton(Icons.Filled.Favorite, "Editar") { onEditIcon(app.key) }
+                PopupIconButton(Icons.Filled.Favorite, "Ícone") { onEditIcon(app.key) }
                 PopupIconButton(Icons.Filled.Info, "Info") { act { SystemActions.appInfo(context, app) } }
                 PopupIconButton(Icons.Filled.Lock, "Ocultar") { act { vm.hideApps(listOf(app.key)) } }
                 PopupIconButton(Icons.Filled.Delete, "Remover", danger = true) { act { SystemActions.uninstall(context, app) } }
@@ -1649,6 +1683,8 @@ private fun ItemPopupContent(
         }
 
         if (app != null) {
+            PopupRow(Icons.Filled.Face, "Mudar ícone") { onEditIcon(app.key) }
+            PopupRow(Icons.Filled.Menu, "Abrir em tela dividida") { act { com.igor.frosthome.system.SystemActions.splitScreen(context, app) } }
             PopupRow(Icons.Filled.Add, "Criar par de apps (tela dividida)") { onPair(app.key) }
             val g = state.settings.iconGestures[app.key]
             PopupRow(
@@ -1677,7 +1713,7 @@ private fun ItemPopupContent(
                 // Pasta grande (estilo HyperOS 4): os apps abrem direto dela
                 val homeItem = if (folder != null) state.home.firstOrNull { it.id == id } else null
                 if (homeItem != null) {
-                    PopupRow(Icons.Filled.Edit, "Redimensionar (puxar as bordas)") { onResize(id) }
+                    PopupRow(Icons.Filled.Edit, "Redimensionar") { onResize(id) }
                     Text(
                         "Tamanho da pasta", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp,
                         modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),

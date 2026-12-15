@@ -35,10 +35,8 @@ class AppRepository(private val context: Context) {
                         val key = if (user == Process.myUserHandle()) baseKey else "$baseKey@${user.hashCode()}"
                         val ov = overrides[key]
                         // Ícone original do app (direto do APK dele), sem o tema de ícones do sistema
-                        val icon = runCatching {
-                            val systemIcon = if (settings.originalIcons && user == Process.myUserHandle()) originalIcon(a) else null
-                            renderer.render(cn, systemIcon ?: a.getIcon(0), user, ov)
-                        }.getOrNull()
+                        val sys = (if (settings.originalIcons) originalIcon(a) else null) ?: a.getIcon(0)
+                        val icon = runCatching { renderer.render(cn, sys, user, ov) }.getOrNull()
                             ?: return@mapNotNull null
                         AppInfo(
                             key = key,
