@@ -123,7 +123,10 @@ object GoogleAccount {
             }
             val code = c.responseCode
             val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) error("HTTP $code")
+            if (code !in 200..299) {
+                val why = runCatching { JSONObject(text).optJSONObject("error")?.optString("message") }.getOrNull().orEmpty()
+                error("HTTP $code $why")
+            }
             return text
         } finally {
             c.disconnect()
@@ -157,6 +160,24 @@ object GoogleAccount {
         context.getSharedPreferences("frosthome_google", Context.MODE_PRIVATE).edit().clear().apply()
     }
 
+    /** Motivo do último erro do Drive, em português (null = sem erro). */
+    @Volatile
+    var lastDriveError: String? = null
+
+    fun driveExplain(e: Throwable): String {
+        val m = e.message.orEmpty()
+        return when {
+            e is java.net.UnknownHostException || e is java.net.SocketTimeoutException || e is java.net.ConnectException ->
+                "Sem internet: tente de novo quando estiver conectado"
+            "HTTP 401" in m -> "A permissão do Google expirou: toque em Entrar com Google de novo"
+            "HTTP 403" in m && ("has not been used" in m || "disabled" in m || "not enabled" in m) ->
+                "A API do Google Drive ainda não foi ativada no projeto do Google Cloud"
+            "HTTP 403" in m -> "O Google negou o acesso ao Drive (permita o acesso ao Drive ao entrar)"
+            "HTTP 5" in m -> "O Google Drive está instável agora: tente daqui a pouco"
+            else -> "Erro no Google Drive: " + m.ifBlank { e.javaClass.simpleName }
+        }
+    }
+
     fun lastDriveBackup(context: Context): Long =
         context.getSharedPreferences("frosthome_google", Context.MODE_PRIVATE).getLong("drive_last", 0L)
 
@@ -185,16 +206,22 @@ object GoogleAccount {
             }
             context.getSharedPreferences("frosthome_google", Context.MODE_PRIVATE).edit()
                 .putLong("drive_last", System.currentTimeMillis()).apply()
+            lastDriveError = null
             true
-        }.getOrDefault(false)
+        }.getOrElse { lastDriveError = driveExplain(it); false }
     }
 
     /** Lê o backup do Google Drive. */
     suspend fun downloadBackup(token: String): String? = withContext(Dispatchers.IO) {
         runCatching {
-            val id = findBackup(token) ?: return@runCatching null
+            lastDriveError = null
+            val id = findBackup(token)
+            if (id == null) {
+                lastDriveError = "Nenhum backup no Drive desta conta (faça um backup primeiro)"
+                return@runCatching null
+            }
             http(token, "https://www.googleapis.com/drive/v3/files/$id?alt=media")
-        }.getOrNull()
+        }.getOrElse { lastDriveError = driveExplain(it); null }
     }
 
     /** Não lidos da Caixa de entrada + os 3 mais recentes. */
