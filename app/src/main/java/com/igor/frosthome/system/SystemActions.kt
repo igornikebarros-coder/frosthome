@@ -55,6 +55,15 @@ object SystemActions {
     /** Abre o app "crescendo" a partir do ícone tocado. */
     /** style: 0 = padrão do sistema, 1 = crescer do ícone, 2 = revelar do ícone. */
     fun launch(context: Context, app: AppInfo, bounds: Rect? = null, view: View? = null, style: Int = 1) {
+        // App de banco: desliga a acessibilidade do Nimbus antes (senão o banco se recusa a abrir)
+        if (BankShield.isBank(app.packageName) && BankShield.turnOff(context)) {
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ launchNow(context, app, bounds, view, style) }, 350)
+            return
+        }
+        launchNow(context, app, bounds, view, style)
+    }
+
+    private fun launchNow(context: Context, app: AppInfo, bounds: Rect?, view: View?, style: Int) {
         // Com a tela dividida, o app abre na outra metade (a launcher continua na dela)
         if (multiWindow && launchAdjacent(context, app)) return
         runCatching {
@@ -254,6 +263,12 @@ class GestureService : AccessibilityService() {
         super.onDestroy()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Banco aberto por outro caminho (notificação, outro app): sai da frente na hora
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val pkg = event.packageName?.toString() ?: return
+            if (pkg != packageName && BankShield.isBank(pkg)) BankShield.turnOff(this)
+        }
+    }
     override fun onInterrupt() = Unit
 }

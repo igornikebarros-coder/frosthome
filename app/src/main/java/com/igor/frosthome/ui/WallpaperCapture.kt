@@ -38,7 +38,8 @@ object WallpaperCapture {
 
     fun file(context: Context) = File(context.filesDir, FILE)
 
-    val supported get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    // Print da tela desligado: bancos bloqueiam apps com acessibilidade que tira print
+    val supported get() = false
 
     /** Papel de parede animado de outro app (não dá para ler a imagem dele). */
     fun thirdPartyLive(context: Context): Boolean = runCatching {

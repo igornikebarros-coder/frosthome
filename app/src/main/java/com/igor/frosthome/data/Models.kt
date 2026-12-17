@@ -253,6 +253,8 @@ data class Settings(
     val badgeScale: Int = 100,        // tamanho do contador (%)
     val badgeLeft: Boolean = false,   // canto esquerdo em vez do direito
     val rotation: ScreenRotation = ScreenRotation.Auto,
+    val bankShield: Boolean = true,      // desliga a acessibilidade ao abrir apps de banco
+    val bankApps: Set<String> = emptySet(), // apps a mais tratados como banco
     val folderStagger: Boolean = true,   // apps da pasta entram em leque
     val dragTilt: Boolean = true,        // ícone arrastado inclina conforme a velocidade
     val notifWiggle: Boolean = true,     // ícone balança quando chega notificação

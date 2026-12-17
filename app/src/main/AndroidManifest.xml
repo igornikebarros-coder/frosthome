@@ -18,6 +18,10 @@
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Opcional, liberada pelo computador (adb): desliga/religa a acessibilidade sozinho ao abrir apps de banco -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <!-- Ver todos os apps e todos os provedores de widget (Android 11+) -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"

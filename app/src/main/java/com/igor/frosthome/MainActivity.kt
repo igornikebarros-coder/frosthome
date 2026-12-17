@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         com.igor.frosthome.system.SystemActions.multiWindow = isInMultiWindowMode
+        // Voltou para a launcher: religa os gestos se foram desligados por causa de um banco
+        com.igor.frosthome.system.BankShield.restore(this)
         feed.resume()
         // Religa o serviço de notificações se o Android não religou depois da atualização
         com.igor.frosthome.system.NotificationHub.rebind(this)

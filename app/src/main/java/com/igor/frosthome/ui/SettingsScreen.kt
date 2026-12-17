@@ -1,6 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.material.icons.materialPath
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.derivedStateOf
@@ -403,7 +402,7 @@ private data class Category(val page: Page, val icon: ImageVector, val color: Co
 /** Ícones desenhados (o pacote básico de ícones não tem grade, dock e pasta). */
 private object NimbusIcons {
     val Grid: ImageVector = androidx.compose.material.icons.materialIcon("NimbusGrid") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(3f, 3f); lineTo(10.5f, 3f); lineTo(10.5f, 10.5f); lineTo(3f, 10.5f); close()
             moveTo(13.5f, 3f); lineTo(21f, 3f); lineTo(21f, 10.5f); lineTo(13.5f, 10.5f); close()
             moveTo(3f, 13.5f); lineTo(10.5f, 13.5f); lineTo(10.5f, 21f); lineTo(3f, 21f); close()
@@ -411,7 +410,7 @@ private object NimbusIcons {
         }
     }
     val Apps: ImageVector = androidx.compose.material.icons.materialIcon("NimbusApps") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             for (r in 0..2) for (c in 0..2) {
                 val x = 4f + c * 6.5f; val y = 4f + r * 6.5f
                 moveTo(x, y); lineTo(x + 3.5f, y); lineTo(x + 3.5f, y + 3.5f); lineTo(x, y + 3.5f); close()
@@ -419,18 +418,18 @@ private object NimbusIcons {
         }
     }
     val Dock: ImageVector = androidx.compose.material.icons.materialIcon("NimbusDock") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(3f, 5f); lineTo(21f, 5f); lineTo(21f, 15f); lineTo(3f, 15f); close()
             moveTo(5f, 17f); lineTo(19f, 17f); lineTo(19f, 20f); lineTo(5f, 20f); close()
         }
     }
     val Folder: ImageVector = androidx.compose.material.icons.materialIcon("NimbusFolder") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(3f, 5f); lineTo(10f, 5f); lineTo(12f, 7.5f); lineTo(21f, 7.5f); lineTo(21f, 19f); lineTo(3f, 19f); close()
         }
     }
     val Cloud: ImageVector = androidx.compose.material.icons.materialIcon("NimbusCloud") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(7f, 19f)
             curveTo(3.5f, 19f, 2.5f, 14.5f, 5.5f, 13.2f)
             curveTo(5.5f, 9.5f, 9.5f, 7.5f, 12.3f, 9.6f)
@@ -1578,7 +1577,7 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
                         providers.isEmpty() -> "Nenhum provedor do feed encontrado. Instale/atualize o app Google."
                         bridge != null -> "Ponte encontrada ($bridge). Deslize para a direita na 1ª página para abrir o feed."
                         else -> "Só o app Google foi encontrado. O Google costuma liberar o feed apenas para launchers autorizadas; " +
-                            "se não abrir, instale o APK \"Nimbus-feed\" (vem junto em cada versão no GitHub) por cima deste, ou um app ponte do feed (AIDL Bridge/HomeFeeder)."
+                            "se não abrir, instale um app ponte do feed (bridge), como os usados pela Lawnchair."
                     }
                 )
             }
@@ -2053,8 +2052,9 @@ private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
         }
         group("Antes do primeiro login") {
             Hint(
-                "O login já está configurado no Google Cloud (projeto nimbus-frosthome-igor, pacote com.igor.frosthome " +
-                    "e o SHA-1 abaixo). Ao entrar, escolha sua conta e permita o acesso. A launcher só vê os arquivos que ela mesma cria no Drive."
+                "Como o Nimbus não está na Play Store, o Google pede um \"ID do cliente OAuth\" do tipo Android, " +
+                    "criado uma vez no Google Cloud Console com o pacote com.igor.frosthome e o SHA-1 da chave do APK. " +
+                    "Sem isso o login mostra \"Falta configurar o ID do cliente\"."
             )
             val context = LocalContext.current
             NavRow("Copiar o SHA-1 da chave", "57:0D:91:50:18:C5:A3:08:1B:EA:AE:47:4C:5B:CF:7B:A7:DE:D9:9F") {
@@ -2076,7 +2076,7 @@ private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
                 scope.launch {
                     val ok = vm.backupToDrive()
                     last = GoogleAccount.lastDriveBackup(context)
-                    Toast.makeText(context, if (ok) "Backup salvo no Drive" else (GoogleAccount.lastDriveError ?: "Não foi possível salvar no Drive"), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, if (ok) "Backup salvo no Drive" else "Não foi possível salvar no Drive", Toast.LENGTH_SHORT).show()
                 }
             } else vm.updateSettings { st -> st.copy(googleDrive = false) }
         }
@@ -2088,42 +2088,17 @@ private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
                 scope.launch {
                     val ok = vm.backupToDrive()
                     last = GoogleAccount.lastDriveBackup(context)
-                    Toast.makeText(context, if (ok) "Backup salvo no Drive" else (GoogleAccount.lastDriveError ?: "Não foi possível salvar no Drive"), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, if (ok) "Backup salvo no Drive" else "Não foi possível salvar no Drive", Toast.LENGTH_SHORT).show()
                 }
             }
         }
-        var askRestore by remember { mutableStateOf(false) }
         NavRow("Restaurar do Google Drive", "Volta páginas, pastas, abas, dock e visual (num celular novo também)") {
-            askRestore = true
-        }
-        if (askRestore) {
-            AlertDialog(
-                onDismissRequest = { askRestore = false },
-                title = { Text("Restaurar do Google Drive?") },
-                text = {
-                    Text(
-                        "O layout e as configurações atuais serão trocados pelos do backup do Drive" +
-                            (if (last > 0) " (de " + SimpleDateFormat("dd/MM 'às' HH:mm", Locale("pt", "BR")).format(Date(last)) + ")" else "") +
-                            ". Os widgets não entram no backup."
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        askRestore = false
-                        connect(listOf(GoogleAccount.DRIVE)) {
-                            scope.launch {
-                                val ok = vm.restoreFromDrive()
-                                Toast.makeText(
-                                    context,
-                                    if (ok) "Backup restaurado!" else (GoogleAccount.lastDriveError ?: "Nenhum backup no Drive desta conta"),
-                                    Toast.LENGTH_LONG,
-                                ).show()
-                            }
-                        }
-                    }) { Text("Restaurar") }
-                },
-                dismissButton = { TextButton(onClick = { askRestore = false }) { Text("Cancelar") } },
-            )
+            connect(listOf(GoogleAccount.DRIVE)) {
+                scope.launch {
+                    val ok = vm.restoreFromDrive()
+                    Toast.makeText(context, if (ok) "Backup restaurado!" else "Nenhum backup no Drive desta conta", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
     group("Página Hoje") {
@@ -2217,6 +2192,51 @@ private fun SectionScope.system(state: LauncherState, vm: LauncherViewModel) {
         NavRow("Definir como launcher padrão", "Também libera os atalhos dos apps") { SystemActions.openHomeSettings(context) }
         NavRow("Papel de parede", null) { SystemActions.pickWallpaper(context) }
     }
+    group("Proteção para bancos") {
+        val context = LocalContext.current
+        val s = state.settings
+        var tick by remember { mutableIntStateOf(0) }
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++ }
+        var picking by remember { mutableStateOf(false) }
+        SwitchRow(
+            "Proteger apps de banco",
+            "Bancos e apps do governo não abrem com a acessibilidade de um app instalado por APK ligada. O Nimbus desliga os gestos antes de abrir esses apps.",
+            s.bankShield,
+        ) { b -> vm.updateSettings { it.copy(bankShield = b) } }
+        key(tick) {
+            val auto = com.igor.frosthome.system.BankShield.canAutoToggle(context)
+            val detected = remember(state.apps, s.bankApps) {
+                state.apps.values.filter { com.igor.frosthome.system.BankShield.isBank(it.packageName) }.map { it.label }.sorted()
+            }
+            Hint(
+                if (detected.isEmpty()) "Nenhum app de banco encontrado." else "Tratados como banco: " + detected.joinToString(", ")
+            )
+            NavRow("Adicionar outros apps", "Se algum banco ou app de pagamento ainda reclamar") { picking = true }
+            if (auto) Hint("Religar automático: ativo. Os gestos voltam sozinhos quando você sai do banco.")
+            else {
+                Hint(
+                    "Sem o religar automático, os gestos ficam desligados depois de abrir um banco até você ligar de novo em Acessibilidade. " +
+                        "Para ficar automático, rode uma vez no computador, com o celular no cabo (depuração USB):\n\n" +
+                        "adb shell pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS"
+                )
+                NavRow("Copiar comando", null) {
+                    val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("adb", "adb shell pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS"))
+                    Toast.makeText(context, "Comando copiado", Toast.LENGTH_SHORT).show()
+                }
+                if (com.igor.frosthome.system.BankShield.waitingManual(context)) {
+                    NavRow("Religar gestos", "Desligados para um banco abrir") { SystemActions.openAccessibilitySettings(context) }
+                }
+            }
+        }
+        if (picking) {
+            AppPickerDialog("Tratar como banco", state.apps.values.toList(), state.apps.values.filter { it.packageName in s.bankApps }.map { it.key }.toSet(), onDismiss = { picking = false }) { set ->
+                val pkgs = set.mapNotNull { k -> state.apps[k]?.packageName?.lowercase() }.toSet()
+                vm.updateSettings { it.copy(bankApps = pkgs) }
+                picking = false
+            }
+        }
+    }
     group("Permissões") {
         val context = LocalContext.current
         var tick by remember { mutableIntStateOf(0) }
@@ -2226,7 +2246,7 @@ private fun SectionScope.system(state: LauncherState, vm: LauncherViewModel) {
             PermRow("Atalhos dos apps", "Precisa ser a launcher padrão", Shortcuts.available(context)) { SystemActions.openHomeSettings(context) }
             PermRow("Acesso a notificações", "Contadores e prévias", NotificationHub.hasAccess(context)) { NotificationHub.openAccessSettings(context) }
             PermRow("Acesso ao uso", "Tempo de tela por app", ScreenTime.hasAccess(context)) { ScreenTime.openSettings(context) }
-            PermRow("Acessibilidade (gestos)", "Bloquear, recentes, captura", com.igor.frosthome.system.GestureService.instance != null) { SystemActions.openAccessibilitySettings(context) }
+            PermRow("Acessibilidade (gestos)", "Bloquear a tela, recentes, tela dividida", com.igor.frosthome.system.GestureService.instance != null) { SystemActions.openAccessibilitySettings(context) }
             PermRow("Localização aproximada", "Clima na página Hoje", context.granted(Manifest.permission.ACCESS_COARSE_LOCATION)) { ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
             PermRow("Calendário", "Agenda na página Hoje", context.granted(Manifest.permission.READ_CALENDAR)) { ask.launch(Manifest.permission.READ_CALENDAR) }
             PermRow("Contatos", "Busca universal", context.granted(Manifest.permission.READ_CONTACTS)) { ask.launch(Manifest.permission.READ_CONTACTS) }

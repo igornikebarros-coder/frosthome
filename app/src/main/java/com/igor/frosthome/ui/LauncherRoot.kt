@@ -1,7 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
@@ -270,6 +268,8 @@ fun LauncherRoot(
         BadgeLook.left = s.badgeLeft
         BadgeLook.pulse = s.badgePulse
         BadgeLook.wiggle = s.notifWiggle
+        com.igor.frosthome.system.BankShield.enabled = s.bankShield
+        com.igor.frosthome.system.BankShield.extra = s.bankApps
     }
     // Com papel de parede animado de outro app, a launcher não desenha a cópia parada por cima dele
     val otherLive = remember(Backdrop.reloadToken.intValue) { WallpaperCapture.thirdPartyLive(context) }
@@ -771,7 +771,7 @@ fun LauncherRoot(
         // Papel de parede automático e cópia semanal: conferidos ao voltar para a tela inicial
         if (settings.wallRotateHours > 0) scope.launch { WallpaperRotator.next(context, hours = settings.wallRotateHours) }
         if (settings.weeklyBackup) vm.weeklyBackupIfDue()
-        if (liquid && WallpaperCapture.shouldAutoCapture(context)) scope.launch {
+        if (false && liquid && WallpaperCapture.shouldAutoCapture(context)) scope.launch {
             delay(700) // deixa a animação de volta terminar
             WallpaperCapture.capture(context)
         }
