@@ -716,7 +716,6 @@ private data class LiveResize(
 )
 
 /** Dp com mola até o alvo; se houver um valor "ao vivo", segue ele na hora. */
-@Composable
 /** Mola em pixels para a posição dos itens: ao soltar, assenta com um leve amortecimento; ao redimensionar, segue o dedo. */
 @Composable
 private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
