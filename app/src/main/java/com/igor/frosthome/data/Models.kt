@@ -33,6 +33,7 @@ enum class FolderBg(val label: String) { Glass("Vidro"), Tinted("Cor do 1º app"
 
 enum class FolderOpenMode(val label: String) {
     FromIcon("Expandir do ícone"), Popup("Janela central"), Sheet("Painel inferior"), FullScreen("Tela cheia"),
+    Zoom("Zoom suave"), Flip("Girar na tela"), Drop("Cair de cima"),
 }
 
 enum class ThemeColors(val label: String, val argb: Long) {
@@ -353,6 +354,8 @@ data class Settings(
     val folderColumns: Int = 4,
     val folderWidthPct: Int = 90,
     val folderHeightPct: Int = 60,
+    /** Tamanho das pastas na gaveta, em % do tamanho dos ícones. */
+    val drawerFolderPct: Int = 100,
     // Liquid Glass (0..100)
     val liquidRefraction: Int = 60,
     val liquidFrost: Int = 35,

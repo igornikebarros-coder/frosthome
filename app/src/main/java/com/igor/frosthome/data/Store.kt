@@ -374,6 +374,7 @@ class Store(context: Context) {
         put("folderColumns", st.folderColumns)
         put("folderWidthPct", st.folderWidthPct)
         put("folderHeightPct", st.folderHeightPct)
+        put("drawerFolderPct", st.drawerFolderPct)
         put("liquidRefraction", st.liquidRefraction)
         put("liquidFrost", st.liquidFrost)
         put("liquidHighlight", st.liquidHighlight)
@@ -472,6 +473,7 @@ class Store(context: Context) {
             folderColumns = o.optInt("folderColumns", d.folderColumns),
             folderWidthPct = o.optInt("folderWidthPct", d.folderWidthPct),
             folderHeightPct = o.optInt("folderHeightPct", d.folderHeightPct),
+            drawerFolderPct = o.optInt("drawerFolderPct", d.drawerFolderPct),
             liquidRefraction = o.optInt("liquidRefraction", d.liquidRefraction),
             liquidFrost = o.optInt("liquidFrost", d.liquidFrost),
             liquidHighlight = o.optInt("liquidHighlight", d.liquidHighlight),

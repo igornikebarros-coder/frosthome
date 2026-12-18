@@ -108,6 +108,7 @@ import com.igor.frosthome.data.Contacts
 import com.igor.frosthome.data.DrawerTab
 import com.igor.frosthome.data.Ids
 import com.igor.frosthome.data.LauncherState
+import com.igor.frosthome.data.Settings
 import com.igor.frosthome.data.SettingsShortcuts
 import com.igor.frosthome.data.UiStyle
 import com.igor.frosthome.data.granted
@@ -412,7 +413,7 @@ fun DrawerScreen(
                                 .clip(RoundedCornerShape(16.dp))
                                 .combinedClickable(onClick = { onTap(id, rect[0]) }, onLongClick = { onLong(id, rect[0]) })
                                 .padding(vertical = 6.dp),
-                        ) { ItemTile(id, env, s.iconSizeDp.dp, s.drawerLabels) }
+                        ) { ItemTile(id, env, drawerTileDp(s, id), s.drawerLabels) }
                     }
                     repeat((s.drawerColumns - suggestions.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
                 }
@@ -485,7 +486,7 @@ fun DrawerScreen(
                         }
                 ) {
                     ItemTile(
-                        id, env, s.iconSizeDp.dp, s.drawerLabels,
+                        id, env, drawerTileDp(s, id), s.drawerLabels,
                         selected = selection?.contains(id) == true,
                         selectionMode = selection != null,
                     )
@@ -495,6 +496,10 @@ fun DrawerScreen(
     }
     }
 }
+
+/** Tamanho do ícone na gaveta: pastas usam o "Tamanho das pastas" (em % do tamanho dos ícones). */
+private fun drawerTileDp(s: Settings, id: String): androidx.compose.ui.unit.Dp =
+    if (Ids.isFolder(id)) (s.iconSizeDp.toFloat() * s.drawerFolderPct / 100f).dp else s.iconSizeDp.dp
 
 private fun searchApps(state: LauncherState, query: String, focusActive: Boolean): List<String> {
     if (query.isBlank()) return emptyList()
@@ -620,7 +625,7 @@ internal fun SearchResults(
                                 .clip(RoundedCornerShape(16.dp))
                                 .combinedClickable(onClick = { onTap(id, rect[0]) }, onLongClick = { onLong(id, rect[0]) })
                                 .padding(vertical = 4.dp),
-                        ) { ItemTile(id, env, s.iconSizeDp.dp, s.drawerLabels) }
+                        ) { ItemTile(id, env, drawerTileDp(s, id), s.drawerLabels) }
                     }
                     repeat(s.drawerColumns - row.size) { Spacer(Modifier.weight(1f)) }
                 }

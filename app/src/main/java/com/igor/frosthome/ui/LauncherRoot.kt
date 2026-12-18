@@ -1,8 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
@@ -23,6 +20,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -799,6 +797,39 @@ fun LauncherRoot(
         if (liquid) snapshotFlow { drawer.progress + homeEnter.value + pagerState.currentPageOffsetFraction }.collect { Backdrop.bump() }
     }
 
+    // Popup de um ícone aberto (segurar): a tela inicial recua um pouco, como se os outros ícones saíssem
+    val popupLevel = animateFloatAsState(
+        if (popup != null) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f), label = "popupLvl",
+    )
+
+    // Ajustes da launcher: os ícones saem ao abrir e voltam ao fechar
+    val settingsFx = remember { Animatable(1f) }
+    LaunchedEffect(showSettings) {
+        if (showSettings) settingsFx.animateTo(0f, tween(260))
+        else settingsFx.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 420f))
+    }
+
+    // Desbloqueou o celular: os ícones caem de cima, como no iOS
+    val unlockFall = remember { Animatable(1f) }
+    DisposableEffect(Unit) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context?, i: android.content.Intent?) {
+                scope.launch {
+                    unlockFall.snapTo(0f)
+                    unlockFall.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 280f))
+                }
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            context,
+            receiver,
+            android.content.IntentFilter(android.content.Intent.ACTION_USER_PRESENT),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+
     // Menu da tela inicial: a tela encolhe e sobe enquanto a bandeja de baixo aparece
     val menuLevel = animateFloatAsState(
         if (sheet == Sheet.HomeMenu) 1f else 0f,
@@ -981,9 +1012,10 @@ fun LauncherRoot(
                         val fxScale = if (settings.openAnimation == OpenAnimation.Pop) 1f - 0.08f * (1f - fx) else 1f
                         val fxY = if (settings.openAnimation == OpenAnimation.Slide) -(1f - fx) * 90.dp.toPx() else 0f
                         val fxAlpha = if (settings.openAnimation == OpenAnimation.Fade) 0.4f + 0.6f * fx else 1f
-                        alpha = ((1f - p) * enterAlpha * fxAlpha * (if (folderSnapshot != null) 1f - folderLevel.value else 1f)).coerceIn(0f, 1f)
-                        translationY = enterY + fxY + oneHandShift.value * size.height * 0.4f - menuLevel.value * size.height * 0.06f
-                        val sc = (1f - 0.07f * p) * enterScale * fxScale * (1f - 0.2f * menuLevel.value)
+                        alpha = ((1f - p) * enterAlpha * fxAlpha * (if (folderSnapshot != null) 1f - folderLevel.value else 1f) * settingsFx.value * (0.25f + 0.75f * unlockFall.value)).coerceIn(0f, 1f)
+                        translationY = enterY + fxY + oneHandShift.value * size.height * 0.4f - menuLevel.value * size.height * 0.06f +
+                            (1f - settingsFx.value) * size.height * 0.04f - (1f - unlockFall.value) * size.height * 0.22f
+                        val sc = (1f - 0.07f * p) * enterScale * fxScale * (1f - 0.2f * menuLevel.value) * (0.9f + 0.1f * settingsFx.value) * (1f - 0.04f * popupLevel.value)
                         scaleX = sc; scaleY = sc
                         // Com a gaveta toda aberta a tela inicial nem é desenhada: sem desfoque à toa
                         // Entrar desfocado: a tela inicial clareia saindo do borrão ao voltar de um app

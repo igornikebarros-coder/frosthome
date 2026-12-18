@@ -202,10 +202,9 @@ fun ColumnScope.FolderContent(
         }
         Box(Modifier.graphicsLayer {
             val p = pop.value
-            this.alpha = p.coerceIn(0f, 1f)
-            val sc = 0.5f + 0.5f * p
-            this.scaleX = sc; this.scaleY = sc
-            this.translationY = (1f - p) * 28f
+            alpha = p.coerceIn(0f, 1f)
+            scaleX = 0.5f + 0.5f * p; scaleY = scaleX
+            translationY = (1f - p) * 28f
         }) {
             ItemTile(id, env, if (st.folderColumns >= 5) 46.dp else 52.dp, showLabel = true)
         }
@@ -225,6 +224,8 @@ fun ColumnScope.FolderContent(
                 Chip(m.label, st.folderOpenMode == m) { vm.updateSettings { it.copy(folderOpenMode = m) } }
             }
         }
+        Spacer(Modifier.height(8.dp))
+        FolderOpenPreview(st.folderOpenMode)
         Spacer(Modifier.height(10.dp))
         Caption("Colunas")
         ChipRow {
@@ -394,6 +395,71 @@ fun Caption(text: String) {
     Text(text, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
 }
 
+/** Animações de abertura de pasta (zoom, girar e cair de cima). p vai de 0 (fechada) a 1 (aberta). */
+fun androidx.compose.ui.graphics.GraphicsLayerScope.applyFolderOpen(mode: FolderOpenMode, p: Float) {
+    val q = p.coerceIn(0f, 1f)
+    when (mode) {
+        FolderOpenMode.Zoom -> {
+            val sc = 0.55f + 0.45f * q
+            scaleX = sc; scaleY = sc
+            alpha = q
+        }
+        FolderOpenMode.Flip -> {
+            rotationX = (1f - q) * 80f
+            cameraDistance = 14f * density
+            alpha = (q * 1.4f).coerceIn(0f, 1f)
+        }
+        FolderOpenMode.Drop -> {
+            translationY = -(1f - q) * 260f * density
+            alpha = (q * 1.5f).coerceIn(0f, 1f)
+        }
+        else -> Unit
+    }
+}
+
+/** Prévia da animação escolhida: toque para ver de novo. Mostra uma pasta de exemplo com 4 ícones. */
+@Composable
+fun FolderOpenPreview(mode: FolderOpenMode) {
+    val replayKey = remember { androidx.compose.runtime.mutableStateOf(0) }
+    val p = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(mode, replayKey.value) {
+        p.snapTo(0f)
+        p.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 480f))
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(150.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .clickable { replayKey.value++ },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .graphicsLayer { applyFolderOpen(mode, p.value) }
+                .clip(RoundedCornerShape(26.dp))
+                .background(Color.White.copy(alpha = 0.14f))
+                .padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            repeat(2) { row ->
+                if (row > 0) Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(2) {
+                        Box(
+                            Modifier
+                                .size(36.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(Color.White.copy(alpha = 0.35f)),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Mostra a pasta aberta no modo escolhido nos ajustes. */
 @Composable
 fun BoxScope.FolderHost(
@@ -434,7 +500,7 @@ fun BoxScope.FolderHost(
             }
         }
 
-        FolderOpenMode.FromIcon, FolderOpenMode.Popup -> {
+        FolderOpenMode.FromIcon, FolderOpenMode.Popup, FolderOpenMode.Zoom, FolderOpenMode.Flip, FolderOpenMode.Drop -> {
             val anim = remember { Animatable(0f) }
             LaunchedEffect(visible) {
                 anim.animateTo(
@@ -455,6 +521,10 @@ fun BoxScope.FolderHost(
                         .widthIn(max = 600.dp)
                         .graphicsLayer {
                             val p = anim.value
+                            if (mode == FolderOpenMode.Zoom || mode == FolderOpenMode.Flip || mode == FolderOpenMode.Drop) {
+                                applyFolderOpen(mode, p)
+                                return@graphicsLayer
+                            }
                             val s0 = if (start != null) 0.12f else 0.7f
                             val sc = s0 + (1f - s0) * p
                             // Efeito "gota": estica na horizontal e achata um pouco enquanto cresce, depois assenta
