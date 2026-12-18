@@ -297,6 +297,7 @@ fun Modifier.surface(
  * (sem refração), com um véu leve que escurece/clareia pouco e uma borda que brilha de cima
  * para baixo. Bem mais leve que o Liquid Glass; ideal para deixar a tela calma.
  */
+@Composable
 private fun Modifier.softGlass(shape: Shape, strength: Float, borderWidth: Dp, p: Palette, sample: Boolean): Modifier {
     val s = strength.coerceIn(0f, 1.6f) * p.glassAlpha.coerceIn(0.6f, 1.4f)
     val blur = p.softBlur.coerceIn(0f, 1f)
