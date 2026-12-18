@@ -1,8 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo

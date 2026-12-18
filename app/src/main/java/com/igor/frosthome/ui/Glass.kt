@@ -262,15 +262,30 @@ fun Modifier.surface(
             } else frosted(shape, strength * p.glassAlpha, borderWidth, p.blurDark, p.blurDensity)
         SurfaceKind.Frosted -> frosted(shape, strength * p.glassAlpha, borderWidth, p.blurDark, p.blurDensity)
         SurfaceKind.Blur -> {
-            // Desfoque: o que está atrás desfocado + véu claro ou escuro
-            val veil = if (p.blurDark) Color(0xFF0B0E14) else Color(0xFFF2F4F8)
-            val boost = if (strength >= 1.3f) 1.12f else 1f
-            val maxA = if (p.blurDark) 0.9f else 0.6f // véu claro mais leve para o texto branco continuar legível
-            val a = ((0.12f + 0.66f * p.blurDensity) * boost * p.glassAlpha.coerceIn(0.6f, 1.4f)).coerceIn(0f, maxA)
+            // Desfoque: o fundo bem desfocado, com um véu transparente que escurece/clareia pouco.
+            // O véu é mais leve no topo e um pouco mais forte embaixo, e a borda tem um brilho fino.
+            val dens = p.blurDensity.coerceIn(0f, 1f)
+            val boost = if (strength >= 1.3f) 1.1f else 1f
+            val alpha = p.glassAlpha.coerceIn(0.6f, 1.4f)
+            val maxA = if (p.blurDark) 0.42f else 0.3f // bem transparente: o texto continua legível
+            val a = ((0.05f + 0.22f * dens) * boost * alpha).coerceIn(0f, maxA)
+            val veil = if (p.blurDark) Color(0xFF06080C) else Color(0xFFFFFFFF)
             val base = if (canSample) {
                 clip(shape).liquidGlass(shape, LiquidParams(refraction = 0f, frost = 1f, highlight = 0f, tint = 0f, dispersion = 0f))
             } else clip(shape)
-            base.background(veil.copy(alpha = a))
+            val filled = base.background(
+                Brush.verticalGradient(
+                    listOf(veil.copy(alpha = (a * 0.8f).coerceAtMost(maxA)), veil.copy(alpha = (a * 1.15f).coerceAtMost(maxA)))
+                )
+            )
+            if (borderWidth.value <= 0f) filled
+            else filled.border(
+                borderWidth,
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = if (p.blurDark) 0.32f else 0.6f), Color.White.copy(alpha = 0.04f))
+                ),
+                shape,
+            )
         }
         SurfaceKind.Soft -> softGlass(shape, strength, borderWidth, p, canSample)
         SurfaceKind.None -> this
@@ -282,7 +297,6 @@ fun Modifier.surface(
  * (sem refração), com um véu leve que escurece/clareia pouco e uma borda que brilha de cima
  * para baixo. Bem mais leve que o Liquid Glass; ideal para deixar a tela calma.
  */
-@Composable
 private fun Modifier.softGlass(shape: Shape, strength: Float, borderWidth: Dp, p: Palette, sample: Boolean): Modifier {
     val s = strength.coerceIn(0f, 1.6f) * p.glassAlpha.coerceIn(0.6f, 1.4f)
     val blur = p.softBlur.coerceIn(0f, 1f)
