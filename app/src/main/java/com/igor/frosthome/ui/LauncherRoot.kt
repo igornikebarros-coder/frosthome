@@ -1,8 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
@@ -1166,26 +1163,29 @@ fun LauncherRoot(
 
         // ---------- Painéis inferiores ----------
         val shownSheet = retain(sheet)
-        GlassSheet(visible = sheet != null, onDismiss = { sheet = null }) {
+        GlassSheet(visible = sheet != null, onDismiss = { sheet = null }, rise = shownSheet == Sheet.HomeMenu) {
             when (val sh = shownSheet) {
                 Sheet.HomeMenu -> {
                     SheetTitle("Tela inicial")
-                    ActionRow(Icons.Filled.Add, "Adicionar widget") { sheet = Sheet.Widgets() }
-                    ActionRow(Icons.Filled.Menu, "Grade da tela inicial") { sheet = Sheet.Grid }
-                    ActionRow(Icons.Filled.Home, "Adicionar página") {
-                        vm.addPage(); sheet = null
-                        scope.launch { delay(120); goToReal(curState.pageCount - 1 + curToday) }
-                    }
-                    if (state.pageCount > 1 && pageMap.real(pagerState.currentPage) >= todayOffset) {
-                        ActionRow(Icons.Filled.Delete, "Remover esta página", danger = true) {
-                            vm.checkpoint("Página removida").forEach { widgets.delete(it) }
-                            // Widgets da página só somem de vez quando o "Desfazer" acabar
-                            state.home.filter { it.page == homePage() && Ids.isWidget(it.id) }.forEach { vm.deleteHostLater(Ids.widgetId(it.id)) }
-                            vm.removePage(homePage()); sheet = null
+                    val homeActions = buildList {
+                        add(HomeMenuAction(Icons.Filled.Add, "Adicionar widget") { sheet = Sheet.Widgets() })
+                        add(HomeMenuAction(Icons.Filled.Menu, "Grade da tela") { sheet = Sheet.Grid })
+                        add(HomeMenuAction(Icons.Filled.Home, "Adicionar página") {
+                            vm.addPage(); sheet = null
+                            scope.launch { delay(120); goToReal(curState.pageCount - 1 + curToday) }
+                        })
+                        if (state.pageCount > 1 && pageMap.real(pagerState.currentPage) >= todayOffset) {
+                            add(HomeMenuAction(Icons.Filled.Delete, "Remover página", danger = true) {
+                                vm.checkpoint("Página removida").forEach { widgets.delete(it) }
+                                // Widgets da página só somem de vez quando o "Desfazer" acabar
+                                state.home.filter { it.page == homePage() && Ids.isWidget(it.id) }.forEach { vm.deleteHostLater(Ids.widgetId(it.id)) }
+                                vm.removePage(homePage()); sheet = null
+                            })
                         }
+                        add(HomeMenuAction(Icons.Filled.Face, "Papel de parede") { sheet = null; SystemActions.pickWallpaper(context) })
+                        add(HomeMenuAction(Icons.Filled.Settings, "Ajustes") { sheet = null; showSettings = true })
                     }
-                    ActionRow(Icons.Filled.Face, "Papel de parede") { sheet = null; SystemActions.pickWallpaper(context) }
-                    ActionRow(Icons.Filled.Settings, "Ajustes da launcher") { sheet = null; showSettings = true }
+                    HomeMenuGrid(homeActions)
                 }
                 Sheet.Grid -> GridSheetContent(s, vm)
                 is Sheet.PairWith -> {

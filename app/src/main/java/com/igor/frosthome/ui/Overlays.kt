@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,6 +71,7 @@ fun Scrim(visible: Boolean, onDismiss: () -> Unit, alpha: Float = 0.35f) {
 fun BoxScope.GlassSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
+    rise: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) = CompositionLocalProvider(LocalOverlay provides true) {
     BackHandler(visible) { onDismiss() }
@@ -77,7 +79,14 @@ fun BoxScope.GlassSheet(
     AnimatedVisibility(
         visible,
         modifier = Modifier.align(Alignment.BottomCenter),
-        enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = 650f)) { it } + fadeIn(tween(150)),
+        // "rise": cresce a partir da base com escala, sem o deslize longo; altura fixa desde o início
+        enter = if (rise) {
+            slideInVertically(spring(dampingRatio = 0.8f, stiffness = 520f)) { it / 4 } +
+                scaleIn(spring(dampingRatio = 0.8f, stiffness = 520f), initialScale = 0.92f, transformOrigin = TransformOrigin(0.5f, 1f)) +
+                fadeIn(tween(170))
+        } else {
+            slideInVertically(spring(dampingRatio = 0.85f, stiffness = 650f)) { it } + fadeIn(tween(150))
+        },
         exit = slideOutVertically(spring(stiffness = 900f)) { it } + fadeOut(tween(150)),
     ) {
         Column(
