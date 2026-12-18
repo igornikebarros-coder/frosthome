@@ -413,7 +413,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
@@ -957,6 +957,7 @@ private fun Dock(
             UiStyle.Liquid -> SurfaceKind.Liquid
             UiStyle.Blur -> SurfaceKind.Blur
             UiStyle.Glass -> SurfaceKind.Frosted
+            UiStyle.Soft -> SurfaceKind.Soft
         }
         DockStyle.Liquid -> SurfaceKind.Liquid
         DockStyle.Blur -> SurfaceKind.Blur

@@ -219,6 +219,7 @@ fun DrawerScreen(
         UiStyle.Glass -> SurfaceKind.Frosted
         UiStyle.Liquid -> SurfaceKind.Liquid
         UiStyle.Blur -> SurfaceKind.Blur
+        UiStyle.Soft -> SurfaceKind.Soft
     }
 
     CompositionLocalProvider(LocalPlainLabels provides true) {

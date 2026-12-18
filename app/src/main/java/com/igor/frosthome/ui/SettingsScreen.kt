@@ -1,6 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.material.icons.materialPath
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.derivedStateOf
@@ -403,7 +402,7 @@ private data class Category(val page: Page, val icon: ImageVector, val color: Co
 /** Ícones desenhados (o pacote básico de ícones não tem grade, dock e pasta). */
 private object NimbusIcons {
     val Grid: ImageVector = androidx.compose.material.icons.materialIcon("NimbusGrid") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(3f, 3f); lineTo(10.5f, 3f); lineTo(10.5f, 10.5f); lineTo(3f, 10.5f); close()
             moveTo(13.5f, 3f); lineTo(21f, 3f); lineTo(21f, 10.5f); lineTo(13.5f, 10.5f); close()
             moveTo(3f, 13.5f); lineTo(10.5f, 13.5f); lineTo(10.5f, 21f); lineTo(3f, 21f); close()
@@ -411,7 +410,7 @@ private object NimbusIcons {
         }
     }
     val Apps: ImageVector = androidx.compose.material.icons.materialIcon("NimbusApps") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             for (r in 0..2) for (c in 0..2) {
                 val x = 4f + c * 6.5f; val y = 4f + r * 6.5f
                 moveTo(x, y); lineTo(x + 3.5f, y); lineTo(x + 3.5f, y + 3.5f); lineTo(x, y + 3.5f); close()
@@ -419,18 +418,18 @@ private object NimbusIcons {
         }
     }
     val Dock: ImageVector = androidx.compose.material.icons.materialIcon("NimbusDock") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(3f, 5f); lineTo(21f, 5f); lineTo(21f, 15f); lineTo(3f, 15f); close()
             moveTo(5f, 17f); lineTo(19f, 17f); lineTo(19f, 20f); lineTo(5f, 20f); close()
         }
     }
     val Folder: ImageVector = androidx.compose.material.icons.materialIcon("NimbusFolder") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(3f, 5f); lineTo(10f, 5f); lineTo(12f, 7.5f); lineTo(21f, 7.5f); lineTo(21f, 19f); lineTo(3f, 19f); close()
         }
     }
     val Cloud: ImageVector = androidx.compose.material.icons.materialIcon("NimbusCloud") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(7f, 19f)
             curveTo(3.5f, 19f, 2.5f, 14.5f, 5.5f, 13.2f)
             curveTo(5.5f, 9.5f, 9.5f, 7.5f, 12.3f, 9.6f)
@@ -649,6 +648,7 @@ private fun QuickStyle(s: Settings, vm: LauncherViewModel) {
                                 UiStyle.Glass -> Brush.verticalGradient(listOf(Color(0xFF9AA3AE), Color(0xFF5E6670)))
                                 UiStyle.Liquid -> Brush.linearGradient(listOf(Color(0xFF9FD3FF), Color(0xFF3D7BD9), Color(0xFFE6F3FF)))
                                 UiStyle.Blur -> Brush.radialGradient(listOf(Color(0xFFB0B4BC), Color(0x00B0B4BC)))
+                                UiStyle.Soft -> Brush.verticalGradient(listOf(Color(0xFFDDE6F2), Color(0xFF8795AA)))
                             }
                         )
                     )
@@ -1021,6 +1021,9 @@ private val ThemePresets = listOf(
     ThemePreset("Noite", "Vidro escuro e discreto") {
         it.copy(uiStyle = UiStyle.Glass, dockStyle = DockStyle.Glass, blurTint = OpenTint.Dark, tintSchedule = TintSchedule.Manual, glassOpacity = GlassOpacity.Low, badgeColor = com.igor.frosthome.data.BadgeColor.Glass)
     },
+    ThemePreset("Suave", "Vidro suave: fundo desfocado sem distorcer, borda com brilho") {
+        it.copy(uiStyle = UiStyle.Soft, dockStyle = DockStyle.Glass, softBlur = 50, softGlow = 60)
+    },
     ThemePreset("Desfoque", "Papel de parede desfocado atrás de tudo") {
         it.copy(uiStyle = UiStyle.Blur, dockStyle = DockStyle.Glass, blur = true)
     },
@@ -1300,7 +1303,7 @@ private fun String.norm(): String =
 private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel) {
     val s = state.settings
     // Prévia do vidro fixa no topo, no estilo escolhido, atualizando ao vivo
-    val kind = when (s.uiStyle) { UiStyle.Liquid -> SurfaceKind.Liquid; UiStyle.Blur -> SurfaceKind.Blur; UiStyle.Glass -> SurfaceKind.Frosted }
+    val kind = when (s.uiStyle) { UiStyle.Liquid -> SurfaceKind.Liquid; UiStyle.Blur -> SurfaceKind.Blur; UiStyle.Glass -> SurfaceKind.Frosted; UiStyle.Soft -> SurfaceKind.Soft }
     pinned = { compact -> LiquidPreview(kind, compact) }
     group("Modo") { ThemeModePicker(s, vm) }
     group("Estilo") {
@@ -1334,6 +1337,15 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
         }
         SliderRow("Intensidade do vidro", "${s.blurDensity}%", s.blurDensity.toFloat(), 0f..100f) { v ->
             vm.updateSettings { it.copy(blurDensity = v.roundToInt()) }
+        }
+        if (s.uiStyle == UiStyle.Soft) {
+            // Ajustes próprios do vidro suave (independentes dos outros estilos)
+            SliderRow("Desfoque do vidro suave", "${s.softBlur}%", s.softBlur.toFloat(), 0f..100f) { v ->
+                vm.updateSettings { it.copy(softBlur = v.roundToInt()) }
+            }
+            SliderRow("Brilho da borda", "${s.softGlow}%", s.softGlow.toFloat(), 0f..100f) { v ->
+                vm.updateSettings { it.copy(softGlow = v.roundToInt()) }
+            }
         }
         if (s.uiStyle == UiStyle.Blur || s.dockStyle == DockStyle.Blur) BackdropStatus()
         SwitchRow("Desfoque do papel de parede", "Android 12+, nos estilos Vidro fosco e Desfoque", s.blur, enabled = s.uiStyle != UiStyle.Liquid) { b ->
@@ -1583,7 +1595,7 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
                         providers.isEmpty() -> "Nenhum provedor do feed encontrado. Instale/atualize o app Google."
                         bridge != null -> "Ponte encontrada ($bridge). Deslize para a direita na 1ª página para abrir o feed."
                         else -> "Só o app Google foi encontrado. O Google costuma liberar o feed apenas para launchers autorizadas; " +
-                            "se não abrir, instale o APK \"Nimbus-feed\" (vem junto em cada versão no GitHub) por cima deste, ou um app ponte do feed (AIDL Bridge/HomeFeeder)."
+                            "se não abrir, instale um app ponte do feed (bridge), como os usados pela Lawnchair."
                     }
                 )
             }
@@ -2058,8 +2070,9 @@ private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
         }
         group("Antes do primeiro login") {
             Hint(
-                "O login já está configurado no Google Cloud (projeto nimbus-frosthome-igor, pacote com.igor.frosthome " +
-                    "e o SHA-1 abaixo). Ao entrar, escolha sua conta e permita o acesso. A launcher só vê os arquivos que ela mesma cria no Drive."
+                "Como o Nimbus não está na Play Store, o Google pede um \"ID do cliente OAuth\" do tipo Android, " +
+                    "criado uma vez no Google Cloud Console com o pacote com.igor.frosthome e o SHA-1 da chave do APK. " +
+                    "Sem isso o login mostra \"Falta configurar o ID do cliente\"."
             )
             val context = LocalContext.current
             NavRow("Copiar o SHA-1 da chave", "57:0D:91:50:18:C5:A3:08:1B:EA:AE:47:4C:5B:CF:7B:A7:DE:D9:9F") {
@@ -2081,7 +2094,7 @@ private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
                 scope.launch {
                     val ok = vm.backupToDrive()
                     last = GoogleAccount.lastDriveBackup(context)
-                    Toast.makeText(context, if (ok) "Backup salvo no Drive" else (GoogleAccount.lastDriveError ?: "Não foi possível salvar no Drive"), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, if (ok) "Backup salvo no Drive" else "Não foi possível salvar no Drive", Toast.LENGTH_SHORT).show()
                 }
             } else vm.updateSettings { st -> st.copy(googleDrive = false) }
         }
@@ -2093,42 +2106,17 @@ private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
                 scope.launch {
                     val ok = vm.backupToDrive()
                     last = GoogleAccount.lastDriveBackup(context)
-                    Toast.makeText(context, if (ok) "Backup salvo no Drive" else (GoogleAccount.lastDriveError ?: "Não foi possível salvar no Drive"), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, if (ok) "Backup salvo no Drive" else "Não foi possível salvar no Drive", Toast.LENGTH_SHORT).show()
                 }
             }
         }
-        var askRestore by remember { mutableStateOf(false) }
         NavRow("Restaurar do Google Drive", "Volta páginas, pastas, abas, dock e visual (num celular novo também)") {
-            askRestore = true
-        }
-        if (askRestore) {
-            AlertDialog(
-                onDismissRequest = { askRestore = false },
-                title = { Text("Restaurar do Google Drive?") },
-                text = {
-                    Text(
-                        "O layout e as configurações atuais serão trocados pelos do backup do Drive" +
-                            (if (last > 0) " (de " + SimpleDateFormat("dd/MM 'às' HH:mm", Locale("pt", "BR")).format(Date(last)) + ")" else "") +
-                            ". Os widgets não entram no backup."
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        askRestore = false
-                        connect(listOf(GoogleAccount.DRIVE)) {
-                            scope.launch {
-                                val ok = vm.restoreFromDrive()
-                                Toast.makeText(
-                                    context,
-                                    if (ok) "Backup restaurado!" else (GoogleAccount.lastDriveError ?: "Nenhum backup no Drive desta conta"),
-                                    Toast.LENGTH_LONG,
-                                ).show()
-                            }
-                        }
-                    }) { Text("Restaurar") }
-                },
-                dismissButton = { TextButton(onClick = { askRestore = false }) { Text("Cancelar") } },
-            )
+            connect(listOf(GoogleAccount.DRIVE)) {
+                scope.launch {
+                    val ok = vm.restoreFromDrive()
+                    Toast.makeText(context, if (ok) "Backup restaurado!" else "Nenhum backup no Drive desta conta", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
     group("Página Hoje") {

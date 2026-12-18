@@ -58,6 +58,9 @@ data class Palette(
     val blurDensity: Float = 0.55f,
     /** Multiplicador de opacidade do vidro (Baixa/Média/Alta transparência). */
     val glassAlpha: Float = 1f,
+    /** Vidro suave: desfoque do fundo (0..1) e força do brilho da borda (0..1). */
+    val softBlur: Float = 0.45f,
+    val softGlow: Float = 0.6f,
 ) {
     val glass get() = style == UiStyle.Glass
 }
@@ -67,7 +70,7 @@ val LocalPalette = staticCompositionLocalOf {
 }
 
 /** Tipo de superfície de um painel. */
-enum class SurfaceKind { Frosted, Liquid, Blur, None }
+enum class SurfaceKind { Frosted, Liquid, Blur, Soft, None }
 
 object Glass {
     val Accent: Color
@@ -164,6 +167,8 @@ fun FrostTheme(settings: Settings, content: @Composable () -> Unit) {
         glassAlpha = settings.glassOpacity.factor,
         blurDark = dark,
         blurDensity = settings.blurDensity / 100f,
+        softBlur = settings.softBlur / 100f,
+        softGlow = settings.softGlow / 100f,
     )
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalPalette provides palette, content = content)
@@ -226,6 +231,7 @@ fun Modifier.glass(
         UiStyle.Glass -> SurfaceKind.Frosted
         UiStyle.Liquid -> if (!sample) SurfaceKind.Frosted else SurfaceKind.Liquid
         UiStyle.Blur -> SurfaceKind.Blur
+        UiStyle.Soft -> SurfaceKind.Soft
     }
     return surface(kind, shape, strength, borderWidth, sampleBackdrop = sample)
 }
@@ -265,8 +271,41 @@ fun Modifier.surface(
             } else clip(shape)
             base.background(veil.copy(alpha = a))
         }
+        SurfaceKind.Soft -> softGlass(shape, strength, borderWidth, p, canSample)
         SurfaceKind.None -> this
     }
+}
+
+/**
+ * Vidro suave: um meio-termo entre o fosco e o líquido. O fundo fica desfocado sem distorcer
+ * (sem refração), com um véu leve que escurece/clareia pouco e uma borda que brilha de cima
+ * para baixo. Bem mais leve que o Liquid Glass; ideal para deixar a tela calma.
+ */
+private fun Modifier.softGlass(shape: Shape, strength: Float, borderWidth: Dp, p: Palette, sample: Boolean): Modifier {
+    val s = strength.coerceIn(0f, 1.6f) * p.glassAlpha.coerceIn(0.6f, 1.4f)
+    val blur = p.softBlur.coerceIn(0f, 1f)
+    val glow = p.softGlow.coerceIn(0f, 1f)
+    val base = if (sample) {
+        clip(shape).liquidGlass(shape, LiquidParams(refraction = 0f, frost = 0.2f + 0.5f * blur, highlight = 0f, tint = 0f, dispersion = 0f))
+    } else {
+        // Sem o fundo do sistema: fosco suave no lugar
+        return frosted(shape, strength * 0.8f, borderWidth, p.blurDark, 0.3f + 0.4f * blur)
+    }
+    val ink = if (p.blurDark) Color.Black else Color.White
+    val top = ink.copy(alpha = ((0.08f + 0.12f * glow) * s).coerceAtMost(0.45f))
+    val bottom = ink.copy(alpha = ((0.03f + 0.05f * glow) * s).coerceAtMost(0.3f))
+    val filled = base.background(Brush.verticalGradient(listOf(top, bottom)))
+    if (borderWidth.value <= 0f) return filled
+    return filled.border(
+        borderWidth,
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = (0.2f + 0.45f * glow).coerceAtMost(0.9f)),
+                Color.White.copy(alpha = 0.03f),
+            )
+        ),
+        shape,
+    )
 }
 
 /** Vidro fosco: tom claro (branco) ou escuro (preto), com intensidade ajustável. */

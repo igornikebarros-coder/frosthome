@@ -162,6 +162,7 @@ private fun StyleStep(state: LauncherState, vm: LauncherViewModel) {
     listOf(
         UiStyle.Liquid to "Refração de verdade, como vidro líquido",
         UiStyle.Glass to "Vidro fosco leitoso, leve na bateria",
+        UiStyle.Soft to "Vidro suave: fundo desfocado, sem distorcer, com brilho na borda",
         UiStyle.Blur to "O papel de parede desfocado atrás de tudo",
     ).forEach { (st, desc) ->
         val sel = s.uiStyle == st
