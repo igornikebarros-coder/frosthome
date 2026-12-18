@@ -1,8 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
@@ -642,6 +639,9 @@ fun LauncherRoot(
         }
         when {
             overDock && Ids.isIcon(it.id) -> if (src != DragSource.Dock) vm.addToDock(it.id)
+            m != null && (Ids.isWidget(it.id) || Ids.glassCode(it.id) != null) -> {
+                if (!vm.stackWith(m, it.id)) Toast.makeText(context, "Não deu para juntar os widgets", Toast.LENGTH_SHORT).show()
+            }
             m != null -> {
                 val fid = vm.homeMerge(it.id, m)
                 if (fid != null && Ids.isApp(m)) showFolder(fid, null)

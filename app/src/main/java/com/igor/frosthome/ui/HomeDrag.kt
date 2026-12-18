@@ -84,6 +84,14 @@ class HomeDragState {
             target = null
             return
         }
+        // Widget arrastado sobre outro widget (ou pilha): junta numa pilha
+        val draggedWidget = Ids.isWidget(it.id) || Ids.glassCode(it.id) != null
+        val underWidget = under != null && (Ids.isWidget(under.id) || Ids.isStack(under.id) || Ids.glassCode(under.id) != null)
+        if (draggedWidget && underWidget) {
+            mergeTarget = under!!.id
+            target = null
+            return
+        }
         mergeTarget = null
         // Canto superior esquerdo do item → célula mais próxima
         val topLeft = finger - grab
