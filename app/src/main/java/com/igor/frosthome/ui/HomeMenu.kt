@@ -1,7 +1,6 @@
 package com.igor.frosthome.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,20 +12,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Uma ação do menu da tela inicial (cartão da grade). */
+/** Uma ação da bandeja da tela inicial (estilo Samsung: ícone em círculo com legenda embaixo). */
 data class HomeMenuAction(
     val icon: ImageVector,
     val label: String,
@@ -34,59 +32,44 @@ data class HomeMenuAction(
     val onClick: () -> Unit,
 )
 
-/**
- * Menu da tela inicial em grade 3 colunas: cada ação é um cartão com ícone em círculo e legenda.
- * Ações que não cabem na linha ganham a linha seguinte; a altura fica fixa ao abrir.
- */
+/** Bandeja de baixo do menu da tela inicial: as ações lado a lado, sem sobrepor a tela, que fica encolhida acima. */
 @Composable
 fun HomeMenuGrid(actions: List<HomeMenuAction>) {
-    Column(
+    Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        actions.chunked(3).forEach { row ->
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                row.forEach { action -> HomeMenuTile(action, Modifier.weight(1f)) }
-                // Completa a linha para os cartões não esticarem
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
+        actions.forEach { action -> HomeMenuTile(action, Modifier.weight(1f)) }
     }
 }
 
 @Composable
 private fun HomeMenuTile(action: HomeMenuAction, modifier: Modifier) {
     val color = if (action.danger) Color(0xFFFF8A8A) else Color.White
-    val shape = RoundedCornerShape(22.dp)
     Column(
         modifier
-            .clip(shape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
             .clickable(onClick = action.onClick)
-            .padding(vertical = 14.dp, horizontal = 6.dp),
+            .padding(vertical = 10.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             Modifier
-                .size(46.dp)
+                .size(50.dp)
                 .clip(CircleShape)
                 .background(Color.White.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(action.icon, null, tint = color, modifier = Modifier.size(22.dp))
+            Icon(action.icon, null, tint = color, modifier = Modifier.size(24.dp))
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             action.label,
             color = color,
-            fontSize = 13.sp,
-            lineHeight = 16.sp,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
             textAlign = TextAlign.Center,
             maxLines = 2,
         )

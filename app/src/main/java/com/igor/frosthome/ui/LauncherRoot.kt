@@ -1,8 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
@@ -20,7 +17,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -797,9 +797,15 @@ fun LauncherRoot(
         if (liquid) snapshotFlow { drawer.progress + homeEnter.value + pagerState.currentPageOffsetFraction }.collect { Backdrop.bump() }
     }
 
+    // Menu da tela inicial: a tela encolhe e sobe enquanto a bandeja de baixo aparece
+    val menuLevel = animateFloatAsState(
+        if (sheet == Sheet.HomeMenu) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f), label = "menu",
+    )
+
     // Desfoque do sistema (só no Vidro fosco)
     val overlayLevel = animateFloatAsState(
-        if ((sheet != null && sheet != Sheet.Grid) || (openFolder != null && folderDragFrom == null) || newFolder != null || spotlight) 1f else 0f,
+        if ((sheet != null && sheet != Sheet.Grid) || popup != null || (openFolder != null && folderDragFrom == null) || newFolder != null || spotlight) 1f else 0f,
         animationSpec = tween(280), label = "overlay",
     )
     // Desfoque dos apps (Android 12+): atrás da gaveta e atrás de uma pasta aberta
@@ -974,14 +980,16 @@ fun LauncherRoot(
                         val fxY = if (settings.openAnimation == OpenAnimation.Slide) -(1f - fx) * 90.dp.toPx() else 0f
                         val fxAlpha = if (settings.openAnimation == OpenAnimation.Fade) 0.4f + 0.6f * fx else 1f
                         alpha = ((1f - p) * enterAlpha * fxAlpha * (if (folderSnapshot != null) 1f - folderLevel.value else 1f)).coerceIn(0f, 1f)
-                        translationY = enterY + fxY + oneHandShift.value * size.height * 0.4f
-                        val sc = (1f - 0.07f * p) * enterScale * fxScale
+                        translationY = enterY + fxY + oneHandShift.value * size.height * 0.4f - menuLevel.value * size.height * 0.06f
+                        val sc = (1f - 0.07f * p) * enterScale * fxScale * (1f - 0.2f * menuLevel.value)
                         scaleX = sc; scaleY = sc
                         // Com a gaveta toda aberta a tela inicial nem é desenhada: sem desfoque à toa
                         // Entrar desfocado: a tela inicial clareia saindo do borrão ao voltar de um app
                         val backBlur = if (settings.returnAnimation == ReturnAnimation.Blur) (1f - e) * 14f else 0f
-                        if (p < 0.999f || backBlur > 0.01f) {
-                            blurBy(max(max(p * drawerBlurPx, openBlur.value * openBlurPx), backBlur))
+                        // Com uma folha ou popup aberto, a tela inicial desfoca por trás para o texto ficar legível
+                        val overlayBlur = (if (sheet == Sheet.HomeMenu) 0f else overlayLevel.value) * 18.dp.toPx()
+                        if (p < 0.999f || backBlur > 0.01f || overlayBlur > 0.01f) {
+                            blurBy(max(max(max(p * drawerBlurPx, openBlur.value * openBlurPx), backBlur), overlayBlur))
                         } else {
                             renderEffect = null
                         }
@@ -1164,32 +1172,56 @@ fun LauncherRoot(
         }
         }
 
+        // ---------- Bandeja do menu da tela inicial (estilo Samsung) ----------
+        // A tela encolhe para cima e a bandeja aparece embaixo, sem sobrepor os ícones
+        val homeActions = buildList {
+            add(HomeMenuAction(Icons.Filled.Add, "Widgets") { sheet = Sheet.Widgets() })
+            add(HomeMenuAction(Icons.Filled.Menu, "Grade") { sheet = Sheet.Grid })
+            add(HomeMenuAction(Icons.Filled.Home, "Nova página") {
+                vm.addPage(); sheet = null
+                scope.launch { delay(120); goToReal(curState.pageCount - 1 + curToday) }
+            })
+            if (state.pageCount > 1 && pageMap.real(pagerState.currentPage) >= todayOffset) {
+                add(HomeMenuAction(Icons.Filled.Delete, "Remover página", danger = true) {
+                    vm.checkpoint("Página removida").forEach { widgets.delete(it) }
+                    // Widgets da página só somem de vez quando o "Desfazer" acabar
+                    state.home.filter { it.page == homePage() && Ids.isWidget(it.id) }.forEach { vm.deleteHostLater(Ids.widgetId(it.id)) }
+                    vm.removePage(homePage()); sheet = null
+                })
+            }
+            add(HomeMenuAction(Icons.Filled.Face, "Papel de parede") { sheet = null; SystemActions.pickWallpaper(context) })
+            add(HomeMenuAction(Icons.Filled.Settings, "Ajustes") { sheet = null; showSettings = true })
+        }
+        BackHandler(sheet == Sheet.HomeMenu) { sheet = null }
+        if (sheet == Sheet.HomeMenu) {
+            // Toque na tela encolhida fecha a bandeja
+            Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { sheet = null })
+        }
+        AnimatedVisibility(
+            visible = sheet == Sheet.HomeMenu,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = 480f)) { it } + fadeIn(tween(160)),
+            exit = slideOutVertically(spring(stiffness = 900f)) { it } + fadeOut(tween(120)),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 10.dp, vertical = 12.dp)
+                    .glass(RoundedCornerShape(28.dp), strength = 1.4f)
+                    .glassTint(Color(0x9A101828))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .padding(vertical = 12.dp)
+            ) {
+                HomeMenuGrid(homeActions)
+            }
+        }
+
         // ---------- Painéis inferiores ----------
         val shownSheet = retain(sheet)
-        GlassSheet(visible = sheet != null, onDismiss = { sheet = null }, rise = shownSheet == Sheet.HomeMenu) {
+        GlassSheet(visible = sheet != null && sheet != Sheet.HomeMenu, onDismiss = { sheet = null }) {
             when (val sh = shownSheet) {
-                Sheet.HomeMenu -> {
-                    SheetTitle("Tela inicial")
-                    val homeActions = buildList {
-                        add(HomeMenuAction(Icons.Filled.Add, "Adicionar widget") { sheet = Sheet.Widgets() })
-                        add(HomeMenuAction(Icons.Filled.Menu, "Grade da tela") { sheet = Sheet.Grid })
-                        add(HomeMenuAction(Icons.Filled.Home, "Adicionar página") {
-                            vm.addPage(); sheet = null
-                            scope.launch { delay(120); goToReal(curState.pageCount - 1 + curToday) }
-                        })
-                        if (state.pageCount > 1 && pageMap.real(pagerState.currentPage) >= todayOffset) {
-                            add(HomeMenuAction(Icons.Filled.Delete, "Remover página", danger = true) {
-                                vm.checkpoint("Página removida").forEach { widgets.delete(it) }
-                                // Widgets da página só somem de vez quando o "Desfazer" acabar
-                                state.home.filter { it.page == homePage() && Ids.isWidget(it.id) }.forEach { vm.deleteHostLater(Ids.widgetId(it.id)) }
-                                vm.removePage(homePage()); sheet = null
-                            })
-                        }
-                        add(HomeMenuAction(Icons.Filled.Face, "Papel de parede") { sheet = null; SystemActions.pickWallpaper(context) })
-                        add(HomeMenuAction(Icons.Filled.Settings, "Ajustes") { sheet = null; showSettings = true })
-                    }
-                    HomeMenuGrid(homeActions)
-                }
+                Sheet.HomeMenu -> Unit
                 Sheet.Grid -> GridSheetContent(s, vm)
                 is Sheet.PairWith -> {
                     val first = state.apps[sh.first]
@@ -1508,7 +1540,7 @@ fun LauncherRoot(
                 modifier = Modifier
                     .padding(horizontal = 24.dp)
                     .glass(RoundedCornerShape(50), strength = 1.3f)
-                    .glassTint(Color(0x55101828))
+                    .glassTint(Color(0x9A101828))
                     .padding(start = 20.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             ) {
                 Text(undoLabel ?: "", color = Color.White, fontSize = 14.sp)
