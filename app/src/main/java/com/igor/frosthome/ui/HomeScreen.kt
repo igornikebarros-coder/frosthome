@@ -414,7 +414,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
@@ -727,6 +727,7 @@ private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
     return a.value
 }
 
+@Composable
 private fun springDp(target: Dp, live: Dp?, stiffness: Float): Dp {
     val a = remember { androidx.compose.animation.core.Animatable(target, Dp.VectorConverter) }
     LaunchedEffect(target, live) {
