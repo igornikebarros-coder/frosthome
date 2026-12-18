@@ -61,7 +61,7 @@ val TodayDefaults = TodaySections.keys.toList()
 /** Modo claro/escuro dos Ajustes, menus e janelas da launcher. */
 enum class AppTheme(val label: String) { System("Igual ao sistema"), Light("Claro"), Dark("Escuro"), Amoled("Escuro AMOLED") }
 enum class UiStyle(val label: String) { Glass("Vidro fosco"), Liquid("Liquid Glass"), Blur("Desfoque"), Soft("Vidro suave") }
-enum class DockStyle(val label: String) { Glass("Vidro"), Liquid("Liquid Glass"), Blur("Desfoque"), Transparent("Transparente") }
+enum class DockStyle(val label: String) { Glass("Vidro"), Liquid("Liquid Glass"), Blur("Desfoque"), Soft("Vidro suave"), Transparent("Transparente") }
 enum class DockShape(val label: String) { Floating("Flutuante"), Pill("Pílula"), Bar("Barra inteira") }
 enum class BadgeStyle(val label: String) { Number("Número"), Dot("Ponto"), Line("Traço"), Glow("Anel"), Off("Desligado") }
 enum class BadgeColor(val label: String, val argb: Long) {

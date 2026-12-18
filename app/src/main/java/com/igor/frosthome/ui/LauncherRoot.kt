@@ -1,8 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
@@ -257,10 +254,10 @@ fun LauncherRoot(
     val curResizing by rememberUpdatedState(resizingId)
     val drawerOpen by remember { derivedStateOf { drawer.isOpen } }
     // Desfoque do sistema atrás da gaveta: no Vidro fosco e no estilo Desfoque
-    val glass = s.uiStyle == UiStyle.Glass || s.uiStyle == UiStyle.Blur
+    val glass = s.uiStyle == UiStyle.Glass || s.uiStyle == UiStyle.Blur || s.uiStyle == UiStyle.Soft || s.dockStyle == DockStyle.Soft
     // Estes estilos precisam que a launcher desenhe o papel de parede (para refratar/desfocar)
     val liquid = s.uiStyle == UiStyle.Liquid || s.uiStyle == UiStyle.Blur || s.uiStyle == UiStyle.Soft ||
-        s.dockStyle == DockStyle.Liquid || s.dockStyle == DockStyle.Blur
+        s.dockStyle == DockStyle.Liquid || s.dockStyle == DockStyle.Blur || s.dockStyle == DockStyle.Soft
     // A launcher só desenha a própria cópia do papel de parede quando o efeito "Ao inclinar" precisa.
     // Nos outros casos o papel de parede é o do sistema: o desbloqueio fica igual ao de qualquer launcher.
     androidx.compose.runtime.SideEffect { Motion.bouncy = s.bouncy }
@@ -278,9 +275,11 @@ fun LauncherRoot(
     val otherLive = remember(Backdrop.reloadToken.intValue) { WallpaperCapture.thirdPartyLive(context) }
     val ownBackdrop = liquid && !otherLive && (s.parallax == Parallax.Tilt || s.parallax == Parallax.Both)
     val backdropFade = remember { Animatable(1f) }
-    val backdropFrost = if (s.uiStyle == UiStyle.Blur || (s.uiStyle != UiStyle.Liquid && s.uiStyle != UiStyle.Soft && s.dockStyle == DockStyle.Blur)) {
-        40 + s.blurDensity * 6 / 10
-    } else if (s.uiStyle == UiStyle.Soft) 10 + s.softBlur * 3 / 10 else s.liquidFrost
+    val backdropFrost = when {
+        s.uiStyle == UiStyle.Blur || (s.uiStyle != UiStyle.Liquid && s.uiStyle != UiStyle.Soft && s.dockStyle == DockStyle.Blur) -> 40 + s.blurDensity * 6 / 10
+        s.uiStyle == UiStyle.Soft || (s.uiStyle != UiStyle.Liquid && s.dockStyle == DockStyle.Soft) -> 10 + s.softBlur * 3 / 10
+        else -> s.liquidFrost
+    }
     val homeEnter = remember { Animatable(1f) }
     /** 0 = tela inicial normal; sobe de 0 a 1 quando um app é aberto (efeitos Pulo / Subir / Surgir). */
     val openFx = remember { Animatable(1f) }

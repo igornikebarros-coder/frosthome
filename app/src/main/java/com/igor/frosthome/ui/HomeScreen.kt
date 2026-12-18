@@ -413,7 +413,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
@@ -961,6 +961,7 @@ private fun Dock(
         }
         DockStyle.Liquid -> SurfaceKind.Liquid
         DockStyle.Blur -> SurfaceKind.Blur
+        DockStyle.Soft -> SurfaceKind.Soft
         DockStyle.Transparent -> SurfaceKind.None
     }
     // Deitado: dock mais baixa (sem nomes, menos margem) e sem esticar de ponta a ponta
