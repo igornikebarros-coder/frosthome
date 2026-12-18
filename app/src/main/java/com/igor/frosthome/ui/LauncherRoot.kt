@@ -1,8 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
@@ -282,6 +279,8 @@ fun LauncherRoot(
         40 + s.blurDensity * 6 / 10
     } else s.liquidFrost
     val homeEnter = remember { Animatable(1f) }
+    /** 0 = tela inicial normal; sobe de 0 a 1 quando um app é aberto (efeitos Pulo / Subir / Surgir). */
+    val openFx = remember { Animatable(1f) }
 
     // ---------- modo foco ----------
     // Só "acorda" a cada 30 s enquanto a launcher está visível
@@ -446,9 +445,14 @@ fun LauncherRoot(
         lastLaunchAt = System.currentTimeMillis()
         popup = null
         val style = when (settings.openAnimation) {
-            OpenAnimation.System -> 0
+            OpenAnimation.System, OpenAnimation.Pop, OpenAnimation.Slide -> 0
             OpenAnimation.Reveal -> 2
+            OpenAnimation.Fade -> 4
             else -> 1
+        }
+        // Efeito da tela inicial enquanto o app abre (Pop encolhe, Slide sobe)
+        if (settings.openAnimation == OpenAnimation.Pop || settings.openAnimation == OpenAnimation.Slide || settings.openAnimation == OpenAnimation.Fade) {
+            scope.launch { openFx.snapTo(0f); openFx.animateTo(1f, tween((260 / settings.animSpeed.k).toInt().coerceAtLeast(120))) }
         }
         if (settings.openAnimation == OpenAnimation.Window && !bounds.isEmpty) {
             morph = Morph(
@@ -743,11 +747,13 @@ fun LauncherRoot(
                 shrink = lastLaunch
             }
             scope.launch {
+                openFx.snapTo(1f)
                 if (settings.returnAnimation == ReturnAnimation.None) homeEnter.snapTo(1f)
                 else {
                     homeEnter.snapTo(0f)
                     // Com rebote: a tela "quica" de leve ao assentar (estilo HyperOS 4)
-                    homeEnter.animateTo(1f, if (settings.bouncy) spring(dampingRatio = 0.55f, stiffness = 380f) else spring(dampingRatio = 0.82f, stiffness = 520f))
+                    val k = settings.animSpeed.k
+                    homeEnter.animateTo(1f, if (settings.bouncy) spring(dampingRatio = 0.55f, stiffness = 380f * k * k) else spring(dampingRatio = 0.82f, stiffness = 520f * k * k))
                 }
             }
         } else {
@@ -950,14 +956,24 @@ fun LauncherRoot(
                             ReturnAnimation.Zoom -> Triple(0.86f + 0.14f * e, 0.3f + 0.7f * e, 0f)
                             ReturnAnimation.Rise -> Triple(1f, 0.4f + 0.6f * e, (1f - e) * 70.dp.toPx())
                             ReturnAnimation.None -> Triple(1f, 1f, 0f)
+                            ReturnAnimation.Fade -> Triple(1f, e, 0f)
+                            ReturnAnimation.Drop -> Triple(1f, 0.7f + 0.3f * e, (e - 1f) * 80.dp.toPx())
+                            ReturnAnimation.Blur -> Triple(1.02f - 0.02f * e, 0.5f + 0.5f * e, 0f)
                         }
-                        alpha = ((1f - p) * enterAlpha * (if (folderSnapshot != null) 1f - folderLevel.value else 1f)).coerceIn(0f, 1f)
-                        translationY = enterY + oneHandShift.value * size.height * 0.4f
-                        val sc = (1f - 0.07f * p) * enterScale
+                        // Abrir com Pulo / Subir / Surgir: a tela inicial encolhe, sobe ou some enquanto o app entra
+                        val fx = openFx.value
+                        val fxScale = if (settings.openAnimation == OpenAnimation.Pop) 1f - 0.08f * (1f - fx) else 1f
+                        val fxY = if (settings.openAnimation == OpenAnimation.Slide) -(1f - fx) * 90.dp.toPx() else 0f
+                        val fxAlpha = if (settings.openAnimation == OpenAnimation.Fade) 0.4f + 0.6f * fx else 1f
+                        alpha = ((1f - p) * enterAlpha * fxAlpha * (if (folderSnapshot != null) 1f - folderLevel.value else 1f)).coerceIn(0f, 1f)
+                        translationY = enterY + fxY + oneHandShift.value * size.height * 0.4f
+                        val sc = (1f - 0.07f * p) * enterScale * fxScale
                         scaleX = sc; scaleY = sc
                         // Com a gaveta toda aberta a tela inicial nem é desenhada: sem desfoque à toa
-                        if (p < 0.999f) {
-                            blurBy(max(p * drawerBlurPx, openBlur.value * openBlurPx))
+                        // Entrar desfocado: a tela inicial clareia saindo do borrão ao voltar de um app
+                        val backBlur = if (settings.returnAnimation == ReturnAnimation.Blur) (1f - e) * 14f else 0f
+                        if (p < 0.999f || backBlur > 0.01f) {
+                            blurBy(max(max(p * drawerBlurPx, openBlur.value * openBlurPx), backBlur))
                         } else {
                             renderEffect = null
                         }

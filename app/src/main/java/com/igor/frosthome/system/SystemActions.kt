@@ -67,7 +67,10 @@ object SystemActions {
         // Com a tela dividida, o app abre na outra metade (a launcher continua na dela)
         if (multiWindow && launchAdjacent(context, app)) return
         runCatching {
-            val opts = if (style == 3) {
+            val opts = if (style == 4) {
+                // Surgir suave: o app aparece com transparência, sem movimento
+                ActivityOptions.makeCustomAnimation(context, android.R.anim.fade_in, android.R.anim.fade_out).toBundle()
+            } else if (style == 3) {
                 // A launcher já fez a animação (ícone virando janela): o app só aparece suave
                 ActivityOptions.makeCustomAnimation(context, android.R.anim.fade_in, android.R.anim.fade_out).toBundle()
             } else if (view != null && bounds != null && !bounds.isEmpty && style != 0) {

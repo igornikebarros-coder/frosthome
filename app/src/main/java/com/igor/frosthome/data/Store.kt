@@ -352,6 +352,7 @@ class Store(context: Context) {
         put("badgePulse", st.badgePulse)
         put("rotation", st.rotation.name)
         put("bankShield", st.bankShield)
+        put("animSpeed", st.animSpeed.name)
         put("bankApps", org.json.JSONArray(st.bankApps.toList()))
         put("folderStagger", st.folderStagger)
         put("dragTilt", st.dragTilt)
@@ -447,6 +448,7 @@ class Store(context: Context) {
             badgePulse = o.optBoolean("badgePulse", d.badgePulse),
             rotation = enumOr(o.optString("rotation"), d.rotation),
             bankShield = o.optBoolean("bankShield", d.bankShield),
+            animSpeed = enumOr(o.optString("animSpeed"), d.animSpeed),
             bankApps = o.optJSONArray("bankApps")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: d.bankApps,
             folderStagger = o.optBoolean("folderStagger", d.folderStagger),
             dragTilt = o.optBoolean("dragTilt", d.dragTilt),

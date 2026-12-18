@@ -90,11 +90,17 @@ enum class Parallax(val label: String) { Off("Desligado"), Pages("Ao trocar de p
 enum class OpenAnimation(val label: String) {
     System("Padrão do sistema"), Scale("Crescer do ícone"), Reveal("Revelar do ícone"), Liquid("Desfoque líquido"),
     Window("Ícone vira janela"),
+    Fade("Surgir suave"), Pop("Pulo do ícone"), Slide("Subir da base"),
 }
+/** Velocidade das animações de abrir e fechar (k > 1 é mais rápido). */
+enum class AnimSpeed(val label: String, val k: Float) { Quick("Rápida", 1.6f), Normal("Normal", 1f), Relaxed("Suave", 0.7f) }
 /** Cor do véu de desfoque ao abrir app. */
 enum class OpenTint(val label: String) { Light("Claro"), Dark("Escuro")}
 /** Como a tela inicial aparece ao voltar de um app. */
-enum class ReturnAnimation(val label: String) { ToIcon("Voltar ao ícone"), Settle("Assentar"), Zoom("Aproximar"), Rise("Subir"), None("Nenhuma") }
+enum class ReturnAnimation(val label: String) {
+    ToIcon("Voltar ao ícone"), Settle("Assentar"), Zoom("Aproximar"), Rise("Subir"), None("Nenhuma"),
+    Fade("Surgir suave"), Drop("Cair do alto"), Blur("Entrar desfocado"),
+}
 /** O que fica à esquerda da primeira página. */
 enum class LeftPage(val label: String) { Today("Página Hoje"), Google("Feed do Google"), None("Nada") }
 /** Troca automática do tom do vidro (claro de dia, escuro à noite). */
@@ -253,6 +259,7 @@ data class Settings(
     val badgeScale: Int = 100,        // tamanho do contador (%)
     val badgeLeft: Boolean = false,   // canto esquerdo em vez do direito
     val rotation: ScreenRotation = ScreenRotation.Auto,
+    val animSpeed: AnimSpeed = AnimSpeed.Normal,
     val bankShield: Boolean = true,      // desliga a acessibilidade ao abrir apps de banco
     val bankApps: Set<String> = emptySet(), // apps a mais tratados como banco
     val folderStagger: Boolean = true,   // apps da pasta entram em leque

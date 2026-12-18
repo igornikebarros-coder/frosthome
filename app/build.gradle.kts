@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "com.igor.frosthome"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "com.igor.frosthome"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 34
         versionCode = 65
-        versionName = "10.8"
+        versionName = "10.9"
     }
 
     // Chave fixa: assim cada APK novo do GitHub instala por cima do anterior
