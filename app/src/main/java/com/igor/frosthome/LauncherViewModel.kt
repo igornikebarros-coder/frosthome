@@ -439,6 +439,19 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /**
+     * Junta um widget que já está na tela [otherId] dentro de [targetId] (widget ou pilha).
+     * O widget de origem sai da tela, mas o aparelho mantém o host: ele passa a viver na pilha.
+     */
+    fun stackWith(targetId: String, otherId: String): Boolean {
+        if (targetId == otherId || Ids.isStack(otherId)) return false
+        val other = _state.value.home.firstOrNull { it.id == otherId } ?: return false
+        val wid = Ids.glassCode(otherId) ?: if (Ids.isWidget(otherId)) Ids.widgetId(otherId) else return false
+        if (!addToStack(targetId, wid)) return false
+        mutate { st -> st.copy(home = st.home.filterNot { it.id == other.id }) }
+        return true
+    }
+
     /** Tira um widget da pilha. Com um só sobrando, a pilha volta a ser um widget normal. */
     fun removeFromStack(stackId: String, widgetId: Int) = mutate { s ->
         val list = s.stacks[stackId].orEmpty() - widgetId
@@ -668,26 +681,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         if (!st.loaded) return false
         val app = getApplication<Application>()
-        val token = com.igor.frosthome.system.GoogleAccount.silentToken(app, listOf(com.igor.frosthome.system.GoogleAccount.DRIVE))
-        if (token == null) {
-            com.igor.frosthome.system.GoogleAccount.lastDriveError = "Sem acesso ao Drive: toque em Entrar com Google e permita o Drive"
-            return false
-        }
+        val token = com.igor.frosthome.system.GoogleAccount.silentToken(app, listOf(com.igor.frosthome.system.GoogleAccount.DRIVE)) ?: return false
         return com.igor.frosthome.system.GoogleAccount.uploadBackup(app, token, export(full = true))
     }
 
     /** Restaura o backup do Google Drive. */
     suspend fun restoreFromDrive(): Boolean {
         val app = getApplication<Application>()
-        val token = com.igor.frosthome.system.GoogleAccount.silentToken(app, listOf(com.igor.frosthome.system.GoogleAccount.DRIVE))
-        if (token == null) {
-            com.igor.frosthome.system.GoogleAccount.lastDriveError = "Sem acesso ao Drive: toque em Entrar com Google e permita o Drive"
-            return false
-        }
+        val token = com.igor.frosthome.system.GoogleAccount.silentToken(app, listOf(com.igor.frosthome.system.GoogleAccount.DRIVE)) ?: return false
         val json = com.igor.frosthome.system.GoogleAccount.downloadBackup(token) ?: return false
-        val ok = runCatching { import(json) }.getOrDefault(false)
-        if (!ok) com.igor.frosthome.system.GoogleAccount.lastDriveError = "O arquivo de backup do Drive não pôde ser lido"
-        return ok
+        return import(json)
     }
 
     /** Restaura o último backup automático da pasta escolhida. */

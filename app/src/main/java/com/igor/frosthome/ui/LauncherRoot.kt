@@ -1,8 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
@@ -279,7 +276,7 @@ fun LauncherRoot(
     val ownBackdrop = liquid && !otherLive && (s.parallax == Parallax.Tilt || s.parallax == Parallax.Both)
     val backdropFade = remember { Animatable(1f) }
     val backdropFrost = when {
-        s.uiStyle == UiStyle.Blur || (s.uiStyle != UiStyle.Liquid && s.uiStyle != UiStyle.Soft && s.dockStyle == DockStyle.Blur) -> 40 + s.blurDensity * 6 / 10
+        s.uiStyle == UiStyle.Blur || (s.uiStyle != UiStyle.Liquid && s.uiStyle != UiStyle.Soft && s.dockStyle == DockStyle.Blur) -> 55 + s.blurDensity * 4 / 10
         s.uiStyle == UiStyle.Soft || (s.uiStyle != UiStyle.Liquid && s.dockStyle == DockStyle.Soft) -> 10 + s.softBlur * 3 / 10
         else -> s.liquidFrost
     }
@@ -1346,6 +1343,19 @@ fun LauncherRoot(
                         PopupRow(Icons.Filled.Settings, "Configurar") { popup = null; onReconfigureWidget(wid) }
                     }
                     if (Ids.isHostWidget(item.id) || Ids.glassCode(item.id) != null) {
+                        // Atalhos diretos: junta outro widget desta mesma tela sem abrir a lista
+                        val others = state.home.filter {
+                            it.page == item.page && it.id != item.id && !Ids.isStack(it.id) &&
+                                (Ids.isWidget(it.id) || it.id in GlassWidgetIds)
+                        }
+                        others.take(3).forEach { other ->
+                            val oName = when {
+                                other.id in GlassWidgetIds -> glassWidgetLabel(other.id)
+                                else -> widgets.info(Ids.widgetId(other.id))
+                                    ?.let { runCatching { it.loadLabel(context.packageManager).toString() }.getOrNull() } ?: "Widget"
+                            }
+                            PopupRow(Icons.Filled.Add, "Juntar com $oName") { popup = null; vm.stackWith(item.id, other.id) }
+                        }
                         PopupRow(Icons.Filled.Add, "Empilhar outro widget") { popup = null; sheet = Sheet.Widgets(stackTarget = item.id) }
                     }
                     if (stackId != null) {

@@ -87,6 +87,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -413,7 +414,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
@@ -525,6 +526,7 @@ private fun CellGrid(
     val cols = s.homeColumns
     val rows = s.homeRows
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = s.gridMargin.dp, end = s.gridMargin.dp, top = 8.dp)) {
+        val density = LocalDensity.current
         val cw = maxWidth / cols
         val ch = maxHeight / rows
         val pageW = constraints.maxWidth.toFloat()
@@ -591,8 +593,9 @@ private fun CellGrid(
             if (item.page != page) return@forEach
             key(item.id) {
                 val lvPos = live?.takeIf { it.id == item.id }
-                val x = springDp(cw * item.x, lvPos?.x, 500f)
-                val y = springDp(ch * item.y, lvPos?.y, 500f)
+                // Posição: mola em pixels, aplicada só na fase de layout (não recompõe a tela a cada quadro)
+                val x = springPx(with(density) { (cw * item.x).toPx() }, lvPos?.let { with(density) { it.x.toPx() } }, 520f)
+                val y = springPx(with(density) { (ch * item.y).toPx() }, lvPos?.let { with(density) { it.y.toPx() } }, 520f)
                 // Tamanho também anima: redimensionar pasta/widget desliza em vez de pular
                 // Enquanto redimensiona, posição e tamanho seguem o dedo; ao soltar, assentam com mola
                 val lv = live?.takeIf { it.id == item.id }
@@ -607,7 +610,7 @@ private fun CellGrid(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .offset(x, y)
+                        .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                         .size(wA, hA)
                         .graphicsLayer {
                             alpha = if (hidden) 0f else 1f
@@ -714,6 +717,16 @@ private data class LiveResize(
 
 /** Dp com mola até o alvo; se houver um valor "ao vivo", segue ele na hora. */
 @Composable
+/** Mola em pixels para a posição dos itens: ao soltar, assenta com um leve amortecimento; ao redimensionar, segue o dedo. */
+@Composable
+private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
+    val a = remember { androidx.compose.animation.core.Animatable(target) }
+    LaunchedEffect(target, live) {
+        if (live != null) a.snapTo(live) else a.animateTo(target, spring(dampingRatio = 0.82f, stiffness = stiffness))
+    }
+    return a.value
+}
+
 private fun springDp(target: Dp, live: Dp?, stiffness: Float): Dp {
     val a = remember { androidx.compose.animation.core.Animatable(target, Dp.VectorConverter) }
     LaunchedEffect(target, live) {
