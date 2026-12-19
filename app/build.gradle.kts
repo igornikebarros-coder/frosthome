@@ -6,13 +6,13 @@ plugins {
 
 android {
     namespace = "com.igor.frosthome"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.igor.frosthome"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 76
+        targetSdk = 35
+        versionCode = 77
         versionName = "11.10"
     }
 
