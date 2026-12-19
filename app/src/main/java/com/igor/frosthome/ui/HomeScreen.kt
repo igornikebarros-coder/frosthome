@@ -150,6 +150,10 @@ fun HomeScreen(
     smartDock: List<String> = emptyList(),
     /** 0→1 quando volta de um app (ícones entram em cascata). */
     enterProgress: androidx.compose.runtime.State<Float>? = null,
+    /** Cascata dos ícones: 0 = escondidos, 1 = no lugar (abrir/fechar Ajustes e desbloqueio). */
+    introProgress: androidx.compose.runtime.State<Float>? = null,
+    /** No desbloqueio os ícones caem de cima. */
+    introFall: Boolean = false,
     today: @Composable () -> Unit,
 ) {
     val s = state.settings
@@ -406,6 +410,8 @@ fun HomeScreen(
                             stackCurrent = stackCurrent,
                             gridGuides = gridGuides,
                             enterProgress = enterProgress,
+                            introProgress = introProgress,
+                            introFall = introFall,
                             drag = drag,
                             pressedId = pressedId,
                             resizingId = resizingId,
@@ -414,7 +420,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
@@ -518,6 +524,8 @@ private fun CellGrid(
     stackCurrent: HashMap<String, Int>,
     gridGuides: Boolean,
     enterProgress: androidx.compose.runtime.State<Float>?,
+    introProgress: androidx.compose.runtime.State<Float>? = null,
+    introFall: Boolean = false,
     drag: HomeDragState,
     pressedId: String?,
     resizingId: String?,
@@ -623,6 +631,15 @@ private fun CellGrid(
                                 sc *= 0.8f + 0.2f * easeOutBack(local)
                                 alpha *= local
                             }
+                            // Cascata de Ajustes e desbloqueio: cada ícone entra/sai no seu tempo; no desbloqueio cai de cima
+                            val ie = introProgress?.value ?: 1f
+                            if (s.cascadeIcons && ie < 1f) {
+                                val iorder = (item.y * cols + item.x) / (cols * rows).toFloat()
+                                val ilocal = ((ie - iorder * 0.45f) / 0.55f).coerceIn(0f, 1f)
+                                sc *= 0.82f + 0.18f * easeOutBack(ilocal)
+                                alpha *= ilocal
+                                if (introFall) translationY = -(1f - ilocal) * 220f * density
+                            }
                             if (motion) {
                                 // Onda: ícones de baixo "atrasam" um pouco ao trocar de página
                                 val off = ((pagerState.currentPage - virtualPage) + pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
@@ -716,6 +733,7 @@ private data class LiveResize(
 )
 
 /** Dp com mola até o alvo; se houver um valor "ao vivo", segue ele na hora. */
+@Composable
 /** Mola em pixels para a posição dos itens: ao soltar, assenta com um leve amortecimento; ao redimensionar, segue o dedo. */
 @Composable
 private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
@@ -726,7 +744,6 @@ private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
     return a.value
 }
 
-@Composable
 private fun springDp(target: Dp, live: Dp?, stiffness: Float): Dp {
     val a = remember { androidx.compose.animation.core.Animatable(target, Dp.VectorConverter) }
     LaunchedEffect(target, live) {
