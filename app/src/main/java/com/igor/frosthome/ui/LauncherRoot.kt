@@ -1,8 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
@@ -23,6 +20,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -1028,7 +1026,7 @@ fun LauncherRoot(
                         // Entrar desfocado: a tela inicial clareia saindo do borrão ao voltar de um app
                         val backBlur = if (settings.returnAnimation == ReturnAnimation.Blur) (1f - e) * 14f else 0f
                         // Com uma folha ou popup aberto, a tela inicial desfoca por trás para o texto ficar legível
-                        val overlayBlur = (if (sheet == Sheet.HomeMenu) 0f else overlayLevel.value) * 18.dp.toPx()
+                        val overlayBlur = (if (sheet == Sheet.HomeMenu) 0f else overlayLevel.value) * 28.dp.toPx()
                         if (p < 0.999f || backBlur > 0.01f || overlayBlur > 0.01f) {
                             blurBy(max(max(max(p * drawerBlurPx, openBlur.value * openBlurPx), backBlur), overlayBlur))
                         } else {

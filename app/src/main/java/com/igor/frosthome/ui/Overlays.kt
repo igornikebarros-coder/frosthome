@@ -202,7 +202,7 @@ fun BoxScope.AnchoredPopup(
                     .width(width)
                     .graphicsLayerCompat(anim, origin)
                     .glass(RoundedCornerShape(20.dp), strength = 1.5f)
-                    .glassTint(Color(0x9A101828))
+                    .glassTint(Color(0xCC101828))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .padding(vertical = 6.dp),
                 content = content,
