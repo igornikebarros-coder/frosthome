@@ -497,7 +497,7 @@ fun DrawerScreen(
                                     val p = unlockPose(
                                         s.unlockAnim, ie, io,
                                         swPx * (col + 0.5f) / cols, shPx * (row + 0.5f) / drows,
-                                        swPx / 2f, shPx / 2f, swPx, shPx, density,
+                                        swPx / 2f, shPx / 2f, swPx, shPx, density.density,
                                     )
                                     translationX += p.dx
                                     translationY += p.dy
