@@ -638,7 +638,7 @@ private fun CellGrid(
                                 val ilocal = ((ie - iorder * 0.45f) / 0.55f).coerceIn(0f, 1f)
                                 sc *= 0.82f + 0.18f * easeOutBack(ilocal)
                                 alpha *= ilocal
-                                if (introFall) translationY = -(1f - ilocal) * 220f * density
+                                if (introFall) translationY = -(1f - ilocal) * 220f * density.density
                             }
                             if (motion) {
                                 // Onda: ícones de baixo "atrasam" um pouco ao trocar de página
