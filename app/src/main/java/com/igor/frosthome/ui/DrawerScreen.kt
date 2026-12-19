@@ -495,7 +495,7 @@ fun DrawerScreen(
                                 alpha *= il
                                 val isc = 0.85f + 0.15f * ieased
                                 scaleX *= isc; scaleY *= isc
-                                if (introFall) translationY += -(1f - il) * 220f * density
+                                if (introFall) translationY += -(1f - il) * 220f * density.density
                             }
                             // Tamanho das pastas na gaveta: escala a pasta inteira (mesmo com o ícone interno)
                             if (Ids.isFolder(id) && s.drawerFolderPct != 100) {
