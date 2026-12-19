@@ -423,7 +423,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
@@ -652,7 +652,7 @@ private fun CellGrid(
                                 val ilocal = ((ie - iorder * 0.45f) / 0.55f).coerceIn(0f, 1f)
                                 sc *= 0.82f + 0.18f * easeOutBack(ilocal)
                                 alpha *= ilocal
-                                if (introFall) translationY = -(1f - ilocal) * 220f * density
+                                if (introFall) translationY = -(1f - ilocal) * 220f * density.density
                             }
                             // Segurar um ícone: balanço alternado entre vizinhos, como no modo de edição do iOS
                             val jl = jiggleLevel?.value ?: 0f
@@ -750,7 +750,6 @@ private data class LiveResize(
 )
 
 /** Dp com mola até o alvo; se houver um valor "ao vivo", segue ele na hora. */
-@Composable
 /** Mola em pixels para a posição dos itens: ao soltar, assenta com um leve amortecimento; ao redimensionar, segue o dedo. */
 @Composable
 private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
@@ -761,6 +760,7 @@ private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
     return a.value
 }
 
+@Composable
 private fun springDp(target: Dp, live: Dp?, stiffness: Float): Dp {
     val a = remember { androidx.compose.animation.core.Animatable(target, Dp.VectorConverter) }
     LaunchedEffect(target, live) {
