@@ -150,6 +150,8 @@ fun HomeScreen(
     smartDock: List<String> = emptyList(),
     /** 0→1 quando volta de um app (ícones entram em cascata). */
     enterProgress: androidx.compose.runtime.State<Float>? = null,
+    /** Balanço dos ícones (0 = parado, 1 = balançando) ao segurar um ícone. */
+    jiggleLevel: androidx.compose.runtime.State<Float>? = null,
     /** Cascata dos ícones: 0 = escondidos, 1 = no lugar (abrir/fechar Ajustes e desbloqueio). */
     introProgress: androidx.compose.runtime.State<Float>? = null,
     /** No desbloqueio os ícones caem de cima. */
@@ -412,6 +414,7 @@ fun HomeScreen(
                             enterProgress = enterProgress,
                             introProgress = introProgress,
                             introFall = introFall,
+                            jiggleLevel = jiggleLevel,
                             drag = drag,
                             pressedId = pressedId,
                             resizingId = resizingId,
@@ -420,7 +423,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
@@ -526,6 +529,7 @@ private fun CellGrid(
     enterProgress: androidx.compose.runtime.State<Float>?,
     introProgress: androidx.compose.runtime.State<Float>? = null,
     introFall: Boolean = false,
+    jiggleLevel: androidx.compose.runtime.State<Float>? = null,
     drag: HomeDragState,
     pressedId: String?,
     resizingId: String?,
@@ -535,6 +539,16 @@ private fun CellGrid(
     val rows = s.homeRows
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = s.gridMargin.dp, end = s.gridMargin.dp, top = 8.dp)) {
         val density = LocalDensity.current
+        // Fase do balanço (vai e volta de -1 a 1); só é lida na fase de desenho, sem recompor a grade
+        val jiggleTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "jiggle")
+        val jigglePhase by jiggleTransition.animateFloat(
+            initialValue = -1f, targetValue = 1f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = androidx.compose.animation.core.tween(150, easing = androidx.compose.animation.core.LinearEasing),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
+            ),
+            label = "jigglePhase",
+        )
         val cw = maxWidth / cols
         val ch = maxHeight / rows
         val pageW = constraints.maxWidth.toFloat()
@@ -638,8 +652,11 @@ private fun CellGrid(
                                 val ilocal = ((ie - iorder * 0.45f) / 0.55f).coerceIn(0f, 1f)
                                 sc *= 0.82f + 0.18f * easeOutBack(ilocal)
                                 alpha *= ilocal
-                                if (introFall) translationY = -(1f - ilocal) * 220f * density.density
+                                if (introFall) translationY = -(1f - ilocal) * 220f * density
                             }
+                            // Segurar um ícone: balanço alternado entre vizinhos, como no modo de edição do iOS
+                            val jl = jiggleLevel?.value ?: 0f
+                            if (jl > 0.01f) rotationZ = jl * 2.2f * jigglePhase * (if ((item.x + item.y) % 2 == 0) 1f else -1f)
                             if (motion) {
                                 // Onda: ícones de baixo "atrasam" um pouco ao trocar de página
                                 val off = ((pagerState.currentPage - virtualPage) + pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
@@ -733,6 +750,7 @@ private data class LiveResize(
 )
 
 /** Dp com mola até o alvo; se houver um valor "ao vivo", segue ele na hora. */
+@Composable
 /** Mola em pixels para a posição dos itens: ao soltar, assenta com um leve amortecimento; ao redimensionar, segue o dedo. */
 @Composable
 private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
@@ -743,7 +761,6 @@ private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
     return a.value
 }
 
-@Composable
 private fun springDp(target: Dp, live: Dp?, stiffness: Float): Dp {
     val a = remember { androidx.compose.animation.core.Animatable(target, Dp.VectorConverter) }
     LaunchedEffect(target, live) {

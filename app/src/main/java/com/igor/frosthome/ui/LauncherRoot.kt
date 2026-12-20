@@ -1,8 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
@@ -23,6 +20,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -799,6 +797,12 @@ fun LauncherRoot(
         if (liquid) snapshotFlow { drawer.progress + homeEnter.value + pagerState.currentPageOffsetFraction }.collect { Backdrop.bump() }
     }
 
+    // Segurar um ícone da tela inicial: os ícones balançam (modo de edição, como no iOS) enquanto o menu está aberto
+    val jiggleLevel = animateFloatAsState(
+        if ((popup as? Popup.Item)?.where == Where.Home) 1f else 0f,
+        animationSpec = tween(220), label = "jiggle",
+    )
+
     // Popup de um ícone aberto (segurar): a tela inicial recua um pouco, como se os outros ícones saíssem
     val popupLevel = animateFloatAsState(
         if (popup != null) 1f else 0f,
@@ -1063,6 +1067,7 @@ fun LauncherRoot(
                     smartDock = smartDock,
                     enterProgress = homeEnter.asState(),
                     introProgress = introAnim.asState(),
+                    jiggleLevel = jiggleLevel,
                     introFall = introFallOn,
                     today = {
                         if (s.leftPage == LeftPage.Google) GoogleFeedPage(feed, onSettings = { showSettings = true })
@@ -1115,6 +1120,9 @@ fun LauncherRoot(
                     alpha = if (p <= 0.001f) 0f else 1f
                     // atrás de uma pasta aberta a "foto" desfocada cobre a gaveta
                     if (folderSnapshot != null) alpha *= 1f - folderLevel.value
+                    // Popup de um app segurado na gaveta: a gaveta desfoca por trás, como na tela inicial
+                    val drawerPopupBlur = if (popup != null) 28.dp.toPx() * p else 0f
+                    if (drawerPopupBlur > 0.5f) blurBy(drawerPopupBlur)
                 }
         ) {
             // Deitado: mais colunas na gaveta (a tela fica larga)
@@ -1124,6 +1132,8 @@ fun LauncherRoot(
             }
             DrawerScreen(
                 state = drawerState,
+                introProgress = introAnim.asState(),
+                introFall = introFallOn,
                 env = env,
                 vm = vm,
                 drawer = drawer,
@@ -1370,7 +1380,13 @@ fun LauncherRoot(
                             popup = null
                             if (pp.where == Where.Dock) vm.removeFromDock(pp.id) else vm.removeFromHome(pp.id)
                         },
-                    )
+                    ) else {
+                        // Par sem os dois apps carregados: ao menos a remoção continua disponível
+                        PopupRow(Icons.Filled.Delete, "Remover da tela inicial") {
+                            popup = null
+                            if (pp.where == Where.Dock) vm.removeFromDock(pp.id) else vm.removeFromHome(pp.id)
+                        }
+                    }
                 } else ItemPopupContent(
                     pp, state, vm,
                     onPair = { key -> popup = null; sheet = Sheet.PairWith(key) },

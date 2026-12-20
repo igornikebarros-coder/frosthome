@@ -162,6 +162,9 @@ fun DrawerScreen(
     onEditTab: (DrawerTab?) -> Unit,
     onToggleFocus: () -> Unit,
     homeDetach: GridDetach,
+    /** Cascata de Ajustes e desbloqueio (mesmo progresso da tela inicial). */
+    introProgress: androidx.compose.runtime.State<Float>? = null,
+    introFall: Boolean = false,
 ) {
     val s = state.settings
     val context = LocalContext.current
@@ -483,6 +486,22 @@ fun DrawerScreen(
                             translationY = (1f - e) * (40f + row * 22f)
                             if (s.drawerWave) { val sc = 0.88f + 0.12f * e; scaleX = sc; scaleY = sc }
                             alpha = local
+                            // Cascata de Ajustes/desbloqueio: cada ícone entra/sai no seu tempo; no desbloqueio cai de cima
+                            val ie = introProgress?.value ?: 1f
+                            if (ie < 1f) {
+                                val io = (indexOf[id] ?: 0).toFloat() / (items.size.coerceAtLeast(1)).toFloat()
+                                val il = ((ie - io * 0.45f) / 0.55f).coerceIn(0f, 1f)
+                                val ieased = 1f - (1f - il) * (1f - il) * (1f - il)
+                                alpha *= il
+                                val isc = 0.85f + 0.15f * ieased
+                                scaleX *= isc; scaleY *= isc
+                                if (introFall) translationY += -(1f - il) * 220f * density
+                            }
+                            // Tamanho das pastas na gaveta: escala a pasta inteira (mesmo com o ícone interno)
+                            if (Ids.isFolder(id) && s.drawerFolderPct != 100) {
+                                val fs = s.drawerFolderPct / 100f
+                                scaleX *= fs; scaleY *= fs
+                            }
                         }
                 ) {
                     ItemTile(
@@ -497,9 +516,8 @@ fun DrawerScreen(
     }
 }
 
-/** Tamanho do ícone na gaveta: pastas usam o "Tamanho das pastas" (em % do tamanho dos ícones). */
-private fun drawerTileDp(s: Settings, id: String): androidx.compose.ui.unit.Dp =
-    if (Ids.isFolder(id)) (s.iconSizeDp.toFloat() * s.drawerFolderPct / 100f).dp else s.iconSizeDp.dp
+/** Tamanho do ícone na gaveta. O "Tamanho das pastas" é aplicado como escala na célula da pasta. */
+private fun drawerTileDp(s: Settings, id: String): androidx.compose.ui.unit.Dp = s.iconSizeDp.dp
 
 private fun searchApps(state: LauncherState, query: String, focusActive: Boolean): List<String> {
     if (query.isBlank()) return emptyList()
