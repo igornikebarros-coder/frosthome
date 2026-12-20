@@ -681,26 +681,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val st = _state.value
         if (!st.loaded) return false
         val app = getApplication<Application>()
-        val token = com.igor.frosthome.system.GoogleAccount.silentToken(app, listOf(com.igor.frosthome.system.GoogleAccount.DRIVE))
-        if (token == null) {
-            com.igor.frosthome.system.GoogleAccount.lastDriveError = "Sem acesso ao Drive: toque em Entrar com Google e permita o Drive"
-            return false
-        }
+        val token = com.igor.frosthome.system.GoogleAccount.silentToken(app, listOf(com.igor.frosthome.system.GoogleAccount.DRIVE)) ?: return false
         return com.igor.frosthome.system.GoogleAccount.uploadBackup(app, token, export(full = true))
     }
 
     /** Restaura o backup do Google Drive. */
     suspend fun restoreFromDrive(): Boolean {
         val app = getApplication<Application>()
-        val token = com.igor.frosthome.system.GoogleAccount.silentToken(app, listOf(com.igor.frosthome.system.GoogleAccount.DRIVE))
-        if (token == null) {
-            com.igor.frosthome.system.GoogleAccount.lastDriveError = "Sem acesso ao Drive: toque em Entrar com Google e permita o Drive"
-            return false
-        }
+        val token = com.igor.frosthome.system.GoogleAccount.silentToken(app, listOf(com.igor.frosthome.system.GoogleAccount.DRIVE)) ?: return false
         val json = com.igor.frosthome.system.GoogleAccount.downloadBackup(token) ?: return false
-        val ok = runCatching { import(json) }.getOrDefault(false)
-        if (!ok) com.igor.frosthome.system.GoogleAccount.lastDriveError = "O arquivo de backup do Drive não pôde ser lido"
-        return ok
+        return import(json)
     }
 
     /** Restaura o último backup automático da pasta escolhida. */

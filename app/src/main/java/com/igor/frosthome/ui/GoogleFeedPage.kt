@@ -50,8 +50,8 @@ fun GoogleFeedPage(feed: GoogleFeed?, onSettings: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             Text(
                 "O app Google só mostra o feed em launchers do sistema ou \"depuráveis\". Duas saídas:\n" +
-                    "1) Instale o APK \"Nimbus-feed\" (vem junto em cada versão no GitHub: github.com/igornikebarros-coder/frosthome/releases) por cima deste.\n" +
-                    "2) Ou instale um app ponte (AIDL Bridge: github.com/amirzaidi/AIDLBridge, ou HomeFeeder) — o Nimbus usa a ponte sozinho.\n" +
+                    "1) Instale o APK \"Nimbus-feed\" (gerado junto no GitHub Actions) por cima deste.\n" +
+                    "2) Ou instale o AIDL Bridge (github.com/amirzaidi/AIDLBridge) — o Nimbus usa a ponte sozinho.\n" +
                     "Mantenha o app Google atualizado.",
                 color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp,
             )

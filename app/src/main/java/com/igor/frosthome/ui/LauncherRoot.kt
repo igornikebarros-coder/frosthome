@@ -1,8 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
@@ -23,6 +20,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -814,8 +812,10 @@ fun LauncherRoot(
     // Cascata dos ícones (lida pela grade): saem ao abrir Ajustes, voltam ao fechar
     val introAnim = remember { Animatable(1f) }
     var introFallOn by remember { mutableStateOf(false) }
-    LaunchedEffect(showSettings) {
-        if (showSettings) {
+    // Também ao abrir a bandeja de Widgets/Configurações da tela inicial (toque longo no vazio)
+    val menuOpen = showSettings || sheet == Sheet.HomeMenu
+    LaunchedEffect(menuOpen) {
+        if (menuOpen) {
             introFallOn = false
             introAnim.animateTo(0f, tween(420, easing = FastOutSlowInEasing))
         } else if (introAnim.value < 0.999f) {
@@ -1722,7 +1722,21 @@ private fun ItemPopupContent(
     val isFolder = Ids.isFolder(id)
     val app = if (isFolder) null else state.apps[Ids.raw(id)]
     val folder = if (isFolder) state.folders[Ids.raw(id)] else null
-    if (app == null && folder == null) return
+    if (app == null && folder == null) {
+        // Atalhos fixados, widgets soltos e outros itens sem app: o menu nunca fica vazio
+        Column(Modifier.padding(bottom = 4.dp)) {
+            Text(
+                Ids.raw(id).substringAfter(':').ifBlank { "Item" }.take(40), color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+            PopupRow(Icons.Filled.Delete, "Remover da tela inicial") {
+                onClose()
+                if (pp.where == Where.Dock) vm.removeFromDock(id) else vm.removeFromHome(id)
+            }
+        }
+        return
+    }
     val recent by NotificationHub.recent.collectAsStateWithLifecycle()
     val shortcuts by produceState<List<AppShortcut>>(emptyList(), app?.key) {
         value = if (app != null) withContext(Dispatchers.IO) { Shortcuts.forApp(context, app) } else emptyList()
