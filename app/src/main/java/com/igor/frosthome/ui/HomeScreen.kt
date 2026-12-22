@@ -424,7 +424,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
@@ -657,7 +657,7 @@ private fun CellGrid(
                                     val p = unlockPose(
                                         s.unlockAnim, ie, iorder,
                                         x + with(density) { wA.toPx() } / 2f, y + with(density) { hA.toPx() } / 2f,
-                                        swPx / 2f, shPx / 2f, swPx, shPx, density.density,
+                                        swPx / 2f, shPx / 2f, swPx, shPx, density,
                                     )
                                     translationX += p.dx
                                     translationY += p.dy
@@ -765,6 +765,7 @@ private data class LiveResize(
 )
 
 /** Dp com mola até o alvo; se houver um valor "ao vivo", segue ele na hora. */
+@Composable
 /** Mola em pixels para a posição dos itens: ao soltar, assenta com um leve amortecimento; ao redimensionar, segue o dedo. */
 @Composable
 private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
@@ -775,7 +776,6 @@ private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
     return a.value
 }
 
-@Composable
 private fun springDp(target: Dp, live: Dp?, stiffness: Float): Dp {
     val a = remember { androidx.compose.animation.core.Animatable(target, Dp.VectorConverter) }
     LaunchedEffect(target, live) {

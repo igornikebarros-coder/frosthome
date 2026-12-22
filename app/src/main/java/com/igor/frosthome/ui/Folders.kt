@@ -202,10 +202,9 @@ fun ColumnScope.FolderContent(
         }
         Box(Modifier.graphicsLayer {
             val p = pop.value
-            this.alpha = p.coerceIn(0f, 1f)
-            val sc = 0.5f + 0.5f * p
-            this.scaleX = sc; this.scaleY = sc
-            this.translationY = (1f - p) * 28f
+            alpha = p.coerceIn(0f, 1f)
+            scaleX = 0.5f + 0.5f * p; scaleY = scaleX
+            translationY = (1f - p) * 28f
         }) {
             ItemTile(id, env, if (st.folderColumns >= 5) 46.dp else 52.dp, showLabel = true)
         }

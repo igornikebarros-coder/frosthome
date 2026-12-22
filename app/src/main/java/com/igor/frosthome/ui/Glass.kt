@@ -32,6 +32,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
@@ -61,6 +62,7 @@ data class Palette(
     /** Vidro suave: desfoque do fundo (0..1) e força do brilho da borda (0..1). */
     val softBlur: Float = 0.45f,
     val softGlow: Float = 0.6f,
+    val softRim: Boolean = false,
 ) {
     /** Painéis coloridos ficam translúcidos nos estilos de vidro (fosco e suave). */
     val glass get() = style == UiStyle.Glass || style == UiStyle.Soft
@@ -170,6 +172,7 @@ fun FrostTheme(settings: Settings, content: @Composable () -> Unit) {
         blurDensity = settings.blurDensity / 100f,
         softBlur = settings.softBlur / 100f,
         softGlow = settings.softGlow / 100f,
+        softRim = settings.softRim,
     )
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalPalette provides palette, content = content)
@@ -298,7 +301,6 @@ fun Modifier.surface(
  * (sem refração), com um véu leve que escurece/clareia pouco e uma borda que brilha de cima
  * para baixo. Bem mais leve que o Liquid Glass; ideal para deixar a tela calma.
  */
-@Composable
 private fun Modifier.softGlass(shape: Shape, strength: Float, borderWidth: Dp, p: Palette, sample: Boolean): Modifier {
     val s = strength.coerceIn(0f, 1.6f) * p.glassAlpha.coerceIn(0.6f, 1.4f)
     val blur = p.softBlur.coerceIn(0f, 1f)
@@ -310,6 +312,12 @@ private fun Modifier.softGlass(shape: Shape, strength: Float, borderWidth: Dp, p
         return frosted(shape, strength * 0.8f, borderWidth, p.blurDark, 0.3f + 0.4f * blur)
     }
     val ink = if (p.blurDark) Color.Black else Color.White
+    if (p.softRim) {
+        // Contorno completo: preenchimento liso e borda uniforme em todo o perímetro
+        val flat = base.background(ink.copy(alpha = ((0.07f + 0.08f * glow) * s).coerceAtMost(0.35f)))
+        if (borderWidth.value <= 0f) return flat
+        return flat.border(borderWidth, SolidColor(Color.White.copy(alpha = (0.35f + 0.5f * glow).coerceAtMost(0.9f))), shape)
+    }
     val top = ink.copy(alpha = ((0.08f + 0.12f * glow) * s).coerceAtMost(0.45f))
     val bottom = ink.copy(alpha = ((0.03f + 0.05f * glow) * s).coerceAtMost(0.3f))
     val filled = base.background(Brush.verticalGradient(listOf(top, bottom)))

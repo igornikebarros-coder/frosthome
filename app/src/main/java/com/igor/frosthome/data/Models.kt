@@ -364,6 +364,8 @@ data class Settings(
     /** Vidro suave: quanto o fundo fica desfocado (0..100) e a força do brilho da borda (0..100). */
     val softBlur: Int = 45,
     val softGlow: Int = 60,
+    /** Vidro suave com contorno completo: borda uniforme em volta, sem degradê no preenchimento */
+    val softRim: Boolean = false,
     val liquidHighlight: Int = 70,
     val liquidTint: Int = 15,
     val liquidDispersion: Int = 25,

@@ -90,3 +90,6 @@ fun unlockPose(
         }
     }
 }
+
+/** Atraso (ms) entre o broadcast de desbloqueio e o início da animação, até a tela de bloqueio sair. */
+const val UNLOCK_DELAY_MS = 400L

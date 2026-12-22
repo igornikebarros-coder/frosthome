@@ -1,8 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
@@ -23,6 +20,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -833,6 +831,9 @@ fun LauncherRoot(
                 scope.launch {
                     introFallOn = true
                     introAnim.snapTo(0f)
+                    // A tela de bloqueio ainda está saindo quando o broadcast chega: espera ela sumir
+                    // para a animação acontecer na tela visível, e não por baixo do lock screen
+                    kotlinx.coroutines.delay(UNLOCK_DELAY_MS)
                     introAnim.animateTo(1f, tween(unlockMs, easing = FastOutSlowInEasing))
                     introFallOn = false
                 }
