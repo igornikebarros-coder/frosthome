@@ -1,6 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.material.icons.materialPath
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.derivedStateOf
@@ -45,6 +44,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import com.igor.frosthome.data.withPageIconDp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -403,7 +403,7 @@ private data class Category(val page: Page, val icon: ImageVector, val color: Co
 /** Ícones desenhados (o pacote básico de ícones não tem grade, dock e pasta). */
 private object NimbusIcons {
     val Grid: ImageVector = androidx.compose.material.icons.materialIcon("NimbusGrid") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(3f, 3f); lineTo(10.5f, 3f); lineTo(10.5f, 10.5f); lineTo(3f, 10.5f); close()
             moveTo(13.5f, 3f); lineTo(21f, 3f); lineTo(21f, 10.5f); lineTo(13.5f, 10.5f); close()
             moveTo(3f, 13.5f); lineTo(10.5f, 13.5f); lineTo(10.5f, 21f); lineTo(3f, 21f); close()
@@ -411,7 +411,7 @@ private object NimbusIcons {
         }
     }
     val Apps: ImageVector = androidx.compose.material.icons.materialIcon("NimbusApps") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             for (r in 0..2) for (c in 0..2) {
                 val x = 4f + c * 6.5f; val y = 4f + r * 6.5f
                 moveTo(x, y); lineTo(x + 3.5f, y); lineTo(x + 3.5f, y + 3.5f); lineTo(x, y + 3.5f); close()
@@ -419,18 +419,18 @@ private object NimbusIcons {
         }
     }
     val Dock: ImageVector = androidx.compose.material.icons.materialIcon("NimbusDock") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(3f, 5f); lineTo(21f, 5f); lineTo(21f, 15f); lineTo(3f, 15f); close()
             moveTo(5f, 17f); lineTo(19f, 17f); lineTo(19f, 20f); lineTo(5f, 20f); close()
         }
     }
     val Folder: ImageVector = androidx.compose.material.icons.materialIcon("NimbusFolder") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(3f, 5f); lineTo(10f, 5f); lineTo(12f, 7.5f); lineTo(21f, 7.5f); lineTo(21f, 19f); lineTo(3f, 19f); close()
         }
     }
     val Cloud: ImageVector = androidx.compose.material.icons.materialIcon("NimbusCloud") {
-        materialPath {
+        androidx.compose.material.icons.materialPath {
             moveTo(7f, 19f)
             curveTo(3.5f, 19f, 2.5f, 14.5f, 5.5f, 13.2f)
             curveTo(5.5f, 9.5f, 9.5f, 7.5f, 12.3f, 9.6f)
@@ -912,6 +912,11 @@ private fun SectionScope.animations(state: LauncherState, vm: LauncherViewModel)
         SwitchRow("Rebote", "Ícones, pastas e a volta para a tela inicial quicam de leve (estilo HyperOS)", s.bouncy) { b ->
             vm.updateSettings { it.copy(bouncy = b) }
         }
+        ChoiceRow("Efeito ao tocar", "Como o ícone reage ao toque: mais macio, normal ou mais forte") {
+            listOf("suave" to "Suave", "normal" to "Normal", "forte" to "Forte").forEach { (k, label) ->
+                Chip(s.pressFeel == k, label) { vm.updateSettings { it.copy(pressFeel = k) } }
+            }
+        }
 
         SwitchRow("Ícones entram em cascata", "Ao voltar de um app, cada ícone \"respira\" com um leve elástico", s.cascadeIcons) { b ->
             vm.updateSettings { it.copy(cascadeIcons = b) }
@@ -1315,6 +1320,37 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
         ChoiceRow("Estilo da interface", null) {
             UiStyle.entries.forEach { u -> Chip(s.uiStyle == u, u.label) { vm.updateSettings { it.copy(uiStyle = u) } } }
         }
+        SwitchRow("Vidro sólido", "Painéis com cor fixa, sem desfoque nem refração", s.glassSolid) { b ->
+            vm.updateSettings { it.copy(glassSolid = b) }
+        }
+        if (s.glassSolid) {
+            ChoiceRow("Cor do vidro sólido", null) {
+                listOf(0xFF1B2233L to "Grafite", 0xFF0B1220L to "Noite", 0xFFFFFFFFL to "Branco", 0xFF2A1B3DL to "Ameixa", 0xFF12302AL to "Floresta").forEach { (c, label) ->
+                    Chip(s.glassSolidColor == c.toInt(), label) { vm.updateSettings { it.copy(glassSolidColor = c.toInt()) } }
+                }
+            }
+            SliderRow("Opacidade do vidro sólido", "${s.glassSolidAlpha}%", s.glassSolidAlpha.toFloat(), 10f..100f) { v ->
+                vm.updateSettings { it.copy(glassSolidAlpha = v.roundToInt()) }
+            }
+        }
+        SliderRow("Sombra dos painéis", "${s.glassShadow}%", s.glassShadow.toFloat(), 0f..100f) { v ->
+            vm.updateSettings { it.copy(glassShadow = v.roundToInt()) }
+        }
+        SliderRow("Intensidade no dock", "${s.dockGlass}%", s.dockGlass.toFloat(), 0f..150f) { v ->
+            vm.updateSettings { it.copy(dockGlass = v.roundToInt()) }
+        }
+        SliderRow("Intensidade nos menus", "${s.popupGlass}%", s.popupGlass.toFloat(), 0f..150f) { v ->
+            vm.updateSettings { it.copy(popupGlass = v.roundToInt()) }
+        }
+        SliderRow("Raio dos painéis e da bandeja", "${s.trayRadius} dp", s.trayRadius.toFloat(), 0f..40f) { v ->
+            vm.updateSettings { it.copy(trayRadius = v.roundToInt()) }
+        }
+        SwitchRow("Rótulos com contorno", "Sombra escura atrás dos nomes dos apps, para ler em qualquer fundo", s.labelOutline) { b ->
+            vm.updateSettings { it.copy(labelOutline = b) }
+        }
+        SwitchRow("Moldura nos ícones", "Cada ícone de app fica dentro de uma placa de vidro", s.iconFrame) { b ->
+            vm.updateSettings { it.copy(iconFrame = b) }
+        }
         ChoiceRow(
             "Cores",
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Material You usa as cores do seu papel de parede" else "Material You precisa de Android 12+",
@@ -1582,6 +1618,12 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
         ChoiceRow("Transição", null) {
             PageTransition.entries.forEach { t -> Chip(s.pageTransition == t, t.label) { vm.updateSettings { it.copy(pageTransition = t) } } }
         }
+        for (pg in 0 until 5) {
+            val cur = s.pageIconDp.split(';').firstOrNull { it.startsWith("$pg=") }?.substringAfter('=')?.toIntOrNull() ?: 0
+            SliderRow("Ícones da página ${pg + 1}", if (cur == 0) "padrão" else "$cur dp", cur.toFloat(), 0f..90f) { v ->
+                vm.updateSettings { it.copy(pageIconDp = it.withPageIconDp(pg, v.roundToInt())) }
+            }
+        }
         SwitchRow("Indicador de páginas", null, s.showPageDots) { b -> vm.updateSettings { it.copy(showPageDots = b) } }
         SwitchRow("Tela infinita", "Da última página volta direto para a primeira (e vice-versa)", s.infinitePages) { b ->
             vm.updateSettings { it.copy(infinitePages = b) }
@@ -1603,7 +1645,7 @@ private fun SectionScope.home(state: LauncherState, vm: LauncherViewModel) {
                         providers.isEmpty() -> "Nenhum provedor do feed encontrado. Instale/atualize o app Google."
                         bridge != null -> "Ponte encontrada ($bridge). Deslize para a direita na 1ª página para abrir o feed."
                         else -> "Só o app Google foi encontrado. O Google costuma liberar o feed apenas para launchers autorizadas; " +
-                            "se não abrir, instale o APK \"Nimbus-feed\" (vem junto em cada versão no GitHub) por cima deste, ou um app ponte do feed (AIDL Bridge/HomeFeeder)."
+                            "se não abrir, instale um app ponte do feed (bridge), como os usados pela Lawnchair."
                     }
                 )
             }
@@ -1715,8 +1757,10 @@ private fun SectionScope.folders(state: LauncherState, vm: LauncherViewModel) {
             vm.updateSettings { it.copy(folderAlphaAll = b) }
         }
         ChoiceRow("Abrir como", null) { FolderOpenMode.entries.forEach { m -> Chip(s.folderOpenMode == m, m.label) { vm.updateSettings { it.copy(folderOpenMode = m) } } } }
-        FolderOpenPreview(s.folderOpenMode)
-        ChoiceRow("Colunas", null) { listOf(3, 4, 5).forEach { n -> Chip(s.folderColumns == n, "$n") { vm.updateSettings { it.copy(folderColumns = n) } } } }
+        FolderOpenPreview(s.folderOpenMode) { i, m ->
+            state.apps.values.drop(i).firstOrNull()?.let { Image(it.icon, null, m) }
+        }
+        ChoiceRow("Colunas", null) { listOf(1, 2, 3, 4, 5).forEach { n -> Chip(s.folderColumns == n, if (n == 1) "Lista" else "$n") { vm.updateSettings { it.copy(folderColumns = n) } } } }
         SliderRow("Largura", "${s.folderWidthPct}%", s.folderWidthPct.toFloat(), 60f..100f) { v -> vm.updateSettings { it.copy(folderWidthPct = v.roundToInt()) } }
         SliderRow("Altura máxima", "${s.folderHeightPct}% da tela", s.folderHeightPct.toFloat(), 30f..85f) { v -> vm.updateSettings { it.copy(folderHeightPct = v.roundToInt()) } }
     }
@@ -2091,8 +2135,9 @@ private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
         }
         group("Antes do primeiro login") {
             Hint(
-                "O login já está configurado no Google Cloud (projeto nimbus-frosthome-igor, pacote com.igor.frosthome " +
-                    "e o SHA-1 abaixo). Ao entrar, escolha sua conta e permita o acesso. A launcher só vê os arquivos que ela mesma cria no Drive."
+                "Como o Nimbus não está na Play Store, o Google pede um \"ID do cliente OAuth\" do tipo Android, " +
+                    "criado uma vez no Google Cloud Console com o pacote com.igor.frosthome e o SHA-1 da chave do APK. " +
+                    "Sem isso o login mostra \"Falta configurar o ID do cliente\"."
             )
             val context = LocalContext.current
             NavRow("Copiar o SHA-1 da chave", "57:0D:91:50:18:C5:A3:08:1B:EA:AE:47:4C:5B:CF:7B:A7:DE:D9:9F") {
@@ -2114,7 +2159,7 @@ private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
                 scope.launch {
                     val ok = vm.backupToDrive()
                     last = GoogleAccount.lastDriveBackup(context)
-                    Toast.makeText(context, if (ok) "Backup salvo no Drive" else (GoogleAccount.lastDriveError ?: "Não foi possível salvar no Drive"), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, if (ok) "Backup salvo no Drive" else "Não foi possível salvar no Drive", Toast.LENGTH_SHORT).show()
                 }
             } else vm.updateSettings { st -> st.copy(googleDrive = false) }
         }
@@ -2126,42 +2171,17 @@ private fun SectionScope.google(state: LauncherState, vm: LauncherViewModel) {
                 scope.launch {
                     val ok = vm.backupToDrive()
                     last = GoogleAccount.lastDriveBackup(context)
-                    Toast.makeText(context, if (ok) "Backup salvo no Drive" else (GoogleAccount.lastDriveError ?: "Não foi possível salvar no Drive"), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, if (ok) "Backup salvo no Drive" else "Não foi possível salvar no Drive", Toast.LENGTH_SHORT).show()
                 }
             }
         }
-        var askRestore by remember { mutableStateOf(false) }
         NavRow("Restaurar do Google Drive", "Volta páginas, pastas, abas, dock e visual (num celular novo também)") {
-            askRestore = true
-        }
-        if (askRestore) {
-            AlertDialog(
-                onDismissRequest = { askRestore = false },
-                title = { Text("Restaurar do Google Drive?") },
-                text = {
-                    Text(
-                        "O layout e as configurações atuais serão trocados pelos do backup do Drive" +
-                            (if (last > 0) " (de " + SimpleDateFormat("dd/MM 'às' HH:mm", Locale("pt", "BR")).format(Date(last)) + ")" else "") +
-                            ". Os widgets não entram no backup."
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        askRestore = false
-                        connect(listOf(GoogleAccount.DRIVE)) {
-                            scope.launch {
-                                val ok = vm.restoreFromDrive()
-                                Toast.makeText(
-                                    context,
-                                    if (ok) "Backup restaurado!" else (GoogleAccount.lastDriveError ?: "Nenhum backup no Drive desta conta"),
-                                    Toast.LENGTH_LONG,
-                                ).show()
-                            }
-                        }
-                    }) { Text("Restaurar") }
-                },
-                dismissButton = { TextButton(onClick = { askRestore = false }) { Text("Cancelar") } },
-            )
+            connect(listOf(GoogleAccount.DRIVE)) {
+                scope.launch {
+                    val ok = vm.restoreFromDrive()
+                    Toast.makeText(context, if (ok) "Backup restaurado!" else "Nenhum backup no Drive desta conta", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
     group("Página Hoje") {

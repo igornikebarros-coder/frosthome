@@ -102,6 +102,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.igor.frosthome.LauncherViewModel
 import com.igor.frosthome.data.DockShape
 import com.igor.frosthome.data.DockStyle
+import com.igor.frosthome.data.iconDpFor
 import com.igor.frosthome.data.HomeGrid
 import com.igor.frosthome.data.HomeItem
 import com.igor.frosthome.data.Ids
@@ -424,7 +425,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
@@ -440,7 +441,9 @@ fun HomeScreen(
         }
 
         if (s.dockEnabled) {
-            Dock(state, env, vm, drag, onOpen, onItemMenu, onIconSwipeUp, dockDetach, dockOverride, smartDock)
+            androidx.compose.runtime.CompositionLocalProvider(LocalDockGlass provides true) {
+                Dock(state, env, vm, drag, onOpen, onItemMenu, onIconSwipeUp, dockDetach, dockOverride, smartDock)
+            }
         } else {
             Spacer(Modifier.navigationBarsPadding())
         }
@@ -559,7 +562,8 @@ private fun CellGrid(
         // Deitado: as células ficam mais baixas, então o ícone diminui para caber (e o nome some se apertar)
         val land = isLandscape()
         val tileLabels = s.showLabels && (!land || ch >= 66.dp)
-        val tileIcon = if (land) minOf(s.iconSizeDp.dp, ch - (if (tileLabels) 26.dp else 10.dp)).coerceAtLeast(30.dp) else s.iconSizeDp.dp
+        val pageDp = s.iconDpFor(page)
+        val tileIcon = if (land) minOf(pageDp.dp, ch - (if (tileLabels) 26.dp else 10.dp)).coerceAtLeast(30.dp) else pageDp.dp
         // Redimensionar ao vivo: o widget segue o dedo; a sombra mostra onde vai encaixar
         var live by remember { mutableStateOf<LiveResize?>(null) }
 
@@ -657,7 +661,7 @@ private fun CellGrid(
                                     val p = unlockPose(
                                         s.unlockAnim, ie, iorder,
                                         x + with(density) { wA.toPx() } / 2f, y + with(density) { hA.toPx() } / 2f,
-                                        swPx / 2f, shPx / 2f, swPx, shPx, density.density,
+                                        swPx / 2f, shPx / 2f, swPx, shPx, density,
                                     )
                                     translationX += p.dx
                                     translationY += p.dy
@@ -765,6 +769,7 @@ private data class LiveResize(
 )
 
 /** Dp com mola até o alvo; se houver um valor "ao vivo", segue ele na hora. */
+@Composable
 /** Mola em pixels para a posição dos itens: ao soltar, assenta com um leve amortecimento; ao redimensionar, segue o dedo. */
 @Composable
 private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
@@ -775,7 +780,6 @@ private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
     return a.value
 }
 
-@Composable
 private fun springDp(target: Dp, live: Dp?, stiffness: Float): Dp {
     val a = remember { androidx.compose.animation.core.Animatable(target, Dp.VectorConverter) }
     LaunchedEffect(target, live) {

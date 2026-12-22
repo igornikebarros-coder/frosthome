@@ -358,6 +358,17 @@ class Store(context: Context) {
         put("softBlur", st.softBlur)
         put("softGlow", st.softGlow)
         put("softRim", st.softRim)
+        put("glassSolid", st.glassSolid)
+        put("glassSolidColor", st.glassSolidColor)
+        put("glassSolidAlpha", st.glassSolidAlpha)
+        put("glassShadow", st.glassShadow)
+        put("dockGlass", st.dockGlass)
+        put("popupGlass", st.popupGlass)
+        put("labelOutline", st.labelOutline)
+        put("iconFrame", st.iconFrame)
+        put("trayRadius", st.trayRadius)
+        put("pressFeel", st.pressFeel)
+        put("pageIconDp", st.pageIconDp)
         put("bankApps", org.json.JSONArray(st.bankApps.toList()))
         put("folderStagger", st.folderStagger)
         put("dragTilt", st.dragTilt)
@@ -458,6 +469,17 @@ class Store(context: Context) {
             softBlur = o.optInt("softBlur", d.softBlur),
             softGlow = o.optInt("softGlow", d.softGlow),
             softRim = o.optBoolean("softRim", d.softRim),
+            glassSolid = o.optBoolean("glassSolid", d.glassSolid),
+            glassSolidColor = o.optInt("glassSolidColor", d.glassSolidColor),
+            glassSolidAlpha = o.optInt("glassSolidAlpha", d.glassSolidAlpha),
+            glassShadow = o.optInt("glassShadow", d.glassShadow),
+            dockGlass = o.optInt("dockGlass", d.dockGlass),
+            popupGlass = o.optInt("popupGlass", d.popupGlass),
+            labelOutline = o.optBoolean("labelOutline", d.labelOutline),
+            iconFrame = o.optBoolean("iconFrame", d.iconFrame),
+            trayRadius = o.optInt("trayRadius", d.trayRadius),
+            pressFeel = o.optString("pressFeel", d.pressFeel),
+            pageIconDp = o.optString("pageIconDp", d.pageIconDp),
             bankApps = o.optJSONArray("bankApps")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: d.bankApps,
             folderStagger = o.optBoolean("folderStagger", d.folderStagger),
             dragTilt = o.optBoolean("dragTilt", d.dragTilt),

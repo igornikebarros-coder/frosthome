@@ -1,6 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -103,7 +104,7 @@ fun ItemTile(
             Box(pad.size(iconSize)) {
                 val ic = sc?.icon
                 if (ic != null) Image(ic, null, Modifier.fillMaxSize().clip(RoundedCornerShape(28)))
-                else Image(app.icon, null, Modifier.fillMaxSize())
+                else Image(app.icon, null, Modifier.fillMaxSize().then(frameModifier()))
                 Image(app.icon, null, Modifier.size(iconSize * 0.4f).align(Alignment.BottomEnd).offset(3.dp, 3.dp))
             }
             if (showLabel) Label(sc?.label ?: app.label, compact)
@@ -176,7 +177,7 @@ fun AppTile(
         Box(if (compact) Modifier.padding(start = 7.dp, end = 7.dp, top = 9.dp, bottom = 3.dp) else Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)) {
             Image(
                 app.icon, contentDescription = app.label,
-                modifier = Modifier.size(iconSize).graphicsLayer {
+                modifier = Modifier.size(iconSize).then(frameModifier()).graphicsLayer {
                     val t = shake.value
                     if (t > 0f) {
                         // Seno amortecido: 3 balançadas que vão diminuindo
@@ -544,7 +545,9 @@ private fun MiniSingle(icons: List<AppInfo>, size: Dp) {
 fun Label(text: String, compact: Boolean = false) {
     Text(
         text,
-        style = if (LocalPlainLabels.current || LocalOverlay.current) PlainLabelStyle else LabelStyle,
+        style = (if (LocalPlainLabels.current || LocalOverlay.current) PlainLabelStyle else LabelStyle).let { st ->
+            if (LocalPalette.current.labelOutline) st.copy(shadow = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 1f), 7f)) else st
+        },
         fontSize = 12.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -553,3 +556,11 @@ fun Label(text: String, compact: Boolean = false) {
     )
 }
 
+
+/** Moldura de vidro atrás do ícone do app (Ajustes → Aparência → Moldura nos ícones). */
+@Composable
+private fun frameModifier(): Modifier =
+    if (LocalPalette.current.iconFrame) Modifier
+        .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+        .padding(10.dp)
+    else Modifier

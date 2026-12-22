@@ -1,8 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
@@ -23,6 +20,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -265,7 +263,7 @@ fun LauncherRoot(
         s.dockStyle == DockStyle.Liquid || s.dockStyle == DockStyle.Blur || s.dockStyle == DockStyle.Soft
     // A launcher só desenha a própria cópia do papel de parede quando o efeito "Ao inclinar" precisa.
     // Nos outros casos o papel de parede é o do sistema: o desbloqueio fica igual ao de qualquer launcher.
-    androidx.compose.runtime.SideEffect { Motion.bouncy = s.bouncy }
+    androidx.compose.runtime.SideEffect { Motion.bouncy = s.bouncy; Motion.feel = s.pressFeel }
     // Aparência dos contadores de notificação
     androidx.compose.runtime.SideEffect {
         BadgeLook.color = s.badgeColor

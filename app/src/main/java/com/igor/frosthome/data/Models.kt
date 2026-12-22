@@ -366,6 +366,24 @@ data class Settings(
     val softGlow: Int = 60,
     /** Vidro suave com contorno completo: borda uniforme em volta, sem degradê no preenchimento */
     val softRim: Boolean = false,
+    /** Vidro sólido: painéis com cor fixa, sem desfoque nem refração */
+    val glassSolid: Boolean = false,
+    val glassSolidColor: Int = 0xFF1B2233.toInt(),
+    val glassSolidAlpha: Int = 70,
+    /** Sombra embaixo dos painéis (0..100) */
+    val glassShadow: Int = 0,
+    /** Intensidade do vidro no dock e nos menus (100 = normal) */
+    val dockGlass: Int = 100,
+    val popupGlass: Int = 100,
+    /** Rótulos com sombra escura e moldura de vidro nos ícones de app */
+    val labelOutline: Boolean = false,
+    val iconFrame: Boolean = false,
+    /** Raio dos cantos dos painéis e da bandeja (dp) */
+    val trayRadius: Int = 30,
+    /** Efeito ao tocar: "suave", "normal" ou "forte" */
+    val pressFeel: String = "normal",
+    /** Tamanho de ícone por página: "0=60;2=48" (página=dp); vazio = padrão */
+    val pageIconDp: String = "",
     val liquidHighlight: Int = 70,
     val liquidTint: Int = 15,
     val liquidDispersion: Int = 25,
@@ -487,3 +505,20 @@ data class LauncherState(
     /** Apps em pares (abrem em tela dividida): id → (app de cima, app de baixo). */
     val pairs: Map<String, Pair<String, String>> = emptyMap(),
 )
+
+private fun pageIconEntries(raw: String): Map<Int, Int> =
+    raw.split(';').mapNotNull { e ->
+        val p = e.substringBefore('=').toIntOrNull()
+        val d = e.substringAfter('=', "").toIntOrNull()
+        if (p != null && d != null && d > 0) p to d else null
+    }.toMap()
+
+/** Tamanho do ícone na página (índice real, 0 = primeira). */
+fun Settings.iconDpFor(page: Int): Int = pageIconEntries(pageIconDp)[page] ?: iconSizeDp
+
+/** Novo valor de pageIconDp com a página ajustada (0 = volta ao padrão). */
+fun Settings.withPageIconDp(page: Int, dp: Int): String {
+    val m = LinkedHashMap(pageIconEntries(pageIconDp))
+    if (dp <= 0) m.remove(page) else m[page] = dp
+    return m.entries.joinToString(";") { "${it.key}=${it.value}" }
+}

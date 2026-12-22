@@ -94,7 +94,7 @@ fun BoxScope.GlassSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(10.dp)
-                .glass(RoundedCornerShape(30.dp), strength = 1.4f)
+                .glass(RoundedCornerShape(LocalPalette.current.trayRadius), strength = 1.4f)
                 .glassTint(Color(0x9A101828))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .padding(vertical = 14.dp)

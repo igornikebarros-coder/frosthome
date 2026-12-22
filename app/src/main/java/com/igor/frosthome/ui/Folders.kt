@@ -202,10 +202,9 @@ fun ColumnScope.FolderContent(
         }
         Box(Modifier.graphicsLayer {
             val p = pop.value
-            this.alpha = p.coerceIn(0f, 1f)
-            val sc = 0.5f + 0.5f * p
-            this.scaleX = sc; this.scaleY = sc
-            this.translationY = (1f - p) * 28f
+            alpha = p.coerceIn(0f, 1f)
+            scaleX = 0.5f + 0.5f * p; scaleY = scaleX
+            translationY = (1f - p) * 28f
         }) {
             ItemTile(id, env, if (st.folderColumns >= 5) 46.dp else 52.dp, showLabel = true)
         }
@@ -226,12 +225,14 @@ fun ColumnScope.FolderContent(
             }
         }
         Spacer(Modifier.height(8.dp))
-        FolderOpenPreview(st.folderOpenMode)
+        FolderOpenPreview(st.folderOpenMode) { i, m ->
+            folder.apps.getOrNull(i)?.let { state.apps[it] }?.let { androidx.compose.foundation.Image(it.icon, null, m) }
+        }
         Spacer(Modifier.height(10.dp))
         Caption("Colunas")
         ChipRow {
-            listOf(3, 4, 5).forEach { n ->
-                Chip("$n", st.folderColumns == n) { vm.updateSettings { it.copy(folderColumns = n) } }
+            listOf(1, 2, 3, 4, 5).forEach { n ->
+                Chip(if (n == 1) "Lista" else "$n", st.folderColumns == n) { vm.updateSettings { it.copy(folderColumns = n) } }
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -420,7 +421,12 @@ fun androidx.compose.ui.graphics.GraphicsLayerScope.applyFolderOpen(mode: Folder
 
 /** Prévia da animação escolhida: toque para ver de novo. Mostra uma pasta de exemplo com 4 ícones. */
 @Composable
-fun FolderOpenPreview(mode: FolderOpenMode) {
+fun FolderOpenPreview(
+    mode: FolderOpenMode,
+    icon: @Composable (Int, Modifier) -> Unit = { _, m ->
+        Box(m.clip(androidx.compose.foundation.shape.CircleShape).background(Color.White.copy(alpha = 0.35f)))
+    },
+) {
     val replayKey = remember { androidx.compose.runtime.mutableStateOf(0) }
     val p = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(mode, replayKey.value) {
@@ -447,13 +453,10 @@ fun FolderOpenPreview(mode: FolderOpenMode) {
             repeat(2) { row ->
                 if (row > 0) Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    repeat(2) {
-                        Box(
-                            Modifier
-                                .size(36.dp)
-                                .clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(Color.White.copy(alpha = 0.35f)),
-                        )
+                    repeat(2) { c ->
+                        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                            icon(row * 2 + c, Modifier.fillMaxSize())
+                        }
                     }
                 }
             }

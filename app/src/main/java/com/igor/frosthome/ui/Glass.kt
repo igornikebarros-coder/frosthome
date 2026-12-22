@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
@@ -63,6 +64,15 @@ data class Palette(
     val softBlur: Float = 0.45f,
     val softGlow: Float = 0.6f,
     val softRim: Boolean = false,
+    val solid: Boolean = false,
+    val solidColor: Color = Color(0xFF1B2233),
+    val solidAlpha: Float = 0.7f,
+    val shadow: Float = 0f,
+    val dockGlass: Float = 1f,
+    val popupGlass: Float = 1f,
+    val labelOutline: Boolean = false,
+    val iconFrame: Boolean = false,
+    val trayRadius: Dp = 30.dp,
 ) {
     /** Painéis coloridos ficam translúcidos nos estilos de vidro (fosco e suave). */
     val glass get() = style == UiStyle.Glass || style == UiStyle.Soft
@@ -173,6 +183,15 @@ fun FrostTheme(settings: Settings, content: @Composable () -> Unit) {
         softBlur = settings.softBlur / 100f,
         softGlow = settings.softGlow / 100f,
         softRim = settings.softRim,
+        solid = settings.glassSolid,
+        solidColor = Color(settings.glassSolidColor),
+        solidAlpha = settings.glassSolidAlpha / 100f,
+        shadow = settings.glassShadow / 100f,
+        dockGlass = settings.dockGlass / 100f,
+        popupGlass = settings.popupGlass / 100f,
+        labelOutline = settings.labelOutline,
+        iconFrame = settings.iconFrame,
+        trayRadius = settings.trayRadius.dp,
     )
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(LocalPalette provides palette, content = content)
@@ -208,10 +227,20 @@ fun Settings.liquidParams() = LiquidParams(
 object Motion {
     var bouncy by androidx.compose.runtime.mutableStateOf(true)
     /** Mola do "aperto" dos ícones: com rebote volta quicando, sem rebote volta macio. */
-    val pressSpring get() = androidx.compose.animation.core.spring<Float>(
-        dampingRatio = if (bouncy) 0.38f else 0.6f, stiffness = if (bouncy) 520f else 600f,
-    )
-    val pressScale get() = if (bouncy) 0.86f else 0.9f
+    /** Efeito ao tocar: "suave", "normal" ou "forte" (Ajustes → Movimento na tela). */
+    var feel by androidx.compose.runtime.mutableStateOf("normal")
+    val pressSpring get() = when (feel) {
+        "suave" -> androidx.compose.animation.core.spring<Float>(dampingRatio = 0.85f, stiffness = 300f)
+        "forte" -> androidx.compose.animation.core.spring<Float>(dampingRatio = 0.3f, stiffness = 700f)
+        else -> androidx.compose.animation.core.spring<Float>(
+            dampingRatio = if (bouncy) 0.38f else 0.6f, stiffness = if (bouncy) 520f else 600f,
+        )
+    }
+    val pressScale get() = when (feel) {
+        "suave" -> 0.93f
+        "forte" -> 0.8f
+        else -> if (bouncy) 0.86f else 0.9f
+    }
 }
 
 /** Painel no estilo atual da interface. */
@@ -252,7 +281,32 @@ fun Modifier.surface(
     borderWidth: Dp = 1.dp,
     sampleBackdrop: Boolean = true,
 ): Modifier {
-    val p = LocalPalette.current
+    // Sombra embaixo do painel (Ajustes → Aparência → Sombra dos painéis)
+    val sh = LocalPalette.current.shadow
+    val sm = if (sh > 0f) Modifier.shadow(elevation = (sh * 16f).dp, shape = shape, clip = false) else Modifier
+    return sm.then(surfaceCore(kind, shape, strength, borderWidth, sampleBackdrop))
+}
+
+/** true dentro da dock: a intensidade do vidro na dock é ajustada à parte. */
+val LocalDockGlass = staticCompositionLocalOf { false }
+
+@Composable
+private fun Modifier.surfaceCore(
+    kind: SurfaceKind,
+    shape: Shape,
+    strength: Float,
+    borderWidth: Dp,
+    sampleBackdrop: Boolean,
+): Modifier {
+    val p0 = LocalPalette.current
+    val mul = if (LocalDockGlass.current) p0.dockGlass else if (LocalOverlay.current) p0.popupGlass else 1f
+    val p = p0.copy(glassAlpha = p0.glassAlpha * mul)
+    if (p.solid && kind != SurfaceKind.None) {
+        // Vidro sólido: cor fixa e translúcida, sem desfoque
+        val fill = clip(shape).background(p.solidColor.copy(alpha = (p.solidAlpha * mul).coerceIn(0f, 1f)))
+        return if (borderWidth.value <= 0f) fill
+        else fill.border(borderWidth, SolidColor(Color.White.copy(alpha = 0.22f)), shape)
+    }
     val canSample = sampleBackdrop && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && Backdrop.available
     return when (kind) {
         SurfaceKind.Liquid ->
@@ -301,7 +355,6 @@ fun Modifier.surface(
  * (sem refração), com um véu leve que escurece/clareia pouco e uma borda que brilha de cima
  * para baixo. Bem mais leve que o Liquid Glass; ideal para deixar a tela calma.
  */
-@Composable
 private fun Modifier.softGlass(shape: Shape, strength: Float, borderWidth: Dp, p: Palette, sample: Boolean): Modifier {
     val s = strength.coerceIn(0f, 1.6f) * p.glassAlpha.coerceIn(0.6f, 1.4f)
     val blur = p.softBlur.coerceIn(0f, 1f)
