@@ -1,8 +1,5 @@
 package com.igor.frosthome.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-
 import androidx.compose.runtime.DisposableEffect
 import android.app.Activity
 import android.appwidget.AppWidgetProviderInfo
@@ -23,6 +20,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -825,14 +823,15 @@ fun LauncherRoot(
         }
     }
 
-    // Desbloqueou o celular: os ícones caem de cima em cascata, como no iOS
+    // Desbloqueou o celular: os ícones entram com a animação escolhida (queda, órbita, convergir, pulso ou deslizar)
+    val unlockMs by rememberUpdatedState(s.unlockMs)
     DisposableEffect(Unit) {
         val receiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(c: android.content.Context?, i: android.content.Intent?) {
                 scope.launch {
                     introFallOn = true
                     introAnim.snapTo(0f)
-                    introAnim.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
+                    introAnim.animateTo(1f, tween(unlockMs, easing = FastOutSlowInEasing))
                     introFallOn = false
                 }
             }

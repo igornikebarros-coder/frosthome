@@ -336,6 +336,8 @@ data class Settings(
     val routines: List<Routine> = emptyList(),
     // Animações
     val cascadeIcons: Boolean = true,
+    val unlockAnim: String = "fall",
+    val unlockMs: Int = 760,
     val drawerWave: Boolean = true,
     val widget3d: Boolean = true,
     val touchGlow: Boolean = true,

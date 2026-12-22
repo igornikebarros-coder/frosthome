@@ -94,6 +94,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.drawToBitmap
@@ -423,7 +424,7 @@ fun HomeScreen(
                 }
             }
             // Concluir redimensionamento
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 resizingId != null,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
                 enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
@@ -539,6 +540,8 @@ private fun CellGrid(
     val rows = s.homeRows
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = s.gridMargin.dp, end = s.gridMargin.dp, top = 8.dp)) {
         val density = LocalDensity.current
+        val swPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
+        val shPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
         // Fase do balanço (vai e volta de -1 a 1); só é lida na fase de desenho, sem recompor a grade
         val jiggleTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "jiggle")
         val jigglePhase by jiggleTransition.animateFloat(
@@ -649,10 +652,22 @@ private fun CellGrid(
                             val ie = introProgress?.value ?: 1f
                             if (s.cascadeIcons && ie < 1f) {
                                 val iorder = (item.y * cols + item.x) / (cols * rows).toFloat()
-                                val ilocal = ((ie - iorder * 0.45f) / 0.55f).coerceIn(0f, 1f)
-                                sc *= 0.82f + 0.18f * easeOutBack(ilocal)
-                                alpha *= ilocal
-                                if (introFall) translationY = -(1f - ilocal) * 220f * density.density
+                                if (introFall) {
+                                    // Desbloqueio: animação escolhida nas Configurações (queda, órbita, convergir, pulso, deslizar)
+                                    val p = unlockPose(
+                                        s.unlockAnim, ie, iorder,
+                                        x + with(density) { wA.toPx() } / 2f, y + with(density) { hA.toPx() } / 2f,
+                                        swPx / 2f, shPx / 2f, swPx, shPx, density,
+                                    )
+                                    translationX += p.dx
+                                    translationY += p.dy
+                                    sc *= p.sc
+                                    alpha *= p.alpha
+                                } else {
+                                    val ilocal = ((ie - iorder * 0.45f) / 0.55f).coerceIn(0f, 1f)
+                                    sc *= 0.82f + 0.18f * easeOutBack(ilocal)
+                                    alpha *= ilocal
+                                }
                             }
                             // Segurar um ícone: balanço alternado entre vizinhos, como no modo de edição do iOS
                             val jl = jiggleLevel?.value ?: 0f
@@ -750,6 +765,7 @@ private data class LiveResize(
 )
 
 /** Dp com mola até o alvo; se houver um valor "ao vivo", segue ele na hora. */
+@Composable
 /** Mola em pixels para a posição dos itens: ao soltar, assenta com um leve amortecimento; ao redimensionar, segue o dedo. */
 @Composable
 private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
@@ -760,7 +776,6 @@ private fun springPx(target: Float, live: Float?, stiffness: Float): Float {
     return a.value
 }
 
-@Composable
 private fun springDp(target: Dp, live: Dp?, stiffness: Float): Dp {
     val a = remember { androidx.compose.animation.core.Animatable(target, Dp.VectorConverter) }
     LaunchedEffect(target, live) {

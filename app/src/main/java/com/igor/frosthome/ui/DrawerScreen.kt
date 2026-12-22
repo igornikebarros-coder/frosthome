@@ -169,6 +169,8 @@ fun DrawerScreen(
     val s = state.settings
     val context = LocalContext.current
     val density = LocalDensity.current
+    val swPx = with(density) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx() }
+    val shPx = with(density) { androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp.toPx() }
     val searching = query.isNotBlank()
     var tab by remember { mutableStateOf<Tab>(Tab.All) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -490,12 +492,24 @@ fun DrawerScreen(
                             val ie = introProgress?.value ?: 1f
                             if (ie < 1f) {
                                 val io = (indexOf[id] ?: 0).toFloat() / (items.size.coerceAtLeast(1)).toFloat()
-                                val il = ((ie - io * 0.45f) / 0.55f).coerceIn(0f, 1f)
-                                val ieased = 1f - (1f - il) * (1f - il) * (1f - il)
-                                alpha *= il
-                                val isc = 0.85f + 0.15f * ieased
-                                scaleX *= isc; scaleY *= isc
-                                if (introFall) translationY += -(1f - il) * 220f * density.density
+                                if (introFall) {
+                                    val drows = ((items.size + cols - 1) / cols).coerceAtLeast(1)
+                                    val p = unlockPose(
+                                        s.unlockAnim, ie, io,
+                                        swPx * (col + 0.5f) / cols, shPx * (row + 0.5f) / drows,
+                                        swPx / 2f, shPx / 2f, swPx, shPx, density,
+                                    )
+                                    translationX += p.dx
+                                    translationY += p.dy
+                                    scaleX *= p.sc; scaleY *= p.sc
+                                    alpha *= p.alpha
+                                } else {
+                                    val il = ((ie - io * 0.45f) / 0.55f).coerceIn(0f, 1f)
+                                    val ieased = 1f - (1f - il) * (1f - il) * (1f - il)
+                                    alpha *= il
+                                    val isc = 0.85f + 0.15f * ieased
+                                    scaleX *= isc; scaleY *= isc
+                                }
                             }
                             // Tamanho das pastas na gaveta: escala a pasta inteira (mesmo com o ícone interno)
                             if (Ids.isFolder(id) && s.drawerFolderPct != 100) {

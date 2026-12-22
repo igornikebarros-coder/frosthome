@@ -297,6 +297,8 @@ class Store(context: Context) {
         put("smartDock", st.smartDock)
         put("smartDockCount", st.smartDockCount)
         put("cascadeIcons", st.cascadeIcons)
+        put("unlockAnim", st.unlockAnim)
+        put("unlockMs", st.unlockMs)
         put("drawerWave", st.drawerWave)
         put("widget3d", st.widget3d)
         put("touchGlow", st.touchGlow)
@@ -526,6 +528,8 @@ class Store(context: Context) {
             smartDock = o.optBoolean("smartDock", d.smartDock),
             smartDockCount = o.optInt("smartDockCount", d.smartDockCount),
             cascadeIcons = o.optBoolean("cascadeIcons", d.cascadeIcons),
+            unlockAnim = o.optString("unlockAnim", d.unlockAnim),
+            unlockMs = o.optInt("unlockMs", d.unlockMs),
             drawerWave = o.optBoolean("drawerWave", d.drawerWave),
             widget3d = o.optBoolean("widget3d", d.widget3d),
             touchGlow = o.optBoolean("touchGlow", d.touchGlow),
