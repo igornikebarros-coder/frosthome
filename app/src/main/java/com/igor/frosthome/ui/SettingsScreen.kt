@@ -1761,6 +1761,17 @@ private fun SectionScope.folders(state: LauncherState, vm: LauncherViewModel) {
         FolderOpenPreview(s.folderOpenMode) { i, m ->
             state.apps.values.drop(i).firstOrNull()?.let { Image(it.icon, null, m) }
         }
+        ChoiceRow("Layout da pasta", "Como os apps aparecem ao abrir a pasta") {
+            listOf("grade" to "Grade", "circulo" to "Círculo", "coluna" to "Coluna").forEach { (k, label) ->
+                Chip(s.folderLayout == k, label) { vm.updateSettings { it.copy(folderLayout = k) } }
+            }
+        }
+        SliderRow("Distância dos ícones", "${s.folderDistancePct}%", s.folderDistancePct.toFloat(), 50f..150f) { v ->
+            vm.updateSettings { it.copy(folderDistancePct = v.roundToInt()) }
+        }
+        SliderRow("Velocidade da abertura", "${s.folderSpeedPct}%", s.folderSpeedPct.toFloat(), 30f..200f) { v ->
+            vm.updateSettings { it.copy(folderSpeedPct = v.roundToInt()) }
+        }
         ChoiceRow("Colunas", null) { listOf(1, 2, 3, 4, 5).forEach { n -> Chip(s.folderColumns == n, if (n == 1) "Lista" else "$n") { vm.updateSettings { it.copy(folderColumns = n) } } } }
         SliderRow("Largura", "${s.folderWidthPct}%", s.folderWidthPct.toFloat(), 60f..100f) { v -> vm.updateSettings { it.copy(folderWidthPct = v.roundToInt()) } }
         SliderRow("Altura máxima", "${s.folderHeightPct}% da tela", s.folderHeightPct.toFloat(), 30f..85f) { v -> vm.updateSettings { it.copy(folderHeightPct = v.roundToInt()) } }

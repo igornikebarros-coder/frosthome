@@ -175,7 +175,17 @@ fun ColumnScope.FolderContent(
                 modifier = Modifier.glass(RoundedCornerShape(50), strength = 1.5f),
             ) { Text(if (picked.isEmpty()) "Adicionar" else "Adicionar (${picked.size})", color = Color.White, fontWeight = FontWeight.SemiBold) }
         }
-    } else ReorderableGrid(
+    } else if (st.folderLayout != "grade") FolderFan(
+        ids = shownApps.map(Ids::app),
+        layout = st.folderLayout,
+        distancePct = st.folderDistancePct,
+        speedPct = st.folderSpeedPct,
+        tile = if (st.folderColumns >= 5) 46.dp else 52.dp,
+        maxHeight = maxGridHeight,
+        env = env,
+        onTap = onOpen,
+        onLongPress = onItemMenu,
+    ) else ReorderableGrid(
         items = shownApps.map(Ids::app),
         columns = st.folderColumns,
         gridState = rememberLazyGridState(),

@@ -508,6 +508,13 @@ private fun androidx.compose.ui.graphics.GraphicsLayerScope.applyTransition(t: P
             translationY = size.height * 0.04f * a
             alpha = 1f - 0.35f * a
         }
+        PageTransition.Book -> {
+            // Folha de livro: a página gira em torno da lombada, a borda que encosta na próxima
+            cameraDistance = 14f * density
+            transformOrigin = TransformOrigin(if (off < 0f) 0f else 1f, 0.5f)
+            rotationY = -110f * off
+            alpha = 1f - 0.25f * a
+        }
         PageTransition.Tablet -> {
             cameraDistance = 10f * density
             rotationY = -32f * off

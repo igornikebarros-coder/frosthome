@@ -369,6 +369,9 @@ class Store(context: Context) {
         put("trayRadius", st.trayRadius)
         put("pressFeel", st.pressFeel)
         put("pageIconDp", st.pageIconDp)
+        put("folderLayout", st.folderLayout)
+        put("folderDistancePct", st.folderDistancePct)
+        put("folderSpeedPct", st.folderSpeedPct)
         put("bankApps", org.json.JSONArray(st.bankApps.toList()))
         put("folderStagger", st.folderStagger)
         put("dragTilt", st.dragTilt)
@@ -480,6 +483,9 @@ class Store(context: Context) {
             trayRadius = o.optInt("trayRadius", d.trayRadius),
             pressFeel = o.optString("pressFeel", d.pressFeel),
             pageIconDp = o.optString("pageIconDp", d.pageIconDp),
+            folderLayout = o.optString("folderLayout", d.folderLayout),
+            folderDistancePct = o.optInt("folderDistancePct", d.folderDistancePct),
+            folderSpeedPct = o.optInt("folderSpeedPct", d.folderSpeedPct),
             bankApps = o.optJSONArray("bankApps")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: d.bankApps,
             folderStagger = o.optBoolean("folderStagger", d.folderStagger),
             dragTilt = o.optBoolean("dragTilt", d.dragTilt),

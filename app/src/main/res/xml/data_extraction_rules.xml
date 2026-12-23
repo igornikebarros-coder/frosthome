@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="notif_history.json" />
+        <exclude domain="file" path="captured_wallpaper.jpg" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="notif_history.json" />
+        <exclude domain="file" path="captured_wallpaper.jpg" />
+    </device-transfer>
+</data-extraction-rules>

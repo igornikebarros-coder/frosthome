@@ -84,7 +84,7 @@ enum class IconTone(val label: String) { Auto("Seguir o sistema"), Light("Claro"
 
 enum class PageTransition(val label: String) {
     Default("Padrão"), Cube("Cubo"), Carousel("Carrossel"), Depth("Profundidade"), Zoom("Zoom"), Flip("Virar"),
-    Stack("Pilha"), Rotate("Rotação"), Accordion("Sanfona"), Tablet("Tablet"), Cards("Cartas"),
+    Stack("Pilha"), Rotate("Rotação"), Accordion("Sanfona"), Tablet("Tablet"), Cards("Cartas"), Book("Folha de livro"),
 }
 enum class ScreenRotation(val label: String) { Auto("Automática"), Portrait("Sempre em pé"), Landscape("Sempre deitado") }
 enum class Parallax(val label: String) { Off("Desligado"), Pages("Ao trocar de página"), Tilt("Ao inclinar"), Both("Os dois") }
@@ -384,6 +384,12 @@ data class Settings(
     val pressFeel: String = "normal",
     /** Tamanho de ícone por página: "0=60;2=48" (página=dp); vazio = padrão */
     val pageIconDp: String = "",
+    /** Layout dos apps ao abrir uma pasta: "grade", "circulo" ou "coluna" */
+    val folderLayout: String = "grade",
+    /** Distância dos ícones do layout Círculo (%) */
+    val folderDistancePct: Int = 100,
+    /** Velocidade da abertura da pasta (%) */
+    val folderSpeedPct: Int = 100,
     val liquidHighlight: Int = 70,
     val liquidTint: Int = 15,
     val liquidDispersion: Int = 25,
