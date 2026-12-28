@@ -1,6 +1,10 @@
 package com.igor.frosthome.ui
 
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
@@ -560,8 +564,19 @@ fun Label(text: String, compact: Boolean = false) {
 
 /** Moldura de vidro atrás do ícone do app (Ajustes → Aparência → Moldura nos ícones). */
 @Composable
-private fun frameModifier(): Modifier =
-    if (LocalPalette.current.iconFrame) Modifier
-        .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
-        .padding(10.dp)
-    else Modifier
+private fun frameModifier(): Modifier {
+    val pal = LocalPalette.current
+    var m: Modifier = Modifier
+    if (pal.iconFrame) m = m.background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp)).padding(10.dp)
+    if (pal.icon3d) {
+        // Ícone 3D: sombra embaixo e brilho na metade de cima
+        m = m.shadow(elevation = 5.dp, shape = RoundedCornerShape(16.dp), clip = false).drawWithContent {
+            drawContent()
+            drawRect(
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.Transparent), startY = 0f, endY = size.height * 0.55f),
+                blendMode = BlendMode.SrcAtop,
+            )
+        }
+    }
+    return m
+}

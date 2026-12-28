@@ -91,6 +91,7 @@ val GlassWidgetIds = setOf(
     com.igor.frosthome.data.Ids.WEATHER_HOURLY,
     com.igor.frosthome.data.Ids.WEATHER_WEEK,
     com.igor.frosthome.data.Ids.WEATHER_PILL,
+    com.igor.frosthome.data.Ids.CHATS,
     com.igor.frosthome.data.Ids.WEATHER_DETAILS,
     com.igor.frosthome.data.Ids.ANALOG,
     com.igor.frosthome.data.Ids.MONTH,
@@ -126,6 +127,7 @@ fun GlassWidgetById(id: String, userName: String) {
         Ids.WEATHER_HOURLY -> WeatherHourlyWidget()
         Ids.WEATHER_WEEK -> WeatherWeekWidget()
         Ids.WEATHER_PILL -> WeatherPillWidget()
+        Ids.CHATS -> ChatsGlassWidget()
         Ids.WEATHER_DETAILS -> WeatherDetailsWidget()
         Ids.ANALOG -> AnalogClockWidget()
         Ids.MONTH -> MonthWidget()
@@ -152,6 +154,7 @@ fun glassWidgetLabel(id: String): String = when (id) {
     com.igor.frosthome.data.Ids.WEATHER_HOURLY -> "Clima por hora"
     com.igor.frosthome.data.Ids.WEATHER_WEEK -> "Próximos dias"
     com.igor.frosthome.data.Ids.WEATHER_PILL -> "Clima compacto"
+    com.igor.frosthome.data.Ids.CHATS -> "Conversas"
     com.igor.frosthome.data.Ids.WEATHER_DETAILS -> "Detalhes do clima"
     com.igor.frosthome.data.Ids.ANALOG -> "Relógio analógico"
     com.igor.frosthome.data.Ids.MONTH -> "Calendário"
@@ -668,6 +671,7 @@ fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, only: Set<S
         GalleryItem(Ids.WEATHER_WEEK, "Próximos dias", cols, 2, true),
         GalleryItem(Ids.WEATHER_DETAILS, "Detalhes do clima", 2, 2, false),
         GalleryItem(Ids.WEATHER_PILL, "Clima compacto", 2, 1, false),
+        GalleryItem(Ids.CHATS, "Conversas", 2, 2, false),
         GalleryItem(Ids.ANALOG, "Relógio analógico", 2, 2, false),
         GalleryItem(Ids.MONTH, "Calendário", 2, 2, false),
         GalleryItem(Ids.QUICK, "Atalhos rápidos", cols, 1, true),
@@ -694,7 +698,7 @@ fun NimbusWidgetGallery(userName: String, is24h: Boolean, cols: Int, only: Set<S
         Ids.GREETING, Ids.GREETING_SMALL, Ids.GREETING_CLEAR, Ids.GREETING_CLEAR_WIDE -> "Saudação"
         Ids.CLOCK, Ids.ANALOG, Ids.MONTH, Ids.AGENDA, Ids.YEAR, Ids.COUNTDOWN -> "Relógio e datas"
         Ids.QUICK, Ids.BATTERY, Ids.DEVICES, Ids.REMINDERS, Ids.MUSIC -> "Ferramentas"
-        Ids.CONTACTS, Ids.PHOTOS -> "Pessoas e fotos"
+        Ids.CONTACTS, Ids.PHOTOS, Ids.CHATS -> "Pessoas e fotos"
         else -> "Busca"
     }
     val order = listOf("Clima", "Saudação", "Relógio e datas", "Ferramentas", "Pessoas e fotos", "Busca")

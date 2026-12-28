@@ -257,6 +257,7 @@ fun LauncherRoot(
     val settings by rememberUpdatedState(s)
     val curState by rememberUpdatedState(state)
     val curResizing by rememberUpdatedState(resizingId)
+    WallpaperAccentEffect(state.settings.accentFromWallpaper)
     val drawerOpen by remember { derivedStateOf { drawer.isOpen } }
     // Desfoque do sistema atrás da gaveta: no Vidro fosco e no estilo Desfoque
     val glass = s.uiStyle == UiStyle.Glass || s.uiStyle == UiStyle.Blur || s.uiStyle == UiStyle.Soft || s.dockStyle == DockStyle.Soft
@@ -1124,8 +1125,26 @@ fun LauncherRoot(
                 .fillMaxSize()
                 .graphicsLayer {
                     val p = drawer.progress
-                    translationY = (1f - p) * size.height
-                    alpha = if (p <= 0.001f) 0f else 1f
+                    when (settings.drawerOpenAnim) {
+                        "zoom" -> {
+                            // Zoom: a gaveta cresce do centro
+                            val sc = 0.82f + 0.18f * p
+                            scaleX = sc; scaleY = sc
+                            alpha = if (p <= 0.001f) 0f else p
+                        }
+                        "dobra" -> {
+                            // Dobra: a gaveta abre como uma folha girando na base
+                            cameraDistance = 14f * density
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                            rotationX = (1f - p) * -70f
+                            translationY = (1f - p) * size.height * 0.2f
+                            alpha = if (p <= 0.001f) 0f else 1f
+                        }
+                        else -> {
+                            translationY = (1f - p) * size.height
+                            alpha = if (p <= 0.001f) 0f else 1f
+                        }
+                    }
                     // atrás de uma pasta aberta a "foto" desfocada cobre a gaveta
                     if (folderSnapshot != null) alpha *= 1f - folderLevel.value
                     // Popup de um app segurado na gaveta: a gaveta desfoca por trás, como na tela inicial

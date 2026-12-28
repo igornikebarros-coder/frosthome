@@ -386,10 +386,18 @@ data class Settings(
     val pageIconDp: String = "",
     /** Layout dos apps ao abrir uma pasta: "grade", "circulo" ou "coluna" */
     val folderLayout: String = "grade",
+    /** Cor de destaque tirada do papel de parede */
+    val accentFromWallpaper: Boolean = false,
+    /** Ícones com sombra e brilho (estilo 3D) */
+    val icon3d: Boolean = false,
     /** Distância dos ícones do layout Círculo (%) */
     val folderDistancePct: Int = 100,
     /** Velocidade da abertura da pasta (%) */
     val folderSpeedPct: Int = 100,
+    /** Gaveta: "lista" (grade de apps com abas) ou "pastas" (cada categoria vira uma pasta) */
+    val drawerView: String = "lista",
+    /** Animação ao abrir a gaveta: "subir", "zoom" ou "dobra" */
+    val drawerOpenAnim: String = "subir",
     val liquidHighlight: Int = 70,
     val liquidTint: Int = 15,
     val liquidDispersion: Int = 25,
@@ -453,6 +461,7 @@ object Ids {
     const val WEATHER_HOURLY = "c:whour"
     const val WEATHER_WEEK = "c:wweek"
     const val WEATHER_PILL = "c:wpill"
+    const val CHATS = "c:chats"
     const val WEATHER_DETAILS = "c:wdet"
     const val ANALOG = "c:analog"
     const val MONTH = "c:month"

@@ -72,6 +72,7 @@ data class Palette(
     val popupGlass: Float = 1f,
     val labelOutline: Boolean = false,
     val iconFrame: Boolean = false,
+    val icon3d: Boolean = false,
     val trayRadius: Dp = 30.dp,
 ) {
     /** Painéis coloridos ficam translúcidos nos estilos de vidro (fosco e suave). */
@@ -172,7 +173,7 @@ fun FrostTheme(settings: Settings, content: @Composable () -> Unit) {
     }
     val palette = Palette(
         style = settings.uiStyle,
-        accent = glassScheme.primary,
+        accent = if (settings.accentFromWallpaper) (WallpaperAccent.color ?: glassScheme.primary) else glassScheme.primary,
         surface = glassScheme.surfaceContainer,
         surfaceHigh = glassScheme.surfaceContainerHigh,
         liquid = settings.liquidParams(),
@@ -191,6 +192,7 @@ fun FrostTheme(settings: Settings, content: @Composable () -> Unit) {
         popupGlass = settings.popupGlass / 100f,
         labelOutline = settings.labelOutline,
         iconFrame = settings.iconFrame,
+        icon3d = settings.icon3d,
         trayRadius = settings.trayRadius.dp,
     )
     MaterialTheme(colorScheme = scheme) {

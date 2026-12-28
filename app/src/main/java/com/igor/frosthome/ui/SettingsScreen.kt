@@ -1352,6 +1352,12 @@ private fun SectionScope.appearance(state: LauncherState, vm: LauncherViewModel)
         SwitchRow("Moldura nos ícones", "Cada ícone de app fica dentro de uma placa de vidro", s.iconFrame) { b ->
             vm.updateSettings { it.copy(iconFrame = b) }
         }
+        SwitchRow("Ícones 3D", "Sombra e brilho na metade de cima de cada ícone", s.icon3d) { b ->
+            vm.updateSettings { it.copy(icon3d = b) }
+        }
+        SwitchRow("Cor de destaque pelo papel de parede", "Os botões e destaques usam a cor dominante do fundo", s.accentFromWallpaper) { b ->
+            vm.updateSettings { it.copy(accentFromWallpaper = b) }
+        }
         ChoiceRow(
             "Cores",
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Material You usa as cores do seu papel de parede" else "Material You precisa de Android 12+",
@@ -1668,6 +1674,16 @@ private fun SectionScope.drawer(state: LauncherState, vm: LauncherViewModel) {
         }
     }
     group("Layout") {
+        ChoiceRow("Visualização", "Lista de apps com abas, ou uma pasta por categoria") {
+            listOf("lista" to "Lista", "pastas" to "Pastas").forEach { (k, label) ->
+                Chip(s.drawerView == k, label) { vm.updateSettings { it.copy(drawerView = k) } }
+            }
+        }
+        ChoiceRow("Animação ao abrir", "Como a gaveta aparece ao deslizar para cima") {
+            listOf("subir" to "Subir", "zoom" to "Zoom", "dobra" to "Dobra").forEach { (k, label) ->
+                Chip(s.drawerOpenAnim == k, label) { vm.updateSettings { it.copy(drawerOpenAnim = k) } }
+            }
+        }
         ChoiceRow("Colunas", null) { listOf(4, 5, 6).forEach { n -> Chip(s.drawerColumns == n, "$n") { vm.updateSettings { it.copy(drawerColumns = n) } } } }
         SliderRow("Tamanho das pastas na gaveta", "${s.drawerFolderPct}%", s.drawerFolderPct.toFloat(), 60f..140f) { v -> vm.updateSettings { it.copy(drawerFolderPct = v.roundToInt()) } }
         SwitchRow("Abas automáticas", "Social, Jogos, Música… pela categoria do app", s.autoTabs) { b -> vm.updateSettings { it.copy(autoTabs = b) } }

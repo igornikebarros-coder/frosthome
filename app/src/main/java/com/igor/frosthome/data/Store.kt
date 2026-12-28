@@ -372,6 +372,10 @@ class Store(context: Context) {
         put("folderLayout", st.folderLayout)
         put("folderDistancePct", st.folderDistancePct)
         put("folderSpeedPct", st.folderSpeedPct)
+        put("drawerView", st.drawerView)
+        put("accentFromWallpaper", st.accentFromWallpaper)
+        put("icon3d", st.icon3d)
+        put("drawerOpenAnim", st.drawerOpenAnim)
         put("bankApps", org.json.JSONArray(st.bankApps.toList()))
         put("folderStagger", st.folderStagger)
         put("dragTilt", st.dragTilt)
@@ -486,6 +490,10 @@ class Store(context: Context) {
             folderLayout = o.optString("folderLayout", d.folderLayout),
             folderDistancePct = o.optInt("folderDistancePct", d.folderDistancePct),
             folderSpeedPct = o.optInt("folderSpeedPct", d.folderSpeedPct),
+            drawerView = o.optString("drawerView", d.drawerView),
+            accentFromWallpaper = o.optBoolean("accentFromWallpaper", d.accentFromWallpaper),
+            icon3d = o.optBoolean("icon3d", d.icon3d),
+            drawerOpenAnim = o.optString("drawerOpenAnim", d.drawerOpenAnim),
             bankApps = o.optJSONArray("bankApps")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: d.bankApps,
             folderStagger = o.optBoolean("folderStagger", d.folderStagger),
             dragTilt = o.optBoolean("dragTilt", d.dragTilt),

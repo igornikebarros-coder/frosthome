@@ -1,5 +1,7 @@
 package com.igor.frosthome.ui
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import android.Manifest
 import android.content.pm.ApplicationInfo
 import android.graphics.Rect
@@ -37,6 +39,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -173,6 +176,7 @@ fun DrawerScreen(
     val shPx = with(density) { androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp.toPx() }
     val searching = query.isNotBlank()
     var tab by remember { mutableStateOf<Tab>(Tab.All) }
+    var showAllDrawerApps by remember(s.drawerView) { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var gridTop by remember { mutableStateOf(0f) }
 
@@ -357,7 +361,7 @@ fun DrawerScreen(
                             .clip(RoundedCornerShape(50))
                             .background(bg)
                             .combinedClickable(
-                                onClick = { tab = t },
+                                onClick = { tab = t; showAllDrawerApps = false },
                                 onLongClick = { if (t is Tab.Custom) onEditTab(t.tab) },
                             )
                             .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -443,8 +447,29 @@ fun DrawerScreen(
             .nestedScroll(drawer.nestedScroll)
             .padding(horizontal = 10.dp)
 
+        if (!searching && s.drawerView == "pastas" && tabKey(tab) == "all" && selection == null && tabs.size > 1) {
+            TextButton(onClick = { showAllDrawerApps = !showAllDrawerApps }) {
+                Text(if (showAllDrawerApps) "Ver pastas" else "Ver todos os apps", color = Glass.Accent)
+            }
+        }
         if (searching) {
             SearchResults(state, env, query, focusActive, onTap, onLong, gridModifier)
+        } else if (s.drawerView == "pastas" && tabKey(tab) == "all" && selection == null && !showAllDrawerApps && tabs.size > 1) {
+            DrawerFolderCards(
+                tabs = tabs,
+                env = env,
+                modifier = gridModifier,
+                keysOf = { t ->
+                    when (t) {
+                        Tab.All -> emptyList()
+                        is Tab.Category -> state.apps.values.filter { it.category == t.id && it.key !in state.hidden }
+                            .sortedBy { it.label.lowercase() }.map { it.key }
+                        is Tab.Custom -> (state.tabs.firstOrNull { it.id == t.tab.id }?.apps ?: emptyList())
+                            .filter { it in state.apps && it !in state.hidden }
+                    }
+                },
+                onOpenTab = { t -> tab = t },
+            )
         } else {
             val drawerGrid = rememberLazyGridState()
             val isAll = tabKey(tab) == "all"
@@ -747,3 +772,67 @@ private fun ResultRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tit
     }
 }
 
+
+/** Gaveta em pastas: cada categoria (ou aba) vira um cartão com os primeiros ícones dentro. */
+@Composable
+private fun DrawerFolderCards(
+    tabs: List<Tab>,
+    env: TileEnv,
+    modifier: Modifier,
+    keysOf: (Tab) -> List<String>,
+    onOpenTab: (Tab) -> Unit,
+) {
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(4),
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(vertical = 12.dp),
+    ) {
+        gridItems(tabs.filter { it != Tab.All }, key = { t -> "f" + tabKeyOf(t) }) { t ->
+            val keys = keysOf(t).take(4)
+            val name = when (t) { Tab.All -> "Todos"; is Tab.Category -> t.name; is Tab.Custom -> t.tab.name }
+            Column(
+                Modifier.clickable { onOpenTab(t) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier
+                        .size(80.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(24.dp))
+                        .padding(10.dp),
+                ) {
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        repeat(2) { r ->
+                            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                repeat(2) { c ->
+                                    val app = keys.getOrNull(r * 2 + c)?.let { env.apps[it] }
+                                    Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        if (app != null) androidx.compose.foundation.Image(app.icon, null, Modifier.fillMaxSize())
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Text(
+                    name,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 6.dp).fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+private fun tabKeyOf(t: Tab): String = when (t) {
+    Tab.All -> "all"
+    is Tab.Category -> "c${t.id}"
+    is Tab.Custom -> "t${t.tab.id}"
+}
