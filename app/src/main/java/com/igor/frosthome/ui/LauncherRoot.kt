@@ -1141,8 +1141,14 @@ fun LauncherRoot(
                             alpha = if (p <= 0.001f) 0f else 1f
                         }
                         else -> {
-                            translationY = (1f - p) * size.height
-                            alpha = if (p <= 0.001f) 0f else 1f
+                            // Subir: a gaveta sobe com desaceleração no fim, cresce um pouco
+                            // do dock para o tamanho cheio e aparece já nos primeiros 40% do curso
+                            val ease = 1f - (1f - p) * (1f - p) * (1f - p)
+                            translationY = (1f - ease) * size.height
+                            val sc = 0.94f + 0.06f * ease
+                            scaleX = sc; scaleY = sc
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                            alpha = (p / 0.4f).coerceIn(0f, 1f)
                         }
                     }
                     // atrás de uma pasta aberta a "foto" desfocada cobre a gaveta

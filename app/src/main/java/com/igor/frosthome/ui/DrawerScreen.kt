@@ -22,6 +22,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -454,6 +455,29 @@ fun DrawerScreen(
         }
         if (searching) {
             SearchResults(state, env, query, focusActive, onTap, onLong, gridModifier)
+        } else if (s.drawerView == "pastas" && tabKey(tab) != "all" && s.folderLayout != "grade") {
+            androidx.compose.runtime.SideEffect { curReorder = false }
+            BoxWithConstraints(gridModifier, contentAlignment = Alignment.TopCenter) {
+                // Usa IDs completos da gaveta e mantém todos os apps acessíveis em telas menores.
+                val requestedRadius = 54.dp * (2.4f * s.folderDistancePct / 100f)
+                val availableRadius = ((minOf(maxWidth, maxHeight) - 160.dp) / 2f).coerceAtLeast(0.dp)
+                val radius = minOf(requestedRadius, availableRadius)
+                val capacity = (2 * Math.PI * radius.value / 80f).toInt()
+                val useCircle = s.folderLayout == "circulo" && radius >= 54.dp && tabItems.size <= capacity
+                FolderFan(
+                    ids = tabItems,
+                    layout = if (useCircle) "circulo" else "coluna",
+                    distancePct = if (useCircle) (radius.value / (54f * 2.4f) * 100f).toInt().coerceAtLeast(1) else s.folderDistancePct,
+                    speedPct = s.folderSpeedPct,
+                    tile = 54.dp,
+                    maxHeight = maxHeight,
+                    env = env,
+                    onTap = onTap,
+                    onLongPress = onLong,
+                    selected = selection,
+                    rotatable = useCircle,
+                )
+            }
         } else if (s.drawerView == "pastas" && tabKey(tab) == "all" && selection == null && !showAllDrawerApps && tabs.size > 1) {
             DrawerFolderCards(
                 tabs = tabs,
