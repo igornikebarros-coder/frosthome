@@ -1134,7 +1134,7 @@ fun LauncherRoot(
                         }
                         "dobra" -> {
                             // Dobra: a gaveta abre como uma folha girando na base
-                            cameraDistance = 14f * density
+                            cameraDistance = 14f * this.density
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
                             rotationX = (1f - p) * -70f
                             translationY = (1f - p) * size.height * 0.2f
