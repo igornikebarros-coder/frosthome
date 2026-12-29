@@ -5,11 +5,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -28,15 +28,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
  * Apps de uma pasta aberta, em layout Círculo (anel em volta do centro) ou Coluna (lista na borda).
- * Os ícones saem do centro com uma pequena defasagem entre eles.
+ * Os ícones saem do centro com uma pequena defasagem entre eles, animados na GPU sem relayout.
  */
 @Composable
 fun FolderFan(
@@ -57,19 +59,19 @@ fun FolderFan(
     val n = ids.size
     if (n == 0) return
     val cell = tile + 26.dp // ícone + nome
-    val radius = tile * (2.4f * distancePct / 100f)
+    val requestedRadius = tile * (2.4f * distancePct / 100f)
     val circle = layout == "circulo"
+    val density = LocalDensity.current
 
-    val progress = remember(ids) { Animatable(0f) }
+    val progress = remember(ids, layout) { Animatable(0f) }
     val speed = (speedPct / 100f).coerceIn(0.3f, 3f)
-    LaunchedEffect(ids) {
+    LaunchedEffect(ids, layout) {
         progress.snapTo(0f)
-        progress.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 320f * speed))
+        progress.animateTo(1f, spring(dampingRatio = 0.68f, stiffness = 360f * speed))
     }
-    val p = progress.value
 
     // Cada ícone entra um pouco depois do anterior
-    fun local(i: Int): Float {
+    fun local(p: Float, i: Int): Float {
         val stagger = minOf(0.05f, 0.7f / (n - 1).coerceAtLeast(1))
         val span = (1f - (n - 1) * stagger).coerceAtLeast(0.2f)
         return ((p - i * stagger) / span).coerceIn(0f, 1f)
@@ -77,40 +79,51 @@ fun FolderFan(
 
     if (circle) {
         var spin by remember(ids) { mutableFloatStateOf(0f) } // graus acumulados do giro
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(radius * 2f + cell * 2f)
-                .then(
-                    if (rotatable) Modifier.pointerInput(n) {
-                        detectDragGestures { change, _ ->
-                            val cx = size.width / 2f
-                            val cy = size.height / 2f
-                            val a0 = atan2(change.previousPosition.y - cy, change.previousPosition.x - cx)
-                            val a1 = atan2(change.position.y - cy, change.position.x - cx)
-                            spin = (spin + Math.toDegrees((a1 - a0).toDouble()).toFloat()) % 360f
-                        }
-                    } else Modifier
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            ids.forEachIndexed { i, id ->
-                val l = local(i)
-                val ang = -Math.PI / 2 + 2 * Math.PI * i / n + Math.toRadians(spin.toDouble())
-                val dx = radius * (cos(ang).toFloat() * l)
-                val dy = radius * (sin(ang).toFloat() * l)
-                Box(
-                    Modifier
-                        .offset(x = dx, y = dy)
-                        .graphicsLayer {
+        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
+            val maxRByW = ((maxWidth - cell) / 2f).coerceAtLeast(36.dp)
+            val maxRByH = ((maxHeight - cell) / 2f).coerceAtLeast(36.dp)
+            val radius = minOf(requestedRadius, maxRByW, maxRByH)
+            val radiusPx = with(density) { radius.toPx() }
+            val boxH = (radius * 2f + cell + 12.dp).coerceAtMost(maxHeight)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(boxH)
+                    .then(
+                        if (rotatable) Modifier.pointerInput(n) {
+                            detectDragGestures { change, _ ->
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                val a0 = atan2(change.previousPosition.y - cy, change.previousPosition.x - cx)
+                                val a1 = atan2(change.position.y - cy, change.position.x - cx)
+                                var d = (a1 - a0).toDouble()
+                                if (d > PI) d -= 2 * PI
+                                if (d < -PI) d += 2 * PI
+                                spin = (spin + Math.toDegrees(d).toFloat()) % 360f
+                                change.consume()
+                            }
+                        } else Modifier
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                ids.forEachIndexed { i, id ->
+                    Box(
+                        Modifier.graphicsLayer {
+                            val l = local(progress.value, i)
+                            val ang = -PI / 2 + 2 * PI * i / n + Math.toRadians(spin.toDouble())
+                            translationX = radiusPx * cos(ang).toFloat() * l
+                            translationY = radiusPx * sin(ang).toFloat() * l
                             alpha = l
-                            scaleX = 0.5f + 0.5f * l
-                            scaleY = scaleX
+                            val sc = 0.55f + 0.45f * l
+                            scaleX = sc
+                            scaleY = sc
                         },
-                ) { FanItem(id, env, tile, cell, onTap, onLongPress, selected) }
+                    ) { FanItem(id, env, tile, cell, onTap, onLongPress, selected) }
+                }
             }
         }
     } else {
+        val slidePx = with(density) { 64.dp.toPx() }
         Column(
             Modifier
                 .fillMaxWidth()
@@ -119,12 +132,14 @@ fun FolderFan(
             horizontalAlignment = Alignment.End,
         ) {
             ids.forEachIndexed { i, id ->
-                val l = local(i)
                 Box(
                     Modifier
                         .padding(end = 8.dp, bottom = 10.dp)
-                        .offset(x = 70.dp * (1f - l))
-                        .graphicsLayer { alpha = l },
+                        .graphicsLayer {
+                            val l = local(progress.value, i)
+                            translationX = slidePx * (1f - l)
+                            alpha = l
+                        },
                 ) { FanItem(id, env, tile, cell, onTap, onLongPress, selected) }
             }
         }

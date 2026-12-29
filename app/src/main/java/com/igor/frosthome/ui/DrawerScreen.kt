@@ -183,9 +183,10 @@ fun DrawerScreen(
 
     // Abas disponíveis
     val tabs = remember(state.apps, state.tabs, s.autoTabs, state.hidden) {
-        val visible = state.apps.values.filter { it.key !in state.hidden }
         val auto = if (s.autoTabs && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            CATEGORY_NAMES.filter { (cat, _) -> visible.count { it.category == cat } >= 2 }.map { (cat, n) -> Tab.Category(cat, n) }
+            val counts = HashMap<Int, Int>()
+            state.apps.values.forEach { a -> if (a.key !in state.hidden) counts[a.category] = (counts[a.category] ?: 0) + 1 }
+            CATEGORY_NAMES.filter { (cat, _) -> (counts[cat] ?: 0) >= 2 }.map { (cat, n) -> Tab.Category(cat, n) }
         } else emptyList()
         listOf<Tab>(Tab.All) + state.tabs.map { Tab.Custom(it) } + auto
     }
@@ -202,9 +203,10 @@ fun DrawerScreen(
                 .sortedBy { state.apps[it]?.label?.lowercase() }.map(Ids::app)
         }
     }
-    val opened by remember { derivedStateOf { drawer.fullyOpen } }
-    val suggestions = remember(state.apps, state.hidden, opened, focusActive) {
-        vm.launchStats.top(s.drawerColumns) { k ->
+    val drawerOpen by remember { derivedStateOf { drawer.isOpen } }
+    val suggestions = remember(state.apps, state.hidden, drawerOpen, focusActive, s.drawerColumns) {
+        if (!drawerOpen) emptyList()
+        else vm.launchStats.top(s.drawerColumns) { k ->
             k in state.apps && k !in state.hidden && !(focusActive && k in s.focusApps)
         }.map(Ids::app)
     }
@@ -431,20 +433,26 @@ fun DrawerScreen(
             }
         }
 
-        // Grade com degradê no topo (os ícones somem suavemente ao rolar)
+        // Grade leve ao abrir: só usa camada Offscreen + degradê quando a gaveta já terminou de abrir
+        val drawerSettled by remember { derivedStateOf { drawer.fullyOpen } }
         val gridModifier = Modifier
             .weight(1f)
             .fillMaxWidth()
             .onGloballyPositioned { gridTop = it.boundsInWindow().top }
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = (drawer.progress * 1.4f).coerceIn(0f, 1f) }
-            .drawWithContent {
-                drawContent()
-                val fade = 22.dp.toPx()
-                drawRect(
-                    Brush.verticalGradient(0f to Color.Transparent, fade / size.height to Color.Black),
-                    blendMode = BlendMode.DstIn,
-                )
+            .graphicsLayer {
+                compositingStrategy = if (drawerSettled) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                alpha = (drawer.progress * 1.6f).coerceIn(0f, 1f)
             }
+            .then(
+                if (drawerSettled) Modifier.drawWithContent {
+                    drawContent()
+                    val fade = 20.dp.toPx()
+                    drawRect(
+                        Brush.verticalGradient(0f to Color.Transparent, fade / size.height to Color.Black),
+                        blendMode = BlendMode.DstIn,
+                    )
+                } else Modifier
+            )
             .nestedScroll(drawer.nestedScroll)
             .padding(horizontal = 10.dp)
 
@@ -479,19 +487,22 @@ fun DrawerScreen(
                 )
             }
         } else if (s.drawerView == "pastas" && tabKey(tab) == "all" && selection == null && !showAllDrawerApps && tabs.size > 1) {
+            val folderCardKeys = remember(tabs, state.apps, state.hidden, state.tabs) {
+                val byCat = state.apps.values.filter { it.key !in state.hidden }.groupBy { it.category }
+                tabs.associate { t ->
+                    tabKey(t) to when (t) {
+                        Tab.All -> emptyList()
+                        is Tab.Category -> (byCat[t.id] ?: emptyList()).sortedBy { it.label.lowercase() }.take(4).map { it.key }
+                        is Tab.Custom -> (state.tabs.firstOrNull { it.id == t.tab.id }?.apps ?: emptyList())
+                            .filter { it in state.apps && it !in state.hidden }.take(4)
+                    }
+                }
+            }
             DrawerFolderCards(
                 tabs = tabs,
                 env = env,
                 modifier = gridModifier,
-                keysOf = { t ->
-                    when (t) {
-                        Tab.All -> emptyList()
-                        is Tab.Category -> state.apps.values.filter { it.category == t.id && it.key !in state.hidden }
-                            .sortedBy { it.label.lowercase() }.map { it.key }
-                        is Tab.Custom -> (state.tabs.firstOrNull { it.id == t.tab.id }?.apps ?: emptyList())
-                            .filter { it in state.apps && it !in state.hidden }
-                    }
-                },
+                keysOf = { t -> folderCardKeys[tabKey(t)] ?: emptyList() },
                 onOpenTab = { t -> tab = t },
             )
         } else {
@@ -523,29 +534,36 @@ fun DrawerScreen(
                     Modifier
                         .padding(top = if ((indexOf[id] ?: 0) < cols) 10.dp else 0.dp)
                         .graphicsLayer {
-                            // Entrada em cascata ao abrir
-                            val idx = (indexOf[id] ?: 0) - drawerGrid.firstVisibleItemIndex
-                            val row = (idx / cols).coerceIn(0, 8)
-                            val col = (indexOf[id] ?: 0) % cols
-                            // Onda na diagonal (linha + coluna) com um leve efeito de mola no fim
-                            val d = if (s.drawerWave) row * 0.05f + col * 0.025f else row * 0.055f
-                            val local = ((drawer.progress - d) / (1f - d)).coerceIn(0f, 1f)
-                            val e = if (s.drawerWave) {
-                                val c1 = 1.70158f; val c3 = c1 + 1f; val t = local - 1f
-                                1f + c3 * t * t * t + c1 * t * t
-                            } else 1f - (1f - local) * (1f - local) * (1f - local)
-                            translationY = (1f - e) * (40f + row * 22f)
-                            if (s.drawerWave) { val sc = 0.88f + 0.12f * e; scaleX = sc; scaleY = sc }
-                            alpha = local
+                            // Entrada em cascata ao abrir (zero trabalho durante rolagem normal)
+                            val dp = drawer.progress
+                            if (dp < 0.999f) {
+                                val itemIdx = indexOf[id] ?: 0
+                                val idx = itemIdx - drawerGrid.firstVisibleItemIndex
+                                val row = (idx / cols).coerceIn(0, 8)
+                                val col = itemIdx % cols
+                                // Onda na diagonal (linha + coluna) com um leve efeito de mola no fim
+                                val d = if (s.drawerWave) row * 0.04f + col * 0.018f else row * 0.035f
+                                val local = ((dp - d) / (1f - d)).coerceIn(0f, 1f)
+                                val e = if (s.drawerWave) {
+                                    val c1 = 1.70158f; val c3 = c1 + 1f; val t = local - 1f
+                                    1f + c3 * t * t * t + c1 * t * t
+                                } else 1f - (1f - local) * (1f - local) * (1f - local)
+                                translationY = (1f - e) * (34f + row * 16f)
+                                if (s.drawerWave) { val sc = 0.88f + 0.12f * e; scaleX = sc; scaleY = sc }
+                                alpha = local
+                            }
                             // Cascata de Ajustes/desbloqueio: cada ícone entra/sai no seu tempo; no desbloqueio cai de cima
                             val ie = introProgress?.value ?: 1f
                             if (ie < 1f) {
                                 val io = (indexOf[id] ?: 0).toFloat() / (items.size.coerceAtLeast(1)).toFloat()
                                 if (introFall) {
+                                    val itemIdx = indexOf[id] ?: 0
+                                    val uRow = (itemIdx / cols).coerceIn(0, 12)
+                                    val uCol = itemIdx % cols
                                     val drows = ((items.size + cols - 1) / cols).coerceAtLeast(1)
                                     val p = unlockPose(
                                         s.unlockAnim, ie, io,
-                                        swPx * (col + 0.5f) / cols, shPx * (row + 0.5f) / drows,
+                                        swPx * (uCol + 0.5f) / cols, shPx * (uRow + 0.5f) / drows,
                                         swPx / 2f, shPx / 2f, swPx, shPx, density.density,
                                     )
                                     translationX += p.dx

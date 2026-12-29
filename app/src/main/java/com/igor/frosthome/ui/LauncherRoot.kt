@@ -206,6 +206,7 @@ fun LauncherRoot(
     val context = LocalContext.current
     val view = LocalView.current
     val density = LocalDensity.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val drawer = remember { DrawerController(scope) }
     val drag = remember { HomeDragState() }
@@ -484,10 +485,22 @@ fun LauncherRoot(
      * numa versão pequena e só então mostra a pasta. Assim a animação só mexe em transparência.
      */
     fun showFolder(fid: String, origin: Offset?, delayMs: Long = 0) {
+        // Android 12+: desfoque nativo na GPU (RenderEffect) — abre na hora, sem atraso de PixelCopy nem piscar
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || settings.folderBlur == 0) {
+            if (delayMs > 0) {
+                scope.launch {
+                    delay(delayMs)
+                    folderSnapshot = null; folderOrigin = origin; openFolder = fid
+                }
+            } else {
+                folderSnapshot = null; folderOrigin = origin; openFolder = fid
+            }
+            return
+        }
         val win = (context as? Activity)?.window
         val w = view.width
         val h = view.height
-        if (settings.folderBlur == 0 || win == null || w <= 0 || h <= 0 || capturing) {
+        if (win == null || w <= 0 || h <= 0 || capturing) {
             folderSnapshot = null; folderOrigin = origin; openFolder = fid
             return
         }
@@ -796,8 +809,8 @@ fun LauncherRoot(
             WallpaperCapture.capture(context)
         }
     }
-    LaunchedEffect(liquid) {
-        if (liquid) snapshotFlow { drawer.progress + homeEnter.value + pagerState.currentPageOffsetFraction }.collect { Backdrop.bump() }
+    LaunchedEffect(liquid, ownBackdrop) {
+        if (liquid && ownBackdrop) snapshotFlow { drawer.progress + homeEnter.value + pagerState.currentPageOffsetFraction }.collect { Backdrop.bump() }
     }
 
     // Segurar um ícone da tela inicial: os ícones balançam (modo de edição, como no iOS) enquanto o menu está aberto
@@ -812,43 +825,87 @@ fun LauncherRoot(
         animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f), label = "popupLvl",
     )
 
-    // Cascata dos ícones (lida pela grade): saem ao abrir Ajustes, voltam ao fechar
+    // Cascata dos ícones (lida pela grade): saem ao abrir Ajustes/Menu da tela inicial, voltam em cascata ao fechar/soltar
     val introAnim = remember { Animatable(1f) }
     var introFallOn by remember { mutableStateOf(false) }
-    // Também ao abrir a bandeja de Widgets/Configurações da tela inicial (toque longo no vazio)
+    var unlockJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var pendingUnlock by remember { mutableStateOf(false) }
+    val unlockMs by rememberUpdatedState(s.unlockMs)
     val menuOpen = showSettings || sheet == Sheet.HomeMenu
-    LaunchedEffect(menuOpen) {
-        if (menuOpen) {
-            introFallOn = false
-            introAnim.animateTo(0f, tween(420, easing = FastOutSlowInEasing))
-        } else if (introAnim.value < 0.999f) {
-            introAnim.animateTo(1f, tween(560, easing = FastOutSlowInEasing))
+    val curMenuOpen by rememberUpdatedState(menuOpen)
+
+    fun playUnlockAnim() {
+        if (curMenuOpen) return
+        unlockJob?.cancel()
+        unlockJob = scope.launch {
+            try {
+                introFallOn = true
+                introAnim.snapTo(0f)
+                kotlinx.coroutines.delay(UNLOCK_DELAY_MS)
+                introAnim.animateTo(1f, tween(unlockMs.coerceIn(350, 1400), easing = FastOutSlowInEasing))
+            } finally {
+                introFallOn = false
+                if (!curMenuOpen && introAnim.value < 0.999f) {
+                    introAnim.snapTo(1f)
+                }
+            }
         }
     }
 
-    // Desbloqueou o celular: os ícones entram com a animação escolhida (queda, órbita, convergir, pulso ou deslizar)
-    val unlockMs by rememberUpdatedState(s.unlockMs)
+    LaunchedEffect(menuOpen) {
+        if (menuOpen) {
+            unlockJob?.cancel()
+            introFallOn = false
+            introAnim.animateTo(0f, tween(340, easing = FastOutSlowInEasing))
+        } else if (introAnim.value < 0.999f) {
+            introFallOn = false
+            // Breve pausa para o menu/Ajustes começar a sair e a cascata aparecer limpa na tela
+            kotlinx.coroutines.delay(50L)
+            introAnim.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+        }
+    }
+
+    // Desbloqueou o celular: escuta SCREEN_OFF e USER_PRESENT (com RECEIVER_EXPORTED no Android 14–16)
+    // e também dispara no ON_RESUME caso o broadcast chegue antes da Activity retomar o foco
     DisposableEffect(Unit) {
         val receiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(c: android.content.Context?, i: android.content.Intent?) {
-                scope.launch {
-                    introFallOn = true
-                    introAnim.snapTo(0f)
-                    // A tela de bloqueio ainda está saindo quando o broadcast chega: espera ela sumir
-                    // para a animação acontecer na tela visível, e não por baixo do lock screen
-                    kotlinx.coroutines.delay(UNLOCK_DELAY_MS)
-                    introAnim.animateTo(1f, tween(unlockMs, easing = FastOutSlowInEasing))
-                    introFallOn = false
+                when (i?.action) {
+                    android.content.Intent.ACTION_SCREEN_OFF -> {
+                        pendingUnlock = true
+                        unlockJob?.cancel()
+                    }
+                    android.content.Intent.ACTION_USER_PRESENT -> {
+                        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            pendingUnlock = false
+                            playUnlockAnim()
+                        } else {
+                            pendingUnlock = true
+                        }
+                    }
                 }
             }
+        }
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_SCREEN_OFF)
+            addAction(android.content.Intent.ACTION_USER_PRESENT)
         }
         androidx.core.content.ContextCompat.registerReceiver(
             context,
             receiver,
-            android.content.IntentFilter(android.content.Intent.ACTION_USER_PRESENT),
-            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            filter,
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
         )
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (pendingUnlock) {
+            val km = context.getSystemService(android.app.KeyguardManager::class.java)
+            if (km == null || !km.isKeyguardLocked) {
+                pendingUnlock = false
+                playUnlockAnim()
+            }
+        }
     }
 
     // Menu da tela inicial: a tela encolhe e sobe enquanto a bandeja de baixo aparece
@@ -872,15 +929,22 @@ fun LauncherRoot(
     val openBlurPx = with(density) { (12f + s.openDensity / 100f * 28f).dp.toPx() }
     fun androidx.compose.ui.graphics.GraphicsLayerScope.blurBy(radius: Float) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        val q = (radius / 6f).roundToInt() * 6f // em passos de 6px: bem mais leve para a GPU
-        renderEffect = if (q >= 2f) androidx.compose.ui.graphics.BlurEffect(q, q, androidx.compose.ui.graphics.TileMode.Decal) else null
+        val q = (radius / 12f).roundToInt() * 12f // passos largos: recria o BlurEffect no máximo 2-3x na animação
+        renderEffect = if (q >= 4f) androidx.compose.ui.graphics.BlurEffect(q, q, androidx.compose.ui.graphics.TileMode.Decal) else null
     }
 
     val window = (context as? Activity)?.window
     LaunchedEffect(window, glass, s.blur) {
         if (window == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@LaunchedEffect
         if (!glass || !s.blur) { window.setBackgroundBlurRadius(0); return@LaunchedEffect }
-        snapshotFlow { ((max(drawer.progress, overlayLevel.value * 0.8f) * 72f) / 6f).roundToInt() * 6 }
+        snapshotFlow {
+            val lvl = max(drawer.progress, overlayLevel.value * 0.8f)
+            when {
+                lvl < 0.15f -> 0
+                lvl < 0.70f -> 36
+                else -> 64
+            }
+        }
             .distinctUntilChanged()
             .collect { window.setBackgroundBlurRadius(it) }
     }
@@ -1003,11 +1067,18 @@ fun LauncherRoot(
                 }
                 .pointerInput(Unit) {
                     detectTapGestures(
-                        onDoubleTap = { perform(settings.gesture(Gesture.DoubleTap)) },
+                        onDoubleTap = {
+                            if (!drag.active && curResizing == null && popup == null && openFolder == null && !drawer.isOpen && sheet == null) {
+                                perform(settings.gesture(Gesture.DoubleTap))
+                            }
+                        },
                         // Na página Hoje, segurar entra no modo de edição dela (não no menu da tela inicial)
                         onLongPress = {
-                            if (curToday == 1 && curMap.real(pagerState.currentPage) == 0) todayEditing = true
-                            else sheet = Sheet.HomeMenu
+                            if (!drag.active && curResizing == null && popup == null && openFolder == null && !drawer.isOpen && sheet == null) {
+                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                if (curToday == 1 && curMap.real(pagerState.currentPage) == 0) todayEditing = true
+                                else sheet = Sheet.HomeMenu
+                            }
                         },
                     )
                 }
@@ -1153,9 +1224,11 @@ fun LauncherRoot(
                     }
                     // atrás de uma pasta aberta a "foto" desfocada cobre a gaveta
                     if (folderSnapshot != null) alpha *= 1f - folderLevel.value
-                    // Popup de um app segurado na gaveta: a gaveta desfoca por trás, como na tela inicial
+                    // Popup ou pasta aberta na gaveta: a gaveta desfoca por trás na GPU, como na tela inicial
                     val drawerPopupBlur = if (popup != null) 28.dp.toPx() * p else 0f
-                    if (drawerPopupBlur > 0.5f) blurBy(drawerPopupBlur)
+                    val drawerFolderBlur = if (folderSnapshot == null) folderLevel.value * folderBlurPx * p else 0f
+                    val dBlur = max(drawerPopupBlur, drawerFolderBlur)
+                    if (dBlur > 0.5f) blurBy(dBlur) else renderEffect = null
                 }
         ) {
             // Deitado: mais colunas na gaveta (a tela fica larga)

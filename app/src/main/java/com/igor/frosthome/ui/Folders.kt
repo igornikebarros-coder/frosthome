@@ -185,7 +185,10 @@ fun ColumnScope.FolderContent(
         env = env,
         onTap = onOpen,
         onLongPress = onItemMenu,
-    ) else ReorderableGrid(
+        rotatable = st.folderLayout == "circulo",
+    ) else {
+        val appIndex = remember(folder.id, shownApps) { shownApps.withIndex().associate { it.value to it.index } }
+        ReorderableGrid(
         items = shownApps.map(Ids::app),
         columns = st.folderColumns,
         gridState = rememberLazyGridState(),
@@ -202,23 +205,26 @@ fun ColumnScope.FolderContent(
         detach = detach,
     ) { id, _, _ ->
         // Ao abrir, os apps entram em leque: um depois do outro, com mola
-        val order = remember(id) { shownApps.indexOf(Ids.raw(id)).coerceAtLeast(0) }
-        val pop = remember { androidx.compose.animation.core.Animatable(if (st.folderStagger) 0f else 1f) }
-        LaunchedEffect(Unit) {
-            if (pop.value < 1f) {
-                kotlinx.coroutines.delay(30L + order.coerceAtMost(15) * 22L)
-                pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.58f, stiffness = 420f))
+        val order = appIndex[Ids.raw(id)] ?: 0
+        val pop = remember(folder.id, id, st.folderStagger) {
+            androidx.compose.animation.core.Animatable(if (st.folderStagger) 0f else 1f)
+        }
+        LaunchedEffect(folder.id, id, st.folderStagger) {
+            if (st.folderStagger && pop.value < 1f) {
+                kotlinx.coroutines.delay(20L + order.coerceAtMost(15) * 18L)
+                pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.65f, stiffness = 480f))
             }
         }
         Box(Modifier.graphicsLayer {
             val p = pop.value
             this.alpha = p.coerceIn(0f, 1f)
-            val sc = 0.5f + 0.5f * p
+            val sc = 0.55f + 0.45f * p
             this.scaleX = sc; this.scaleY = sc
-            this.translationY = (1f - p) * 28f
+            this.translationY = (1f - p) * 24f
         }) {
             ItemTile(id, env, if (st.folderColumns >= 5) 46.dp else 52.dp, showLabel = true)
         }
+    }
     }
 
     if (showLook && !adding) {

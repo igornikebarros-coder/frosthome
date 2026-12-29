@@ -656,15 +656,17 @@ private fun CellGrid(
                             if (s.cascadeIcons && e < 1f) {
                                 val order = (item.y * cols + item.x) / (cols * rows).toFloat()
                                 val local = ((e - order * 0.45f) / 0.55f).coerceIn(0f, 1f)
-                                sc *= 0.8f + 0.2f * easeOutBack(local)
+                                val eased = easeOutBack(local)
+                                translationY += (1f - eased) * 26f * density.density
+                                sc *= 0.78f + 0.22f * eased
                                 alpha *= local
                             }
-                            // Cascata de Ajustes e desbloqueio: cada ícone entra/sai no seu tempo; no desbloqueio cai de cima
+                            // Cascata de Ajustes/HomeMenu e desbloqueio: cada ícone entra/sai no seu tempo
                             val ie = introProgress?.value ?: 1f
-                            if (s.cascadeIcons && ie < 1f) {
+                            if (ie < 1f) {
                                 val iorder = (item.y * cols + item.x) / (cols * rows).toFloat()
                                 if (introFall) {
-                                    // Desbloqueio: animação escolhida nas Configurações (queda, órbita, convergir, pulso, deslizar)
+                                    // Desbloqueio: sempre toca a animação escolhida nas Configurações (queda, órbita, convergir, pulso, deslizar)
                                     val p = unlockPose(
                                         s.unlockAnim, ie, iorder,
                                         x + with(density) { wA.toPx() } / 2f, y + with(density) { hA.toPx() } / 2f,
@@ -675,8 +677,11 @@ private fun CellGrid(
                                     sc *= p.sc
                                     alpha *= p.alpha
                                 } else {
+                                    // Cascata ao abrir/soltar menu da tela inicial ou Ajustes: queda vertical + mola visível
                                     val ilocal = ((ie - iorder * 0.45f) / 0.55f).coerceIn(0f, 1f)
-                                    sc *= 0.82f + 0.18f * easeOutBack(ilocal)
+                                    val ieased = easeOutBack(ilocal)
+                                    translationY += (1f - ieased) * 44f * density.density
+                                    sc *= 0.74f + 0.26f * ieased
                                     alpha *= ilocal
                                 }
                             }
@@ -690,7 +695,7 @@ private fun CellGrid(
                                     val lag = 0.10f + 0.30f * ((item.y + item.h / 2f) / rows)
                                     // Atraso máximo no meio da troca e zero quando a página para: antes, parado
                                     // numa página vizinha (ex.: Hoje), os ícones de baixo "vazavam" pela borda
-                                    translationX = 2f * off * (1f - kotlin.math.abs(off)) * lag * pageW
+                                    translationX += 2f * off * (1f - kotlin.math.abs(off)) * lag * pageW
                                     sc *= 1f - 0.08f * kotlin.math.abs(off)
                                 }
                             }
