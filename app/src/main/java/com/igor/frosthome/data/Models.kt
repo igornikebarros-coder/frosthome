@@ -354,8 +354,10 @@ data class Settings(
     val defaultFolderStyle: FolderStyle = FolderStyle.Grid2,
     val folderOpenMode: FolderOpenMode = FolderOpenMode.FromIcon,
     val folderColumns: Int = 4,
-    val folderWidthPct: Int = 90,
-    val folderHeightPct: Int = 60,
+    /** Tamanho do cartão ao abrir uma pasta: "compacta", "media" ou "grande". */
+    val folderSize: String = "compacta",
+    val folderWidthPct: Int = 78,
+    val folderHeightPct: Int = 44,
     /** Tamanho das pastas na gaveta, em % do tamanho dos ícones. */
     val drawerFolderPct: Int = 100,
     // Liquid Glass (0..100)

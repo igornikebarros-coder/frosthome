@@ -1313,6 +1313,7 @@ fun LauncherRoot(
             origin = folderOrigin,
             rootSize = rootSize,
             widthPct = s.folderWidthPct,
+            folderSize = s.folderSize,
             onDismiss = { openFolder = null },
         ) {
             if (shownFolder != null) {

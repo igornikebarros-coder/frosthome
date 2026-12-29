@@ -58,9 +58,14 @@ fun FolderFan(
 ) {
     val n = ids.size
     if (n == 0) return
-    val cell = tile + 26.dp // ícone + nome
-    val requestedRadius = tile * (2.4f * distancePct / 100f)
     val circle = layout == "circulo"
+    // Com muitos apps no anel (10+), reduz um pouco o ícone para os nomes não encostarem nos vizinhos
+    val effTile = if (circle && n >= 10) {
+        val factor = (1f - (n - 9) * 0.032f).coerceAtLeast(0.76f)
+        (tile * factor).coerceAtLeast(34.dp)
+    } else tile
+    val cell = effTile + (if (circle && n >= 10) 18.dp else 22.dp) // ícone + nome compacto
+    val requestedRadius = effTile * (2.25f * distancePct / 100f)
     val density = LocalDensity.current
 
     val progress = remember(ids, layout) { Animatable(0f) }
@@ -80,11 +85,11 @@ fun FolderFan(
     if (circle) {
         var spin by remember(ids) { mutableFloatStateOf(0f) } // graus acumulados do giro
         BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = maxHeight)) {
-            val maxRByW = ((maxWidth - cell) / 2f).coerceAtLeast(36.dp)
-            val maxRByH = ((maxHeight - cell) / 2f).coerceAtLeast(36.dp)
+            val maxRByW = ((maxWidth - cell) / 2f).coerceAtLeast(32.dp)
+            val maxRByH = ((maxHeight - cell) / 2f).coerceAtLeast(32.dp)
             val radius = minOf(requestedRadius, maxRByW, maxRByH)
             val radiusPx = with(density) { radius.toPx() }
-            val boxH = (radius * 2f + cell + 12.dp).coerceAtMost(maxHeight)
+            val boxH = (radius * 2f + cell + 6.dp).coerceAtMost(maxHeight)
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -118,7 +123,7 @@ fun FolderFan(
                             scaleX = sc
                             scaleY = sc
                         },
-                    ) { FanItem(id, env, tile, cell, onTap, onLongPress, selected) }
+                    ) { FanItem(id, env, effTile, cell, onTap, onLongPress, selected) }
                 }
             }
         }
@@ -140,7 +145,7 @@ fun FolderFan(
                             translationX = slidePx * (1f - l)
                             alpha = l
                         },
-                ) { FanItem(id, env, tile, cell, onTap, onLongPress, selected) }
+                ) { FanItem(id, env, effTile, cell, onTap, onLongPress, selected) }
             }
         }
     }
@@ -174,6 +179,6 @@ private fun FanItem(
             },
         contentAlignment = Alignment.Center,
     ) {
-        ItemTile(id, env, tile, showLabel = true, selected = selected?.contains(id) == true, selectionMode = selected != null)
+        ItemTile(id, env, tile, showLabel = true, selected = selected?.contains(id) == true, selectionMode = selected != null, compact = true)
     }
 }

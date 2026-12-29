@@ -393,6 +393,7 @@ class Store(context: Context) {
         put("defaultFolderStyle", st.defaultFolderStyle.name)
         put("folderOpenMode", st.folderOpenMode.name)
         put("folderColumns", st.folderColumns)
+        put("folderSize", st.folderSize)
         put("folderWidthPct", st.folderWidthPct)
         put("folderHeightPct", st.folderHeightPct)
         put("drawerFolderPct", st.drawerFolderPct)
@@ -511,8 +512,9 @@ class Store(context: Context) {
             defaultFolderStyle = enumOr(o.optString("defaultFolderStyle"), d.defaultFolderStyle),
             folderOpenMode = enumOr(o.optString("folderOpenMode"), d.folderOpenMode),
             folderColumns = o.optInt("folderColumns", d.folderColumns),
-            folderWidthPct = o.optInt("folderWidthPct", d.folderWidthPct),
-            folderHeightPct = o.optInt("folderHeightPct", d.folderHeightPct),
+            folderSize = o.optString("folderSize", d.folderSize),
+            folderWidthPct = if (!o.has("folderSize") && o.optInt("folderWidthPct", 90) == 90) d.folderWidthPct else o.optInt("folderWidthPct", d.folderWidthPct),
+            folderHeightPct = if (!o.has("folderSize") && o.optInt("folderHeightPct", 60) == 60) d.folderHeightPct else o.optInt("folderHeightPct", d.folderHeightPct),
             drawerFolderPct = o.optInt("drawerFolderPct", d.drawerFolderPct),
             liquidRefraction = o.optInt("liquidRefraction", d.liquidRefraction),
             liquidFrost = o.optInt("liquidFrost", d.liquidFrost),

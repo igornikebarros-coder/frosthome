@@ -1788,6 +1788,19 @@ private fun SectionScope.folders(state: LauncherState, vm: LauncherViewModel) {
         SliderRow("Velocidade da abertura", "${s.folderSpeedPct}%", s.folderSpeedPct.toFloat(), 30f..200f) { v ->
             vm.updateSettings { it.copy(folderSpeedPct = v.roundToInt()) }
         }
+        ChoiceRow("Tamanho da pasta", "Deixa a pasta aberta mais compacta e minimalista ou maior") {
+            FolderSizePresets.forEach { preset ->
+                Chip(s.folderSize == preset.key, preset.label) {
+                    vm.updateSettings {
+                        it.copy(
+                            folderSize = preset.key,
+                            folderWidthPct = preset.widthPct,
+                            folderHeightPct = preset.heightPct,
+                        )
+                    }
+                }
+            }
+        }
         ChoiceRow("Colunas", null) { listOf(1, 2, 3, 4, 5).forEach { n -> Chip(s.folderColumns == n, if (n == 1) "Lista" else "$n") { vm.updateSettings { it.copy(folderColumns = n) } } } }
         SliderRow("Largura", "${s.folderWidthPct}%", s.folderWidthPct.toFloat(), 60f..100f) { v -> vm.updateSettings { it.copy(folderWidthPct = v.roundToInt()) } }
         SliderRow("Altura máxima", "${s.folderHeightPct}% da tela", s.folderHeightPct.toFloat(), 30f..85f) { v -> vm.updateSettings { it.copy(folderHeightPct = v.roundToInt()) } }

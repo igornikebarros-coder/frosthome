@@ -79,6 +79,30 @@ import com.igor.frosthome.data.FolderStyle
 import com.igor.frosthome.data.Ids
 import com.igor.frosthome.data.LauncherState
 
+/** Perfis prontos de tamanho do cartão ao abrir uma pasta. */
+data class FolderSizeSpec(
+    val key: String,
+    val label: String,
+    val widthPct: Int,
+    val heightPct: Int,
+    val cardPad: Dp,
+    val cornerRadius: Dp,
+    val titleSp: Int,
+    val iconBtnDp: Dp,
+    val tileDp: Dp,
+    val gridSpacing: Dp,
+    val headerGap: Dp,
+)
+
+val FolderSizePresets = listOf(
+    FolderSizeSpec("compacta", "Compacta", 78, 44, 12.dp, 26.dp, 17, 30.dp, 42.dp, 10.dp, 6.dp),
+    FolderSizeSpec("media", "Média", 84, 52, 14.dp, 30.dp, 19, 32.dp, 46.dp, 13.dp, 8.dp),
+    FolderSizeSpec("grande", "Grande", 92, 62, 18.dp, 34.dp, 21, 34.dp, 50.dp, 16.dp, 10.dp),
+)
+
+fun folderSizeSpec(key: String): FolderSizeSpec =
+    FolderSizePresets.firstOrNull { it.key == key } ?: FolderSizePresets[0]
+
 /** Conteúdo da pasta aberta: nome editável, apps reordenáveis, formato e estilo. */
 @Composable
 fun ColumnScope.FolderContent(
@@ -94,6 +118,8 @@ fun ColumnScope.FolderContent(
     dragOut: GridDetach? = null,
 ) {
     val st = state.settings
+    val sz = folderSizeSpec(st.folderSize)
+    val tileDp = if (st.folderColumns >= 5) minOf(sz.tileDp, 42.dp) else sz.tileDp
     // Ordem alfabética (desta pasta ou de todas): a ordem manual fica guardada para quando desligar
     val alpha = folder.alpha || st.folderAlphaAll
     val shownApps = remember(folder.apps, alpha, state.apps) {
@@ -125,32 +151,32 @@ fun ColumnScope.FolderContent(
             value = name,
             onValueChange = { v -> name = v; vm.updateFolder(folder.id) { it.copy(name = v) } },
             singleLine = true,
-            textStyle = TextStyle(color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+            textStyle = TextStyle(color = Color.White, fontSize = sz.titleSp.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
             cursorBrush = SolidColor(Glass.Accent),
-            modifier = Modifier.weight(1f).padding(vertical = 4.dp),
+            modifier = Modifier.weight(1f).padding(vertical = 2.dp),
         )
         // A–Z: liga/desliga a ordem alfabética desta pasta
         Text(
             "A–Z",
             color = if (alpha) Color.Black else Color.White.copy(alpha = 0.75f),
-            fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            fontSize = 11.5.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
                 .background(if (alpha) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.12f))
                 .clickable(enabled = !st.folderAlphaAll) { vm.updateFolder(folder.id) { it.copy(alpha = !it.alpha) } }
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(3.dp))
         Icon(
             Icons.Filled.Add, "Adicionar apps", tint = Color.White.copy(alpha = if (adding) 1f else 0.75f),
-            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(50)).clickable { adding = !adding; picked = emptySet() }.padding(7.dp),
+            modifier = Modifier.size(sz.iconBtnDp).clip(RoundedCornerShape(50)).clickable { adding = !adding; picked = emptySet() }.padding(6.dp),
         )
         Icon(
             Icons.Filled.Edit, "Aparência", tint = Color.White.copy(alpha = if (showLook) 1f else 0.6f),
-            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(50)).clickable { showLook = !showLook }.padding(8.dp),
+            modifier = Modifier.size(sz.iconBtnDp).clip(RoundedCornerShape(50)).clickable { showLook = !showLook }.padding(6.dp),
         )
     }
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(sz.headerGap))
 
     if (adding) {
         // Só aparecem apps que ainda não estão em nenhuma pasta: ao adicionar, eles somem desta
@@ -180,7 +206,7 @@ fun ColumnScope.FolderContent(
         layout = st.folderLayout,
         distancePct = st.folderDistancePct,
         speedPct = st.folderSpeedPct,
-        tile = if (st.folderColumns >= 5) 46.dp else 52.dp,
+        tile = tileDp,
         maxHeight = maxGridHeight,
         env = env,
         onTap = onOpen,
@@ -196,7 +222,7 @@ fun ColumnScope.FolderContent(
             .fillMaxWidth()
             .heightIn(max = maxGridHeight)
             .onGloballyPositioned { gridRect[0] = it.boundsInWindow() },
-        verticalSpacing = 16.dp,
+        verticalSpacing = sz.gridSpacing,
         // Em ordem alfabética não dá para reordenar (só arrastar para fora da pasta)
         onMove = { f, t -> if (!alpha) vm.moveInFolder(folder.id, f, t) },
         onDragFinished = vm::commit,
@@ -222,7 +248,7 @@ fun ColumnScope.FolderContent(
             this.scaleX = sc; this.scaleY = sc
             this.translationY = (1f - p) * 24f
         }) {
-            ItemTile(id, env, if (st.folderColumns >= 5) 46.dp else 52.dp, showLabel = true)
+            ItemTile(id, env, tileDp, showLabel = true, compact = st.folderSize == "compacta")
         }
     }
     }
@@ -252,6 +278,21 @@ fun ColumnScope.FolderContent(
                 Chip(if (n == 1) "Lista" else "$n", st.folderColumns == n) { vm.updateSettings { it.copy(folderColumns = n) } }
             }
         }
+        Spacer(Modifier.height(10.dp))
+        Caption("Tamanho da pasta")
+        ChipRow {
+            FolderSizePresets.forEach { preset ->
+                Chip(preset.label, st.folderSize == preset.key) {
+                    vm.updateSettings {
+                        it.copy(
+                            folderSize = preset.key,
+                            folderWidthPct = preset.widthPct,
+                            folderHeightPct = preset.heightPct,
+                        )
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(6.dp))
         Caption("Largura: ${st.folderWidthPct}%")
         Slider(
@@ -267,17 +308,18 @@ fun ColumnScope.FolderContent(
         )
     }
 
-    if (!adding && dragOut != null) {
-        Text(
-            "Segure e arraste um app para fora para levá-lo à tela inicial ou ao dock",
-            color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-        )
-    }
-    Spacer(Modifier.height(8.dp))
-    TextButton(onClick = onDissolve, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-        Text("Desfazer pasta", color = Color(0xFFFF9C9C))
-    }
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "Desfazer pasta",
+        color = Color(0xFFFF9C9C).copy(alpha = 0.85f),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier
+            .align(Alignment.CenterHorizontally)
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onDissolve)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    )
 }
 
 /** Diálogo para criar pasta escolhendo nome, formato e estilo, com prévia ao vivo. */
@@ -489,9 +531,11 @@ fun BoxScope.FolderHost(
     origin: Offset?,      // centro do ícone tocado, em coordenadas da janela
     rootSize: IntSize,
     widthPct: Int,
+    folderSize: String = "compacta",
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) = CompositionLocalProvider(LocalOverlay provides true) {
+    val sz = folderSizeSpec(folderSize)
     when (mode) {
         FolderOpenMode.Sheet -> GlassSheet(visible, onDismiss) {
             Column(Modifier.padding(horizontal = 16.dp), content = content)
@@ -537,9 +581,9 @@ fun BoxScope.FolderHost(
                 Column(
                     Modifier
                         .align(Alignment.Center)
-                        .padding(16.dp)
+                        .padding(12.dp)
                         .fillMaxWidth(widthPct / 100f)
-                        .widthIn(max = 600.dp)
+                        .widthIn(max = 560.dp)
                         .graphicsLayer {
                             val p = anim.value
                             if (mode == FolderOpenMode.Zoom || mode == FolderOpenMode.Flip || mode == FolderOpenMode.Drop) {
@@ -557,11 +601,11 @@ fun BoxScope.FolderHost(
                                 translationY = (start.y - rootSize.height / 2f) * (1f - p)
                             }
                         }
-                        .glass(RoundedCornerShape(34.dp), strength = 1.4f)
+                        .glass(RoundedCornerShape(sz.cornerRadius), strength = 1.4f)
                         .glassTint(Color(0x44101828))
                         .touchGlow()
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                        .padding(18.dp),
+                        .padding(sz.cardPad),
                     content = content,
                 )
             }
