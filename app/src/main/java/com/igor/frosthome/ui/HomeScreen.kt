@@ -89,7 +89,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.zIndex
 import com.igor.frosthome.data.AppearanceStyle
 import com.igor.frosthome.data.MaterialFinish
-import com.igor.frosthome.data.resolveAppearanceTint
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -266,6 +265,12 @@ fun HomeScreen(
     )
     val resizingItem = remember(resizingId, state.home) { resizingId?.let { rid -> state.home.firstOrNull { it.id == rid } } }
     var liveResizeLabel by remember(resizingId) { mutableStateOf<String?>(null) }
+    // Se o widget em redimensionamento está na 1ª fileira (y == 0), abre espaço limpo para a barra superior de 3 pílulas
+    val topBarClearance by animateDpAsState(
+        targetValue = if (resizingItem != null && resizingItem.y == 0) 54.dp else 0.dp,
+        animationSpec = tween(200),
+        label = "resizeTopClearance",
+    )
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
@@ -420,7 +425,7 @@ fun HomeScreen(
                     state = pagerState,
                     snapAnimationSpec = spring(dampingRatio = 0.9f, stiffness = 620f),
                 ),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().padding(top = topBarClearance),
             ) { p ->
                 val rp = pageMap.real(p)
                 Box(
@@ -648,11 +653,6 @@ private fun CellGrid(
     val s = state.settings
     val cols = s.homeColumns
     val rows = s.homeRows
-    val context = LocalContext.current
-    val livePersonalizeColor = LocalLivePersonalizeColor.current
-    val widgetTintColor = remember(s, livePersonalizeColor) {
-        livePersonalizeColor ?: Color(resolveAppearanceTint(context, s))
-    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val marginStart = s.gridMargin.dp
         val marginTop = 8.dp
@@ -803,9 +803,33 @@ private fun CellGrid(
                             scaleX = sc; scaleY = sc
                         },
                 ) {
+                    val isResizingThis = resizingId == item.id
+                    @Composable
+                    fun ResizeHandleOverlay() {
+                        if (isResizingThis) {
+                            ResizeFrame(
+                                item, cw, ch, cols, rows, s.widgetCorner.dp,
+                                fits = { cx, cy, cwi, chi -> HomeGrid.fits(state.home, item.page, cx, cy, cwi, chi, cols, rows, exclude = item.id) },
+                                onLive = { lv ->
+                                    live = lv
+                                    onLiveResizeLabel(lv?.let { "${it.cw} × ${it.ch}" })
+                                },
+                                onCommit = { cx, cy, cwi, chi ->
+                                    live = null
+                                    onLiveResizeLabel("$cwi × $chi")
+                                    vm.setHomeBounds(item.id, cx, cy, cwi, chi, persist = false)
+                                },
+                            )
+                        }
+                    }
+                    // Altura ao vivo respeitando widgetKeepRatio mesmo durante o arrasto contínuo
+                    val liveRows = (hA / ch).coerceAtLeast(0.5f)
                     when {
                         Ids.isFolder(item.id) && (item.w > 1 || item.h > 1) -> state.folders[Ids.raw(item.id)]?.let { f ->
-                            Box(Modifier.fillMaxSize().tilt3d(s.widget3d)) { LargeFolderTile(f, env, s.widgetGap, s.folderAlphaAll) }
+                            Box(Modifier.fillMaxSize().tilt3d(s.widget3d)) {
+                                LargeFolderTile(f, env, s.widgetGap, s.folderAlphaAll)
+                                ResizeHandleOverlay()
+                            }
                         }
                         Ids.isIcon(item.id) -> Box(contentAlignment = Alignment.Center) {
                             if (merge) {
@@ -818,72 +842,67 @@ private fun CellGrid(
                             }
                             ItemTile(item.id, env, tileIcon, tileLabels)
                         }
-                        item.id == Ids.CLOCK -> ClockWidget(s.clock24h, ch * item.h)
-                        item.id == Ids.SEARCH -> SearchWidget()
-                        item.id in GlassWidgetIds -> Box(
-                            Modifier
-                                .tilt3d(s.widget3d)
-                                .fillMaxWidth()
-                                // mesma proporção dos widgets da Samsung, alinhado ao topo
-                                .height(if (s.widgetKeepRatio && item.id != Ids.GOOGLE_BAR) minOf(ch * item.h, cw * 1.12f * item.h) else ch * item.h)
-                                // a barra do Google fica embaixo, perto dos pontos de página
-                                .align(if (item.id == Ids.GOOGLE_BAR) Alignment.BottomCenter else Alignment.TopCenter)
-                                .padding(s.widgetGap.dp)
-                        ) {
-                            GlassWidgetById(item.id, s.userName)
+                        item.id == Ids.CLOCK -> Box(Modifier.fillMaxSize()) {
+                            ClockWidget(s.clock24h, hA)
+                            ResizeHandleOverlay()
+                        }
+                        item.id == Ids.SEARCH -> Box(Modifier.fillMaxSize()) {
+                            SearchWidget()
+                            ResizeHandleOverlay()
+                        }
+                        item.id in GlassWidgetIds -> {
+                            val glassH = if (s.widgetKeepRatio && item.id != Ids.GOOGLE_BAR) minOf(hA, cw * 1.12f * liveRows) else hA
+                            Box(
+                                Modifier
+                                    .tilt3d(s.widget3d)
+                                    .fillMaxWidth()
+                                    .height(glassH)
+                                    .align(if (item.id == Ids.GOOGLE_BAR) Alignment.BottomCenter else Alignment.TopCenter)
+                                    .padding(s.widgetGap.dp)
+                            ) {
+                                GlassWidgetById(item.id, s.userName)
+                                // Alça ancorada diretamente ao contêiner real do widget (zero desalinhamento!)
+                                ResizeHandleOverlay()
+                            }
                         }
                         Ids.isHostWidget(item.id) -> {
-                            // KWGT/Kustom desenha para preencher o espaço todo: sem travar a proporção
                             val kustom = remember(item.id) {
                                 Ids.isWidget(item.id) &&
                                     widgets.info(Ids.widgetId(item.id))?.provider?.packageName?.startsWith("org.kustom") == true
                             }
-                            // Proporção parecida com a da One UI (células quase quadradas): o widget
-                            // não fica esticado na vertical; fica alinhado ao topo do espaço dele
-                            val natH = if (s.widgetKeepRatio && !kustom) minOf(ch * item.h, cw * 1.12f * item.h) else ch * item.h
+                            val natH = if (s.widgetKeepRatio && !kustom) minOf(hA, cw * 1.12f * liveRows) else hA
                             val shape = RoundedCornerShape(s.widgetCorner.dp)
                             Box(
                                 Modifier
                                     .tilt3d(s.widget3d).fillMaxWidth().height(natH).align(Alignment.TopCenter).padding(s.widgetGap.dp)
-                                    // Acabamento e estilo do widget (Personalizar v12: Vidro translúcido, Escuro, Claro, Colorido / Material You)
-                                    .let { mod ->
-                                        when (s.materialFinish) {
-                                            MaterialFinish.Glass -> when (s.appearanceStyle) {
-                                                AppearanceStyle.Original -> mod.glass(shape, strength = 1.1f).glassTint(Color(0x26101828)).clip(shape)
-                                                AppearanceStyle.Dark -> mod.glass(shape, strength = 1.15f).glassTint(Color(0x66121622)).clip(shape)
-                                                AppearanceStyle.Light -> mod.glass(shape, strength = 1.1f).glassTint(Color(0x52FFFFFF)).clip(shape)
-                                                AppearanceStyle.Tinted -> mod.glass(shape, strength = 1.15f).glassTint(widgetTintColor.copy(alpha = 0.34f)).border(1.dp, widgetTintColor.copy(alpha = 0.50f), shape).clip(shape)
-                                            }
-                                            MaterialFinish.System -> when (s.appearanceStyle) {
-                                                AppearanceStyle.Original -> if (s.widgetBackdrop) mod.glass(shape, strength = 1.1f).glassTint(Color(0x22101828)).clip(shape) else mod
-                                                AppearanceStyle.Dark -> mod.clip(shape).background(Color(0xE6161922)).border(0.75.dp, Color.White.copy(alpha = 0.12f), shape)
-                                                AppearanceStyle.Light -> mod.clip(shape).background(Color(0xEBF4F6FA)).border(0.75.dp, Color.Black.copy(alpha = 0.08f), shape)
-                                                AppearanceStyle.Tinted -> mod.clip(shape).background(widgetTintColor.copy(alpha = 0.82f)).border(1.dp, Color.White.copy(alpha = 0.25f), shape)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .let { mod ->
+                                            when (s.materialFinish) {
+                                                MaterialFinish.Glass -> when (s.appearanceStyle) {
+                                                    AppearanceStyle.Original -> mod.glass(shape, strength = 1.1f).glassTint(Color(0x26101828)).clip(shape)
+                                                    AppearanceStyle.Dark -> mod.glass(shape, strength = 1.15f).glassTint(Color(0x66121622)).clip(shape)
+                                                    AppearanceStyle.Light -> mod.glass(shape, strength = 1.1f).glassTint(Color(0x52FFFFFF)).clip(shape)
+                                                }
+                                                MaterialFinish.System -> when (s.appearanceStyle) {
+                                                    AppearanceStyle.Original -> if (s.widgetBackdrop) mod.glass(shape, strength = 1.1f).glassTint(Color(0x22101828)).clip(shape) else mod
+                                                    AppearanceStyle.Dark -> mod.clip(shape).background(Color(0xE6161922)).border(0.75.dp, Color.White.copy(alpha = 0.12f), shape)
+                                                    AppearanceStyle.Light -> mod.clip(shape).background(Color(0xEBF4F6FA)).border(0.75.dp, Color.Black.copy(alpha = 0.08f), shape)
+                                                }
                                             }
                                         }
+                                ) {
+                                    if (Ids.isWidget(item.id)) WidgetCell(Ids.widgetId(item.id), widgets, widgetViews)
+                                    else state.stacks[Ids.raw(item.id)]?.let { ids ->
+                                        StackCell(Ids.raw(item.id), ids, widgets, widgetViews, stackCurrent, s.userName)
                                     }
-                            ) {
-                                if (Ids.isWidget(item.id)) WidgetCell(Ids.widgetId(item.id), widgets, widgetViews)
-                                else state.stacks[Ids.raw(item.id)]?.let { ids ->
-                                    StackCell(Ids.raw(item.id), ids, widgets, widgetViews, stackCurrent, s.userName)
                                 }
+                                // Alça ancorada diretamente ao contêiner real do widget (zero desalinhamento!)
+                                ResizeHandleOverlay()
                             }
                         }
-                    }
-                    if (resizingId == item.id) {
-                        ResizeFrame(
-                            item, cw, ch, cols, rows, s.widgetCorner.dp,
-                            fits = { cx, cy, cwi, chi -> HomeGrid.fits(state.home, item.page, cx, cy, cwi, chi, cols, rows, exclude = item.id) },
-                            onLive = { lv ->
-                                live = lv
-                                onLiveResizeLabel(lv?.let { "${it.cw} × ${it.ch}" })
-                            },
-                            onCommit = { cx, cy, cwi, chi ->
-                                live = null
-                                onLiveResizeLabel("$cwi × $chi")
-                                vm.setHomeBounds(item.id, cx, cy, cwi, chi, persist = false)
-                            },
-                        )
                     }
                 }
             }

@@ -31,9 +31,9 @@ class DrawerController(private val scope: CoroutineScope) {
 
     fun settle(velocityY: Float) {
         val target = when {
-            velocityY < -650f -> 1f
-            velocityY > 650f -> 0f
-            progress > 0.35f -> 1f
+            velocityY < -480f -> 1f
+            velocityY > 480f -> 0f
+            progress > 0.25f -> 1f
             else -> 0f
         }
         animateTo(target, -velocityY / heightPx)
@@ -49,7 +49,7 @@ class DrawerController(private val scope: CoroutineScope) {
                 initialValue = progress,
                 targetValue = target,
                 initialVelocity = velocity,
-                animationSpec = spring(dampingRatio = 0.90f, stiffness = 920f),
+                animationSpec = spring(dampingRatio = 0.92f, stiffness = 1150f),
             ) { v, _ -> progress = v.coerceIn(0f, 1f) }
         }
     }

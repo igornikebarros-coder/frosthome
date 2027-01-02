@@ -87,14 +87,6 @@ enum class AppearanceStyle(val label: String) {
     Original("Original"),
     Dark("Escuro"),
     Light("Claro"),
-    Tinted("Colorido"),
-}
-
-/** Modo de seleção de cor quando o estilo Colorido está ativo. */
-enum class TintColorMode(val label: String) {
-    MaterialYou("Material You"),
-    Manual("Manual"),
-    Eyedropper("Conta-gotas"),
 }
 
 /** Acabamento de material dos ícones e widgets. */
@@ -249,7 +241,7 @@ data class Settings(
     val gridMargin: Int = 14,
     /** Espaço em volta de cada widget (dp). */
     val widgetGap: Int = 6,
-    val iconSizeDp: Int = 54,
+    val iconSizeDp: Int = 58,
     val showLabels: Boolean = true,
     // Páginas
     val pageTransition: PageTransition = PageTransition.Default,
@@ -446,15 +438,11 @@ data class Settings(
     val focusStart: Int = 22 * 60,
     val focusEnd: Int = 7 * 60,
     val focusDays: Int = 0b1111111, // bit 0 = domingo
-    // Personalizar (v12 — estilo iOS + Material You livre)
+    // Personalizar (v12.1 — limpo e rápido: Original, Escuro, Claro + Vidro / Sistema)
     val appearanceStyle: AppearanceStyle = AppearanceStyle.Original,
-    val tintColorMode: TintColorMode = TintColorMode.MaterialYou,
-    val tintHue: Float = 215f,
-    val tintSaturation: Float = 0.65f,
-    val tintCustomArgb: Long = 0L,
     val materialFinish: MaterialFinish = MaterialFinish.System,
 ) {
-    fun iconKey() = listOf(iconPack, originalIcons, iconShape, themedIcons, themeColors, glassIcons, glassIconTone, glassIconColor, glassIconOpacity, appearanceStyle, tintColorMode, tintHue.toInt(), (tintSaturation * 100).toInt(), tintCustomArgb, materialFinish)
+    fun iconKey() = listOf(iconPack, originalIcons, iconShape, themedIcons, themeColors, glassIcons, glassIconTone, glassIconColor, glassIconOpacity, appearanceStyle, materialFinish)
     fun gesture(g: Gesture): String = gestures[g.name] ?: g.default
 
     /** É "noite" agora, para o tom automático do vidro? */

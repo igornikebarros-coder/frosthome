@@ -179,11 +179,9 @@ fun AppTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = dim },
     ) {
-        Box(if (compact) Modifier.padding(start = 7.dp, end = 7.dp, top = 9.dp, bottom = 3.dp) else Modifier.padding(top = 7.dp, end = 4.dp, start = 4.dp)) {
-            val liveTint = LocalLivePersonalizeColor.current
+        Box(if (compact) Modifier.padding(start = 5.dp, end = 5.dp, top = 5.dp, bottom = 2.dp) else Modifier.padding(top = 4.dp, end = 2.dp, start = 2.dp)) {
             Image(
                 app.icon, contentDescription = app.label,
-                colorFilter = liveTint?.let { androidx.compose.ui.graphics.ColorFilter.tint(it.copy(alpha = 0.45f), androidx.compose.ui.graphics.BlendMode.SrcAtop) },
                 modifier = Modifier.size(iconSize).then(frameModifier()).graphicsLayer {
                     val t = shake.value
                     if (t > 0f) {

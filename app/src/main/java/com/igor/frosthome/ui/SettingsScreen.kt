@@ -251,7 +251,7 @@ fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> U
                         group("Personalizar ao vivo") {
                             ActionRow(
                                 Icons.Filled.Settings,
-                                "Editar tema (estilo iOS · Vidro e Material You)",
+                                "Editar tema (estilo iOS · Vidro e Modos)",
                                 onClick = onOpenPersonalize,
                             )
                         }

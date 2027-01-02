@@ -221,7 +221,7 @@ class IconPack(context: Context, val packageName: String) {
 
 /** Desenha o ícone final de cada app conforme os ajustes. */
 class IconRenderer(private val context: Context, settings: Settings) {
-    private val size = (context.resources.displayMetrics.density * 72).toInt()
+    private val size = (context.resources.displayMetrics.density * 88).toInt().coerceIn(144, 288)
     private val shape = settings.iconShape
     private val themed = settings.themedIcons
     private val pack: IconPack? = settings.iconPack.takeIf { it.isNotEmpty() }
@@ -244,41 +244,24 @@ class IconRenderer(private val context: Context, settings: Settings) {
 
     class Result(val image: ImageBitmap, val color: Int)
 
-    // ---------- ícones de vidro & Personalizar (v12) ----------
+    // ---------- ícones de vidro & Personalizar (v12.1) ----------
     private val appStyle = settings.appearanceStyle
     private val matFinish = settings.materialFinish
-    private val personalizeTint: Int = resolveAppearanceTint(context, settings)
 
-    private val glassMode: GlassIcons = when {
-        matFinish == MaterialFinish.Glass -> when (appStyle) {
-            AppearanceStyle.Original, AppearanceStyle.Dark -> GlassIcons.Glass
-            AppearanceStyle.Light -> GlassIcons.Clear
-            AppearanceStyle.Tinted -> GlassIcons.Tinted
-        }
-        else -> GlassIcons.Off
+    private val glassMode: GlassIcons = if (matFinish == MaterialFinish.Glass) GlassIcons.Glass else GlassIcons.Off
+    private val glassDark: Boolean = when (appStyle) {
+        AppearanceStyle.Dark -> true
+        AppearanceStyle.Light -> false
+        AppearanceStyle.Original -> (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
     }
-    private val glassDark: Boolean = when {
-        appStyle == AppearanceStyle.Dark -> true
-        appStyle == AppearanceStyle.Light -> false
-        appStyle == AppearanceStyle.Tinted -> ColorUtils.calculateLuminance(personalizeTint) < 0.45
-        else -> when (settings.glassIconTone) {
-            IconTone.Auto -> (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                android.content.res.Configuration.UI_MODE_NIGHT_YES
-            IconTone.Light -> false
-            IconTone.Dark -> true
-        }
-    }
-    private val glassTint: Int = if (appStyle == AppearanceStyle.Tinted) personalizeTint
-        else if (settings.glassIconColor == 0L && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getColor(android.R.color.system_accent1_400)
-        else if (settings.glassIconColor == 0L || settings.glassIconColor == 1L) 0xFF5B8CFF.toInt()
-        else settings.glassIconColor.toInt()
-    private val glassOpacity = settings.glassIconOpacity / 100f
-    /** No modo "cores do app": mantém as cores originais do app em vidro; no modo Escuro usa fundo de vidro escuro. */
+    private val glassTint: Int = 0xFF5B8CFF.toInt()
+    private val glassOpacity = (settings.glassIconOpacity / 100f).coerceIn(0.45f, 0.92f)
     private val keepOriginal = (appStyle == AppearanceStyle.Original && matFinish == MaterialFinish.Glass)
-    private val chosenTint: Int? = when {
-        appStyle == AppearanceStyle.Dark -> 0xFF141824.toInt()
-        appStyle == AppearanceStyle.Tinted -> personalizeTint
-        else -> null
+    private val chosenTint: Int? = when (appStyle) {
+        AppearanceStyle.Dark -> 0xFF181C26.toInt()
+        AppearanceStyle.Light -> 0xFFF5F8FD.toInt()
+        AppearanceStyle.Original -> null
     }
 
     private fun glassTintFor(st: Settings): Int =
@@ -308,7 +291,7 @@ class IconRenderer(private val context: Context, settings: Settings) {
             val bg = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             adaptive.background.mutate().let { it.bounds = layerBounds(); it.draw(Canvas(bg)) }
             // Clareia/escurece um pouco o fundo para parecer vidro, e deixa translúcido
-            val shade = if (glassDark) 0x33000000 else 0x33FFFFFF
+            val shade = if (glassDark) 0x1A000000 else 0x1EFFFFFF
             Canvas(bg).drawColor(shade, PorterDuff.Mode.SRC_ATOP)
             p.alpha = (bgAlpha * 255).toInt()
             c.drawBitmap(bg, 0f, 0f, p)
@@ -332,7 +315,7 @@ class IconRenderer(private val context: Context, settings: Settings) {
             adaptive?.foreground != null -> adaptive.foreground.mutate().let { it.bounds = layerBounds(); it.draw(fc) }
             else -> {
                 val src = packIcon ?: d
-                val gs = (s * 0.72f).toInt()
+                val gs = (s * 0.80f).toInt()
                 val off = (s - gs) / 2f
                 fc.drawBitmap(src.toBitmap(gs, gs), off, off, null)
             }
@@ -484,7 +467,7 @@ class IconRenderer(private val context: Context, settings: Settings) {
             }
             else -> {
                 val src = packIcon ?: d
-                val gs = (s * 0.68f).toInt()
+                val gs = (s * 0.78f).toInt()
                 val off = (s - gs) / 2f
                 c.drawBitmap(src.toBitmap(gs, gs), off, off, p)
             }
@@ -494,63 +477,6 @@ class IconRenderer(private val context: Context, settings: Settings) {
         p.style = Paint.Style.STROKE
         p.strokeWidth = s * 0.025f
         p.color = if (dark) withAlpha(Color.WHITE, 0.14f) else withAlpha(Color.BLACK, 0.08f)
-        c.drawPath(path, p)
-        return out
-    }
-
-    /** Ícone sólido tingido (Colorido / Material You — acabamento Sistema). */
-    private fun solidTintedIcon(packIcon: Drawable?, d: Drawable, tint: Int): Bitmap {
-        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val c = Canvas(out)
-        val s = size.toFloat()
-        val path = shapePath(if (shape == IconShape.System) IconShape.Squircle else shape)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-
-        val darkTile = ColorUtils.blendARGB(tint, 0xFF12151E.toInt(), 0.72f)
-        val bgTop = ColorUtils.blendARGB(darkTile, tint, 0.18f)
-        p.shader = android.graphics.LinearGradient(0f, 0f, 0f, s, bgTop, darkTile, android.graphics.Shader.TileMode.CLAMP)
-        c.drawPath(path, p)
-        p.shader = null
-
-        val fgColor = ColorUtils.blendARGB(tint, Color.WHITE, 0.42f)
-        c.save()
-        c.clipPath(path)
-        val adaptive = d as? AdaptiveIconDrawable
-        val mono = if (packIcon == null && adaptive != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) adaptive.monochrome else null
-        when {
-            mono != null -> mono.mutate().let {
-                it.colorFilter = PorterDuffColorFilter(fgColor, PorterDuff.Mode.SRC_IN)
-                it.bounds = layerBounds()
-                it.draw(c)
-            }
-            packIcon == null && adaptive?.foreground != null -> {
-                val tmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-                adaptive.foreground.mutate().let { it.bounds = layerBounds(); it.draw(Canvas(tmp)) }
-                val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                    colorFilter = PorterDuffColorFilter(fgColor, PorterDuff.Mode.SRC_ATOP)
-                }
-                // Converte para luminância e tinge na cor escolhida
-                val lum = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-                Canvas(lum).drawBitmap(tmp, 0f, 0f, glyphPaint())
-                c.drawBitmap(lum, 0f, 0f, tintPaint)
-            }
-            else -> {
-                val src = packIcon ?: d
-                val gs = (s * 0.64f).toInt()
-                val off = (s - gs) / 2f
-                val lum = Bitmap.createBitmap(gs, gs, Bitmap.Config.ARGB_8888)
-                Canvas(lum).drawBitmap(src.toBitmap(gs, gs), 0f, 0f, glyphPaint())
-                val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                    colorFilter = PorterDuffColorFilter(fgColor, PorterDuff.Mode.SRC_ATOP)
-                }
-                c.drawBitmap(lum, off, off, tintPaint)
-            }
-        }
-        c.restore()
-
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = s * 0.03f
-        p.color = withAlpha(fgColor, 0.35f)
         c.drawPath(path, p)
         return out
     }
@@ -565,7 +491,6 @@ class IconRenderer(private val context: Context, settings: Settings) {
                 glassMode != GlassIcons.Off -> glassIcon(packIcon, systemIcon)
                 appStyle == AppearanceStyle.Dark -> solidToneIcon(packIcon, systemIcon, dark = true)
                 appStyle == AppearanceStyle.Light -> solidToneIcon(packIcon, systemIcon, dark = false)
-                appStyle == AppearanceStyle.Tinted -> solidTintedIcon(packIcon, systemIcon, personalizeTint)
                 else -> null
             }
             ?: packIcon?.toBitmap(size, size)
@@ -664,7 +589,7 @@ class IconRenderer(private val context: Context, settings: Settings) {
     }
 
     private fun layerBounds(): Rect {
-        val inset = size / 4
+        val inset = (size * 0.19f).toInt()
         return Rect(-inset, -inset, size + inset, size + inset)
     }
 
@@ -790,31 +715,4 @@ internal fun squareIcon(d: Drawable, size: Int, fallbackBg: () -> Int): Bitmap {
         }
     }
     return out
-}
-
-
-/** Resolve a cor efetiva do modo Colorido (Material You do sistema/papel de parede, paleta extra, manual ou conta-gotas). */
-fun resolveAppearanceTint(context: Context, settings: Settings): Int {
-    if (settings.tintCustomArgb != 0L) return settings.tintCustomArgb.toInt()
-    if (settings.tintColorMode == TintColorMode.MaterialYou) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            val wc = runCatching {
-                android.app.WallpaperManager.getInstance(context)
-                    .getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM)
-            }.getOrNull()
-            wc?.primaryColor?.toArgb()?.let { return it }
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            return runCatching { context.getColor(android.R.color.system_accent1_400) }.getOrDefault(0xFF4C8DFF.toInt())
-        }
-    }
-    return hsvTintArgb(settings.tintHue, settings.tintSaturation)
-}
-
-/** Converte matiz (0..360) e saturação (0 = branco puro, 1 = cor pura) em ARGB. */
-fun hsvTintArgb(hue: Float, saturation: Float): Int {
-    val h = ((hue % 360f) + 360f) % 360f
-    val s = saturation.coerceIn(0f, 1f)
-    val v = (1f - 0.08f * s).coerceIn(0.85f, 1f)
-    return Color.HSVToColor(floatArrayOf(h, s, v))
 }

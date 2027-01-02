@@ -230,8 +230,6 @@ fun LauncherRoot(
     var query by remember { mutableStateOf("") }
     var resizingId by remember { mutableStateOf<String?>(null) }
     var resizeBackup by remember { mutableStateOf<HomeItem?>(null) }
-    var livePersonalizeColor by remember { mutableStateOf<Color?>(null) }
-    var eyedropperActive by remember { mutableStateOf(false) }
     fun startResize(id: String) {
         resizeBackup = state.home.firstOrNull { it.id == id }
         resizingId = id
@@ -1130,17 +1128,14 @@ fun LauncherRoot(
                         val backBlur = if (settings.returnAnimation == ReturnAnimation.Blur) (1f - e) * 14f else 0f
                         // Com uma folha ou popup aberto, a tela inicial desfoca por trás para o texto ficar legível
                         val overlayBlur = (if (sheet == Sheet.HomeMenu) 0f else overlayLevel.value) * 28.dp.toPx()
-                        if (p < 0.999f || backBlur > 0.01f || overlayBlur > 0.01f) {
-                            blurBy(max(max(max(p * drawerBlurPx, openBlur.value * openBlurPx), backBlur), overlayBlur))
-                        } else {
-                            renderEffect = null
-                        }
+                        // Fluidez 120fps na gaveta: evita BlurEffect quadro a quadro durante o deslize da gaveta
+                        val targetBlur = if (p > 0.001f) 0f else max(max(openBlur.value * openBlurPx, backBlur), overlayBlur)
+                        if (targetBlur > 0.5f) blurBy(targetBlur) else renderEffect = null
                     }
             ) {
                 // Sem foco (ex.: tirando print, painel de notificações): animações dos widgets pausadas
                 androidx.compose.runtime.CompositionLocalProvider(
                     LocalWidgetMotion provides (androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused && !eco),
-                    LocalLivePersonalizeColor provides livePersonalizeColor,
                 ) {
                 HomeScreen(
                     state = state,
@@ -1249,7 +1244,7 @@ fun LauncherRoot(
                     val drawerPopupBlur = if (popup != null) 28.dp.toPx() * p else 0f
                     val drawerFolderBlur = if (folderSnapshot == null) folderLevel.value * folderBlurPx * p else 0f
                     val dBlur = max(drawerPopupBlur, drawerFolderBlur)
-                    if (dBlur > 0.5f) blurBy(dBlur) else renderEffect = null
+                    if (p > 0.99f && dBlur > 0.5f) blurBy(dBlur) else renderEffect = null
                 }
         ) {
             // Deitado: mais colunas na gaveta (a tela fica larga)
@@ -1418,52 +1413,24 @@ fun LauncherRoot(
         }
 
         // ---------- Folha "Personalizar" estilo iOS (prévia ao vivo sem borrar a tela inicial) ----------
-        BackHandler(sheet == Sheet.Personalize) {
-            if (eyedropperActive) { eyedropperActive = false; livePersonalizeColor = null }
-            else { livePersonalizeColor = null; sheet = null }
-        }
-        if (sheet == Sheet.Personalize && !eyedropperActive) {
+        BackHandler(sheet == Sheet.Personalize) { sheet = null }
+        if (sheet == Sheet.Personalize) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                        livePersonalizeColor = null
-                        sheet = null
-                    }
-            )
-        }
-        if (sheet == Sheet.Personalize && eyedropperActive) {
-            EyedropperLoupeOverlay(
-                initialColor = livePersonalizeColor ?: Color(com.igor.frosthome.data.resolveAppearanceTint(context, s)),
-                onLiveSample = { livePersonalizeColor = it },
-                onCommitColor = { argb, h, sat ->
-                    livePersonalizeColor = null
-                    vm.updateSettings {
-                        it.copy(
-                            appearanceStyle = com.igor.frosthome.data.AppearanceStyle.Tinted,
-                            tintColorMode = com.igor.frosthome.data.TintColorMode.Eyedropper,
-                            tintHue = h,
-                            tintSaturation = sat,
-                            tintCustomArgb = argb.toLong() and 0xFFFFFFFFL,
-                        )
-                    }
-                },
-                onCancel = { eyedropperActive = false; livePersonalizeColor = null },
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { sheet = null }
             )
         }
         AnimatedVisibility(
             visible = sheet == Sheet.Personalize,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 480f)) { it } + fadeIn(tween(160)),
+            enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 520f)) { it } + fadeIn(tween(150)),
             exit = slideOutVertically(spring(stiffness = 900f)) { it } + fadeOut(tween(120)),
         ) {
             PersonalizeBottomSheet(
                 settings = s,
                 vm = vm,
-                eyedropperActive = eyedropperActive,
-                onEyedropperChange = { eyedropperActive = it },
-                onLiveColorChange = { livePersonalizeColor = it },
-                onClose = { eyedropperActive = false; livePersonalizeColor = null; sheet = null },
+                onClose = { sheet = null },
             )
         }
 
