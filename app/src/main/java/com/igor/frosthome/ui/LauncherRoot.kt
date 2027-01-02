@@ -168,6 +168,10 @@ private sealed interface Sheet {
     data class TabEditor(val tab: DrawerTab?) : Sheet
     data class IconEditor(val appKey: String) : Sheet
     data class FocusPrompt(val appKey: String, val bounds: Rect) : Sheet
+    /** Folha estilo iOS "Personalizar" (vidro/sistema, cores, Material You, conta-gotas). */
+    data object Personalize : Sheet
+    /** Editor de pilha de widgets (reordenar, adicionar, remover). */
+    data class StackEditor(val stackId: String) : Sheet
 }
 
 /** Card pequeno colado ao ícone/widget. */
@@ -225,6 +229,19 @@ fun LauncherRoot(
     var selection by remember { mutableStateOf<Set<String>?>(null) }
     var query by remember { mutableStateOf("") }
     var resizingId by remember { mutableStateOf<String?>(null) }
+    var resizeBackup by remember { mutableStateOf<HomeItem?>(null) }
+    var livePersonalizeColor by remember { mutableStateOf<Color?>(null) }
+    var eyedropperActive by remember { mutableStateOf(false) }
+    fun startResize(id: String) {
+        resizeBackup = state.home.firstOrNull { it.id == id }
+        resizingId = id
+    }
+    fun cancelResize() {
+        val b = resizeBackup
+        if (b != null) vm.setHomeBounds(b.id, b.x, b.y, b.w, b.h, persist = true)
+        resizeBackup = null
+        resizingId = null
+    }
     var showSettings by remember { mutableStateOf(false) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
     var ripple by remember { mutableStateOf<Ripple?>(null) }
@@ -916,7 +933,7 @@ fun LauncherRoot(
 
     // Desfoque do sistema (só no Vidro fosco)
     val overlayLevel = animateFloatAsState(
-        if ((sheet != null && sheet != Sheet.Grid) || popup != null || (openFolder != null && folderDragFrom == null) || newFolder != null || spotlight) 1f else 0f,
+        if ((sheet != null && sheet != Sheet.Grid && sheet != Sheet.Personalize) || popup != null || (openFolder != null && folderDragFrom == null) || newFolder != null || spotlight) 1f else 0f,
         animationSpec = tween(280), label = "overlay",
     )
     // Desfoque dos apps (Android 12+): atrás da gaveta e atrás de uma pasta aberta
@@ -950,7 +967,7 @@ fun LauncherRoot(
     }
 
     BackHandler(enabled = drawerOpen) { if (selection != null) selection = null else drawer.close() }
-    BackHandler(enabled = resizingId != null) { resizingId = null }
+    BackHandler(enabled = resizingId != null) { cancelResize() }
 
     Box(
         Modifier
@@ -1121,7 +1138,10 @@ fun LauncherRoot(
                     }
             ) {
                 // Sem foco (ex.: tirando print, painel de notificações): animações dos widgets pausadas
-                androidx.compose.runtime.CompositionLocalProvider(LocalWidgetMotion provides (androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused && !eco)) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalWidgetMotion provides (androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused && !eco),
+                    LocalLivePersonalizeColor provides livePersonalizeColor,
+                ) {
                 HomeScreen(
                     state = state,
                     env = env,
@@ -1133,7 +1153,8 @@ fun LauncherRoot(
                     todayOffset = todayOffset,
                     ownBackdrop = ownBackdrop,
                     resizingId = resizingId,
-                    onDoneResize = { resizingId = null; vm.commit() },
+                    onDoneResize = { resizeBackup = null; resizingId = null; vm.commit() },
+                    onCancelResize = { cancelResize() },
                     onOpen = ::open,
                     onItemMenu = { id, inDock, b -> popup = Popup.Item(id, if (inDock) Where.Dock else Where.Home, b) },
                     onWidgetMenu = { item, b -> popup = Popup.Widget(item, b) },
@@ -1364,24 +1385,114 @@ fun LauncherRoot(
             exit = slideOutVertically(spring(stiffness = 900f)) { it } + fadeOut(tween(120)),
         ) {
             Column(
-                Modifier
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 10.dp, vertical = 12.dp)
-                    .glass(RoundedCornerShape(28.dp), strength = 1.4f)
-                    .glassTint(Color(0x9A101828))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                    .padding(vertical = 12.dp)
+                    .padding(horizontal = 10.dp, vertical = 12.dp),
             ) {
-                HomeMenuGrid(homeActions)
+                // Botão pílula "Editar tema" (estilo iOS — abre a folha Personalizar com prévia ao vivo)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .padding(bottom = 10.dp)
+                        .clip(RoundedCornerShape(50))
+                        .glass(RoundedCornerShape(50), strength = 1.3f)
+                        .glassTint(Color(0xAA141A28))
+                        .clickable { sheet = Sheet.Personalize }
+                        .padding(horizontal = 22.dp, vertical = 10.dp),
+                ) {
+                    Text("Editar tema", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .glass(RoundedCornerShape(28.dp), strength = 1.4f)
+                        .glassTint(Color(0x9A101828))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                        .padding(vertical = 12.dp)
+                ) {
+                    HomeMenuGrid(homeActions)
+                }
             }
+        }
+
+        // ---------- Folha "Personalizar" estilo iOS (prévia ao vivo sem borrar a tela inicial) ----------
+        BackHandler(sheet == Sheet.Personalize) {
+            if (eyedropperActive) { eyedropperActive = false; livePersonalizeColor = null }
+            else { livePersonalizeColor = null; sheet = null }
+        }
+        if (sheet == Sheet.Personalize && !eyedropperActive) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        livePersonalizeColor = null
+                        sheet = null
+                    }
+            )
+        }
+        if (sheet == Sheet.Personalize && eyedropperActive) {
+            EyedropperLoupeOverlay(
+                initialColor = livePersonalizeColor ?: Color(com.igor.frosthome.data.resolveAppearanceTint(context, s)),
+                onLiveSample = { livePersonalizeColor = it },
+                onCommitColor = { argb, h, sat ->
+                    livePersonalizeColor = null
+                    vm.updateSettings {
+                        it.copy(
+                            appearanceStyle = com.igor.frosthome.data.AppearanceStyle.Tinted,
+                            tintColorMode = com.igor.frosthome.data.TintColorMode.Eyedropper,
+                            tintHue = h,
+                            tintSaturation = sat,
+                            tintCustomArgb = argb.toLong() and 0xFFFFFFFFL,
+                        )
+                    }
+                },
+                onCancel = { eyedropperActive = false; livePersonalizeColor = null },
+            )
+        }
+        AnimatedVisibility(
+            visible = sheet == Sheet.Personalize,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 480f)) { it } + fadeIn(tween(160)),
+            exit = slideOutVertically(spring(stiffness = 900f)) { it } + fadeOut(tween(120)),
+        ) {
+            PersonalizeBottomSheet(
+                settings = s,
+                vm = vm,
+                eyedropperActive = eyedropperActive,
+                onEyedropperChange = { eyedropperActive = it },
+                onLiveColorChange = { livePersonalizeColor = it },
+                onClose = { eyedropperActive = false; livePersonalizeColor = null; sheet = null },
+            )
         }
 
         // ---------- Painéis inferiores ----------
         val shownSheet = retain(sheet)
-        GlassSheet(visible = sheet != null && sheet != Sheet.HomeMenu, onDismiss = { sheet = null }) {
+        GlassSheet(visible = sheet != null && sheet != Sheet.HomeMenu && sheet != Sheet.Personalize, onDismiss = { sheet = null }) {
             when (val sh = shownSheet) {
-                Sheet.HomeMenu -> Unit
+                Sheet.HomeMenu, Sheet.Personalize -> Unit
+                is Sheet.StackEditor -> {
+                    val sIds = state.stacks[sh.stackId].orEmpty()
+                    if (sIds.isEmpty()) {
+                        LaunchedEffect(Unit) { sheet = null }
+                    } else {
+                        StackEditorSheetContent(
+                            stackId = sh.stackId,
+                            ids = sIds,
+                            widgets = widgets,
+                            onMove = { from, to -> vm.reorderStack(sh.stackId, from, to) },
+                            onRemove = { wid ->
+                                vm.checkpoint("Widget removido").forEach { widgets.delete(it) }
+                                vm.deleteHostLater(wid)
+                                vm.removeFromStack(sh.stackId, wid)
+                                if (sIds.size <= 2) sheet = null
+                            },
+                            onAddAnother = { sheet = Sheet.Widgets(stackTarget = Ids.stack(sh.stackId)) },
+                            onDone = { sheet = null },
+                        )
+                    }
+                }
                 Sheet.Grid -> GridSheetContent(s, vm)
                 is Sheet.PairWith -> {
                     val first = state.apps[sh.first]
@@ -1498,7 +1609,7 @@ fun LauncherRoot(
                     pp, state, vm,
                     onPair = { key -> popup = null; sheet = Sheet.PairWith(key) },
                     onIconGesture = { key -> popup = null; sheet = Sheet.IconGesture(key) },
-                    onResize = { rid -> popup = null; resizingId = rid },
+                    onResize = { rid -> popup = null; startResize(rid) },
                     onClose = { popup = null },
                     onOpenFolder = { showFolder(it, null, delayMs = 170) }, // espera o card fechar antes da "foto"
                     onNewFolder = { newFolder = it },
@@ -1545,7 +1656,7 @@ fun LauncherRoot(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
-                    PopupRow(Icons.Filled.Edit, "Redimensionar") { resizingId = item.id; popup = null }
+                    PopupRow(Icons.Filled.Edit, "Redimensionar") { startResize(item.id); popup = null }
                     if (wid >= 0 && widgets.canReconfigure(wid)) {
                         PopupRow(Icons.Filled.Settings, "Configurar") { popup = null; onReconfigureWidget(wid) }
                     }
@@ -1566,6 +1677,10 @@ fun LauncherRoot(
                         PopupRow(Icons.Filled.Add, "Empilhar outro widget") { popup = null; sheet = Sheet.Widgets(stackTarget = item.id) }
                     }
                     if (stackId != null) {
+                        PopupRow(Icons.Filled.Menu, "Editar pilha") {
+                            popup = null
+                            sheet = Sheet.StackEditor(stackId)
+                        }
                         if (wid != -1) PopupRow(Icons.Filled.Close, "Remover este widget", danger = true) {
                             popup = null
                             vm.checkpoint("Widget removido").forEach { widgets.delete(it) }
@@ -1586,6 +1701,32 @@ fun LauncherRoot(
                     }
                 }
                 null -> Unit
+            }
+        }
+
+        // Botão pílula "Editar tema" no rodapé ao segurar um ícone de app (vídeo 2)
+        AnimatedVisibility(
+            visible = popup is Popup.Item,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 26.dp),
+            enter = fadeIn(tween(150)) + slideInVertically(tween(180)) { it / 2 },
+            exit = fadeOut(tween(120)) + slideOutVertically(tween(140)) { it / 2 },
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .glass(RoundedCornerShape(50), strength = 1.35f)
+                    .glassTint(Color(0xB8141A28))
+                    .clickable {
+                        popup = null
+                        sheet = Sheet.Personalize
+                    }
+                    .padding(horizontal = 24.dp, vertical = 11.dp),
+            ) {
+                Text("Editar tema", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -1794,7 +1935,7 @@ fun LauncherRoot(
             enter = slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 600f)) { it / 4 } + fadeIn(tween(200)),
             exit = slideOutHorizontally(tween(200)) { it / 4 } + fadeOut(tween(160)),
         ) {
-            SettingsScreen(state, vm, onClose = { showSettings = false })
+            SettingsScreen(state, vm, onClose = { showSettings = false }, onOpenPersonalize = { showSettings = false; sheet = Sheet.Personalize })
         }
     }
 }

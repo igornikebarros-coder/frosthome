@@ -466,6 +466,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Reordena os widgets dentro de uma pilha. */
+    fun reorderStack(stackId: String, fromIndex: Int, toIndex: Int) = mutate { s ->
+        val list = s.stacks[stackId]?.toMutableList() ?: return@mutate s
+        if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) return@mutate s
+        val moved = list.removeAt(fromIndex)
+        list.add(toIndex, moved)
+        s.copy(stacks = s.stacks + (stackId to list))
+    }
+
     /** Remove a pilha inteira; devolve os widgets para a launcher apagar do sistema. */
     fun deleteStack(stackId: String): List<Int> {
         val ids = _state.value.stacks[stackId].orEmpty()

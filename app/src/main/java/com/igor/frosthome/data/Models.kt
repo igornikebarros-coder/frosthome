@@ -82,6 +82,27 @@ enum class GlassIcons(val label: String) {
 }
 enum class IconTone(val label: String) { Auto("Seguir o sistema"), Light("Claro"), Dark("Escuro") }
 
+/** Estilo visual da folha Personalizar (estilo iOS: ícones e widgets). */
+enum class AppearanceStyle(val label: String) {
+    Original("Original"),
+    Dark("Escuro"),
+    Light("Claro"),
+    Tinted("Colorido"),
+}
+
+/** Modo de seleção de cor quando o estilo Colorido está ativo. */
+enum class TintColorMode(val label: String) {
+    MaterialYou("Material You"),
+    Manual("Manual"),
+    Eyedropper("Conta-gotas"),
+}
+
+/** Acabamento de material dos ícones e widgets. */
+enum class MaterialFinish(val label: String) {
+    Glass("Vidro"),
+    System("Sistema"),
+}
+
 enum class PageTransition(val label: String) {
     Default("Padrão"), Cube("Cubo"), Carousel("Carrossel"), Depth("Profundidade"), Zoom("Zoom"), Flip("Virar"),
     Stack("Pilha"), Rotate("Rotação"), Accordion("Sanfona"), Tablet("Tablet"), Cards("Cartas"), Book("Folha de livro"),
@@ -425,8 +446,15 @@ data class Settings(
     val focusStart: Int = 22 * 60,
     val focusEnd: Int = 7 * 60,
     val focusDays: Int = 0b1111111, // bit 0 = domingo
+    // Personalizar (v12 — estilo iOS + Material You livre)
+    val appearanceStyle: AppearanceStyle = AppearanceStyle.Original,
+    val tintColorMode: TintColorMode = TintColorMode.MaterialYou,
+    val tintHue: Float = 215f,
+    val tintSaturation: Float = 0.65f,
+    val tintCustomArgb: Long = 0L,
+    val materialFinish: MaterialFinish = MaterialFinish.System,
 ) {
-    fun iconKey() = listOf(iconPack, originalIcons, iconShape, themedIcons, themeColors, glassIcons, glassIconTone, glassIconColor, glassIconOpacity)
+    fun iconKey() = listOf(iconPack, originalIcons, iconShape, themedIcons, themeColors, glassIcons, glassIconTone, glassIconColor, glassIconOpacity, appearanceStyle, tintColorMode, tintHue.toInt(), (tintSaturation * 100).toInt(), tintCustomArgb, materialFinish)
     fun gesture(g: Gesture): String = gestures[g.name] ?: g.default
 
     /** É "noite" agora, para o tom automático do vidro? */

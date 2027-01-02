@@ -202,7 +202,7 @@ private enum class Page(val title: String) {
 
 /** Ajustes em tela cheia, Material 3 sólido, organizados por categoria. */
 @Composable
-fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> Unit) {
+fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> Unit, onOpenPersonalize: () -> Unit = {}) {
     var page by remember { mutableStateOf(Page.Hub) }
     // Posição da rolagem de cada página: ao voltar, a página continua onde você estava
     val pageLists = remember { mutableMapOf<Page, androidx.compose.foundation.lazy.LazyListState>() }
@@ -247,7 +247,16 @@ fun SettingsScreen(state: LauncherState, vm: LauncherViewModel, onClose: () -> U
                 when (p) {
                     // Entrar numa página pelo início começa do topo; voltar dela mantém o Início onde estava
                     Page.Hub -> HubPage(state, vm, onBack = onClose, onOpen = { pg, g -> highlight = g; pageLists.remove(pg); page = pg })
-                    Page.Appearance -> SubPage(p.title, back, hl) { appearance(state, vm) }
+                    Page.Appearance -> SubPage(p.title, back, hl) {
+                        group("Personalizar ao vivo") {
+                            ActionRow(
+                                Icons.Filled.Settings,
+                                "Editar tema (estilo iOS · Vidro e Material You)",
+                                onClick = onOpenPersonalize,
+                            )
+                        }
+                        appearance(state, vm)
+                    }
                     Page.Themes -> SubPage(p.title, back, hl) { themes(state, vm) }
                     Page.Wallpaper -> SubPage(p.title, back, hl) { wallpaper(state, vm) }
                     Page.Widgets -> SubPage(p.title, back, hl) { widgetsPage(state, vm) }

@@ -317,6 +317,12 @@ class Store(context: Context) {
         put("glassIconTone", st.glassIconTone.name)
         put("glassIconColor", st.glassIconColor)
         put("glassIconOpacity", st.glassIconOpacity)
+        put("appearanceStyle", st.appearanceStyle.name)
+        put("tintColorMode", st.tintColorMode.name)
+        put("tintHue", st.tintHue.toDouble())
+        put("tintSaturation", st.tintSaturation.toDouble())
+        put("tintCustomArgb", st.tintCustomArgb)
+        put("materialFinish", st.materialFinish.name)
         put("iconGestures", JSONObject(st.iconGestures as Map<*, *>))
         put("drawerBlur", st.drawerBlur)
         put("folderBlur", st.folderBlur)
@@ -593,6 +599,12 @@ class Store(context: Context) {
             glassIconTone = enumOr(o.optString("glassIconTone"), d.glassIconTone),
             glassIconColor = o.optLong("glassIconColor", d.glassIconColor),
             glassIconOpacity = o.optInt("glassIconOpacity", d.glassIconOpacity),
+            appearanceStyle = enumOr(o.optString("appearanceStyle"), d.appearanceStyle),
+            tintColorMode = enumOr(o.optString("tintColorMode"), d.tintColorMode),
+            tintHue = o.optDouble("tintHue", d.tintHue.toDouble()).toFloat().coerceIn(0f, 360f),
+            tintSaturation = o.optDouble("tintSaturation", d.tintSaturation.toDouble()).toFloat().coerceIn(0f, 1f),
+            tintCustomArgb = o.optLong("tintCustomArgb", d.tintCustomArgb),
+            materialFinish = enumOr(o.optString("materialFinish"), d.materialFinish),
             iconGestures = o.optJSONObject("iconGestures")?.let { g -> g.keys().asSequence().associateWith { g.optString(it) } } ?: d.iconGestures,
             dockShape = enumOr(o.optString("dockShape"), d.dockShape),
             dockMaxIcons = o.optInt("dockMaxIcons", d.dockMaxIcons),

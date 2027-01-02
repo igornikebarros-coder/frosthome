@@ -76,9 +76,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.zIndex
+import com.igor.frosthome.data.AppearanceStyle
+import com.igor.frosthome.data.MaterialFinish
+import com.igor.frosthome.data.resolveAppearanceTint
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -135,6 +146,7 @@ fun HomeScreen(
     ownBackdrop: Boolean,
     resizingId: String?,
     onDoneResize: () -> Unit,
+    onCancelResize: () -> Unit = onDoneResize,
     onOpen: (String, Rect) -> Unit,
     onItemMenu: (id: String, inDock: Boolean, bounds: Rect) -> Unit,
     onWidgetMenu: (HomeItem, Rect) -> Unit,
@@ -246,7 +258,24 @@ fun HomeScreen(
     if (needTilt && !eco) TiltEffect { tx, ty -> Tilt3D.value.value = Offset(tx, ty) }
     else LaunchedEffect(Unit) { Tilt3D.value.value = Offset.Zero }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    // Modo foco de redimensionamento (vídeo 1): escurece suavemente o fundo destacando só o widget ativo
+    val focusAlpha by animateFloatAsState(
+        targetValue = if (resizingId != null) 0.62f else 0f,
+        animationSpec = tween(200),
+        label = "focusResizeAlpha",
+    )
+    val resizingItem = remember(resizingId, state.home) { resizingId?.let { rid -> state.home.firstOrNull { it.id == rid } } }
+    var liveResizeLabel by remember(resizingId) { mutableStateOf<String?>(null) }
+
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
+        // Faixa da barra de status (acompanha o escurecimento do modo foco sem emenda)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(if (focusAlpha > 0f) Color.Black.copy(alpha = focusAlpha) else Color.Transparent)
+                .statusBarsPadding()
+        )
         Box(
             Modifier
                 .weight(1f)
@@ -420,33 +449,102 @@ fun HomeScreen(
                             drag = drag,
                             pressedId = pressedId,
                             resizingId = resizingId,
+                            focusAlpha = focusAlpha,
+                            onLiveResizeLabel = { liveResizeLabel = it },
                         )
                     }
                 }
             }
-            // Concluir redimensionamento
-            androidx.compose.animation.AnimatedVisibility(
-                resizingId != null,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
-                enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut(),
-            ) {
-                TextButton(onClick = onDoneResize, modifier = Modifier.glass(RoundedCornerShape(50))) {
-                    Text("Concluir", color = Color.White)
+        }
+
+        // Pontinhos e Dock também escurecem suavemente no modo foco (e não disparam toques)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .drawWithContent {
+                    drawContent()
+                    if (focusAlpha > 0f) drawRect(Color.Black.copy(alpha = focusAlpha))
+                }
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                if (s.showPageDots && state.pageCount + todayOffset > 1) {
+                    PageDots(pagerState, pageMap, state.pageCount + todayOffset, todayOffset)
+                }
+
+                if (s.dockEnabled) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalDockGlass provides true) {
+                        Dock(state, env, vm, drag, onOpen, onItemMenu, onIconSwipeUp, dockDetach, dockOverride, smartDock)
+                    }
+                } else {
+                    Spacer(Modifier.navigationBarsPadding())
                 }
             }
-        }
-
-        if (s.showPageDots && state.pageCount + todayOffset > 1) {
-            PageDots(pagerState, pageMap, state.pageCount + todayOffset, todayOffset)
-        }
-
-        if (s.dockEnabled) {
-            androidx.compose.runtime.CompositionLocalProvider(LocalDockGlass provides true) {
-                Dock(state, env, vm, drag, onOpen, onItemMenu, onIconSwipeUp, dockDetach, dockOverride, smartDock)
+            if (resizingId != null) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                )
             }
-        } else {
-            Spacer(Modifier.navigationBarsPadding())
         }
+    }
+
+    // Barra superior com 3 pílulas do modo foco de redimensionamento (Cancelar · 4 × 3 · Concluído)
+    androidx.compose.animation.AnimatedVisibility(
+        visible = resizingId != null,
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .zIndex(20f)
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        enter = fadeIn(tween(200)) + slideInVertically(tween(200)) { -it / 2 },
+        exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 2 },
+    ) {
+        val sizeText = liveResizeLabel ?: resizingItem?.let { "${it.w} × ${it.h}" } ?: ""
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Esquerda: Cancelar
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xC4252933))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
+                    .clickable(onClick = onCancelResize)
+                    .padding(horizontal = 18.dp, vertical = 9.dp),
+            ) {
+                Text("Cancelar", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+
+            // Centro: indicador dinâmico ao vivo (ex.: 4 × 3)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xC4252933))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(50))
+                    .padding(horizontal = 18.dp, vertical = 9.dp),
+            ) {
+                Text(sizeText, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+
+            // Direita: Concluído (azul vibrante #007AFF)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFF007AFF))
+                    .clickable(onClick = onDoneResize)
+                    .padding(horizontal = 18.dp, vertical = 9.dp),
+            ) {
+                Text("Concluído", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
     }
 }
 
@@ -544,11 +642,20 @@ private fun CellGrid(
     drag: HomeDragState,
     pressedId: String?,
     resizingId: String?,
+    focusAlpha: Float = 0f,
+    onLiveResizeLabel: (String?) -> Unit = {},
 ) {
     val s = state.settings
     val cols = s.homeColumns
     val rows = s.homeRows
-    BoxWithConstraints(Modifier.fillMaxSize().padding(start = s.gridMargin.dp, end = s.gridMargin.dp, top = 8.dp)) {
+    val context = LocalContext.current
+    val livePersonalizeColor = LocalLivePersonalizeColor.current
+    val widgetTintColor = remember(s, livePersonalizeColor) {
+        livePersonalizeColor ?: Color(resolveAppearanceTint(context, s))
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val marginStart = s.gridMargin.dp
+        val marginTop = 8.dp
         val density = LocalDensity.current
         val swPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
         val shPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
@@ -562,8 +669,8 @@ private fun CellGrid(
             ),
             label = "jigglePhase",
         )
-        val cw = maxWidth / cols
-        val ch = maxHeight / rows
+        val cw = (maxWidth - marginStart * 2) / cols
+        val ch = (maxHeight - marginTop) / rows
         val pageW = constraints.maxWidth.toFloat()
         val motion = s.pageIconMotion
         // Deitado: as células ficam mais baixas, então o ícone diminui para caber (e o nome some se apertar)
@@ -580,7 +687,7 @@ private fun CellGrid(
             for (gy in 0 until rows) for (gx in 0 until cols) {
                 Box(
                     Modifier
-                        .offset(cw * gx, ch * gy)
+                        .offset(marginStart + cw * gx, marginTop + ch * gy)
                         .size(cw, ch)
                         .padding(3.dp)
                         .graphicsLayer { alpha = guides }
@@ -594,8 +701,8 @@ private fun CellGrid(
         // Onde o item vai cair
         val t = drag.target
         if (t != null && t.page == page) {
-            val tx by animateDpAsState(cw * t.x, spring(stiffness = 900f), label = "tx")
-            val ty by animateDpAsState(ch * t.y, spring(stiffness = 900f), label = "ty")
+            val tx by animateDpAsState(marginStart + cw * t.x, spring(stiffness = 900f), label = "tx")
+            val ty by animateDpAsState(marginTop + ch * t.y, spring(stiffness = 900f), label = "ty")
             Box(
                 Modifier
                     .offset(tx, ty)
@@ -607,20 +714,13 @@ private fun CellGrid(
             )
         }
 
-        live?.let { lv ->
-            val gx by animateDpAsState(cw * lv.cx, spring(stiffness = 700f), label = "gx")
-            val gy by animateDpAsState(ch * lv.cy, spring(stiffness = 700f), label = "gy")
-            val gw by animateDpAsState(cw * lv.cw, spring(stiffness = 700f), label = "gw")
-            val gh by animateDpAsState(ch * lv.ch, spring(stiffness = 700f), label = "gh")
-            val tint = if (lv.fits) Color.White else Color(0xFFFF6B6B)
+        // Modo foco: escurece toda a página de ponta a ponta (zIndex 5f), deixando só o widget em foco (zIndex 10f) brilhando
+        if (focusAlpha > 0f) {
             Box(
                 Modifier
-                    .offset(gx, gy)
-                    .size(gw, gh)
-                    .padding(4.dp)
-                    .clip(RoundedCornerShape(s.widgetCorner.dp))
-                    .background(tint.copy(alpha = 0.10f))
-                    .border(1.5.dp, tint.copy(alpha = 0.55f), RoundedCornerShape(s.widgetCorner.dp))
+                    .fillMaxSize()
+                    .zIndex(5f)
+                    .background(Color.Black.copy(alpha = focusAlpha))
             )
         }
 
@@ -630,8 +730,8 @@ private fun CellGrid(
             key(item.id) {
                 val lvPos = live?.takeIf { it.id == item.id }
                 // Posição: mola em pixels, aplicada só na fase de layout (não recompõe a tela a cada quadro)
-                val x = springPx(with(density) { (cw * item.x).toPx() }, lvPos?.let { with(density) { it.x.toPx() } }, 520f)
-                val y = springPx(with(density) { (ch * item.y).toPx() }, lvPos?.let { with(density) { it.y.toPx() } }, 520f)
+                val x = springPx(with(density) { (marginStart + cw * item.x).toPx() }, lvPos?.let { with(density) { (marginStart + it.x).toPx() } }, 520f)
+                val y = springPx(with(density) { (marginTop + ch * item.y).toPx() }, lvPos?.let { with(density) { (marginTop + it.y).toPx() } }, 520f)
                 // Tamanho também anima: redimensionar pasta/widget desliza em vez de pular
                 // Enquanto redimensiona, posição e tamanho seguem o dedo; ao soltar, assentam com mola
                 val lv = live?.takeIf { it.id == item.id }
@@ -646,6 +746,7 @@ private fun CellGrid(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .zIndex(if (resizingId == item.id) 10f else 0f)
                         .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                         .size(wA, hA)
                         .graphicsLayer {
@@ -744,8 +845,23 @@ private fun CellGrid(
                             Box(
                                 Modifier
                                     .tilt3d(s.widget3d).fillMaxWidth().height(natH).align(Alignment.TopCenter).padding(s.widgetGap.dp)
-                                    // Fundo de vidro opcional: o formato acompanha o tamanho do widget
-                                    .let { if (s.widgetBackdrop) it.glass(shape, strength = 1.1f).glassTint(Color(0x22101828)).clip(shape) else it }
+                                    // Acabamento e estilo do widget (Personalizar v12: Vidro translúcido, Escuro, Claro, Colorido / Material You)
+                                    .let { mod ->
+                                        when (s.materialFinish) {
+                                            MaterialFinish.Glass -> when (s.appearanceStyle) {
+                                                AppearanceStyle.Original -> mod.glass(shape, strength = 1.1f).glassTint(Color(0x26101828)).clip(shape)
+                                                AppearanceStyle.Dark -> mod.glass(shape, strength = 1.15f).glassTint(Color(0x66121622)).clip(shape)
+                                                AppearanceStyle.Light -> mod.glass(shape, strength = 1.1f).glassTint(Color(0x52FFFFFF)).clip(shape)
+                                                AppearanceStyle.Tinted -> mod.glass(shape, strength = 1.15f).glassTint(widgetTintColor.copy(alpha = 0.34f)).border(1.dp, widgetTintColor.copy(alpha = 0.50f), shape).clip(shape)
+                                            }
+                                            MaterialFinish.System -> when (s.appearanceStyle) {
+                                                AppearanceStyle.Original -> if (s.widgetBackdrop) mod.glass(shape, strength = 1.1f).glassTint(Color(0x22101828)).clip(shape) else mod
+                                                AppearanceStyle.Dark -> mod.clip(shape).background(Color(0xE6161922)).border(0.75.dp, Color.White.copy(alpha = 0.12f), shape)
+                                                AppearanceStyle.Light -> mod.clip(shape).background(Color(0xEBF4F6FA)).border(0.75.dp, Color.Black.copy(alpha = 0.08f), shape)
+                                                AppearanceStyle.Tinted -> mod.clip(shape).background(widgetTintColor.copy(alpha = 0.82f)).border(1.dp, Color.White.copy(alpha = 0.25f), shape)
+                                            }
+                                        }
+                                    }
                             ) {
                                 if (Ids.isWidget(item.id)) WidgetCell(Ids.widgetId(item.id), widgets, widgetViews)
                                 else state.stacks[Ids.raw(item.id)]?.let { ids ->
@@ -758,10 +874,14 @@ private fun CellGrid(
                         ResizeFrame(
                             item, cw, ch, cols, rows, s.widgetCorner.dp,
                             fits = { cx, cy, cwi, chi -> HomeGrid.fits(state.home, item.page, cx, cy, cwi, chi, cols, rows, exclude = item.id) },
-                            onLive = { live = it },
+                            onLive = { lv ->
+                                live = lv
+                                onLiveResizeLabel(lv?.let { "${it.cw} × ${it.ch}" })
+                            },
                             onCommit = { cx, cy, cwi, chi ->
                                 live = null
-                                vm.setHomeBounds(item.id, cx, cy, cwi, chi, persist = true)
+                                onLiveResizeLabel("$cwi × $chi")
+                                vm.setHomeBounds(item.id, cx, cy, cwi, chi, persist = false)
                             },
                         )
                     }
@@ -818,98 +938,83 @@ private fun ResizeFrame(
     val curFits by rememberUpdatedState(fits)
     val curLive by rememberUpdatedState(onLive)
     val curCommit by rememberUpdatedState(onCommit)
-    var label by remember { mutableStateOf<String?>(null) }
-    // Contorno respirando de leve
-    val breathe by androidx.compose.animation.core.rememberInfiniteTransition(label = "frame").animateFloat(
-        0.45f, 0.85f, androidx.compose.animation.core.infiniteRepeatable(tween(1100), androidx.compose.animation.core.RepeatMode.Reverse), label = "a",
-    )
+
+    // Vídeo 1: sem caixa de contorno e sem linhas de grade — apenas um arco branco espesso no canto inferior direito
     Box(Modifier.fillMaxSize()) {
         Box(
-            Modifier
-                .fillMaxSize()
-                .padding(3.dp)
-                .border(1.5.dp, Color.White.copy(alpha = breathe), RoundedCornerShape(corner))
-        )
-        AnimatedVisibility(label != null, enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut(), modifier = Modifier.align(Alignment.Center)) {
-            Text(
-                label ?: "",
-                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.glass(RoundedCornerShape(50), strength = 0.9f).padding(horizontal = 12.dp, vertical = 5.dp),
-            )
-        }
-        // -1: canto de cima à esquerda (cresce para cima/esquerda); 1: canto de baixo à direita
-        listOf(-1, 1).forEach { dir ->
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .align(if (dir < 0) Alignment.TopStart else Alignment.BottomEnd)
-                    .padding(2.dp)
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                    .pointerInput(item.id, dir) {
-                        val cwPx = with(density) { cw.toPx() }
-                        val chPx = with(density) { ch.toPx() }
-                        var acc = Offset.Zero
-                        var sx = 0; var sy = 0; var sw = 1; var sh = 1
-                        var last: LiveResize? = null
-                        fun finish() {
-                            val l = last
-                            last = null
-                            label = null
-                            if (l != null && l.fits) curCommit(l.cx, l.cy, l.cw, l.ch)
-                            else { curLive(null); curCommit(sx, sy, sw, sh) }
+            contentAlignment = Alignment.BottomEnd,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(48.dp)
+                .pointerInput(item.id) {
+                    val cwPx = with(density) { cw.toPx() }
+                    val chPx = with(density) { ch.toPx() }
+                    var acc = Offset.Zero
+                    var sx = 0; var sy = 0; var sw = 1; var sh = 1
+                    var last: LiveResize? = null
+                    fun finish() {
+                        val l = last
+                        last = null
+                        if (l != null && l.fits) curCommit(l.cx, l.cy, l.cw, l.ch)
+                        else { curLive(null); curCommit(sx, sy, sw, sh) }
+                    }
+                    detectDragGestures(
+                        onDragStart = {
+                            acc = Offset.Zero; sx = curItem.x; sy = curItem.y; sw = curItem.w; sh = curItem.h; last = null
+                        },
+                        onDragEnd = { finish() },
+                        onDragCancel = { finish() },
+                    ) { change, d ->
+                        change.consume()
+                        acc += d
+                        val l = sx * cwPx
+                        val t = sy * chPx
+                        val r = ((sx + sw) * cwPx + acc.x).coerceIn(l + cwPx * 0.65f, cols * cwPx)
+                        val b = ((sy + sh) * chPx + acc.y).coerceIn(t + chPx * 0.65f, rows * chPx)
+                        val cr = (r / cwPx).roundToInt().coerceIn(sx + 1, cols)
+                        val cb = (b / chPx).roundToInt().coerceIn(sy + 1, rows)
+                        val next = LiveResize(
+                            curItem.id,
+                            with(density) { l.toDp() }, with(density) { t.toDp() },
+                            with(density) { (r - l).toDp() }, with(density) { (b - t).toDp() },
+                            sx, sy, cr - sx, cb - sy,
+                            curFits(sx, sy, cr - sx, cb - sy),
+                        )
+                        val prev = last
+                        if (prev == null || prev.cw != next.cw || prev.ch != next.ch) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
-                        detectDragGestures(
-                            onDragStart = {
-                                acc = Offset.Zero; sx = curItem.x; sy = curItem.y; sw = curItem.w; sh = curItem.h; last = null
-                            },
-                            onDragEnd = { finish() },
-                            onDragCancel = { finish() },
-                        ) { change, d ->
-                            change.consume()
-                            acc += d
-                            // Bordas em pixels, livres (sem pular de célula em célula)
-                            var l = sx * cwPx; var t = sy * chPx
-                            var r = (sx + sw) * cwPx; var b = (sy + sh) * chPx
-                            if (dir > 0) {
-                                r = (r + acc.x).coerceIn(l + cwPx * 0.7f, cols * cwPx)
-                                b = (b + acc.y).coerceIn(t + chPx * 0.7f, rows * chPx)
-                            } else {
-                                l = (l + acc.x).coerceIn(0f, r - cwPx * 0.7f)
-                                t = (t + acc.y).coerceIn(0f, b - chPx * 0.7f)
-                            }
-                            // Células mais próximas
-                            val cl = (l / cwPx).roundToInt().coerceIn(0, cols - 1)
-                            val ct = (t / chPx).roundToInt().coerceIn(0, rows - 1)
-                            val cr = (r / cwPx).roundToInt().coerceIn(cl + 1, cols)
-                            val cb = (b / chPx).roundToInt().coerceIn(ct + 1, rows)
-                            val next = LiveResize(
-                                curItem.id,
-                                with(density) { l.toDp() }, with(density) { t.toDp() },
-                                with(density) { (r - l).toDp() }, with(density) { (b - t).toDp() },
-                                cl, ct, cr - cl, cb - ct,
-                                curFits(cl, ct, cr - cl, cb - ct),
-                            )
-                            val prev = last
-                            if (prev == null || prev.cx != next.cx || prev.cy != next.cy || prev.cw != next.cw || prev.ch != next.ch) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                            label = "${next.cw} × ${next.ch}"
-                            last = next
-                            curLive(next)
-                        }
-                    },
-            ) {
-                androidx.compose.foundation.Canvas(Modifier.size(14.dp).graphicsLayer { rotationZ = if (dir < 0) 180f else 0f }) {
-                    val w = size.width
-                    val st = 2.dp.toPx()
-                    val c = androidx.compose.ui.graphics.StrokeCap.Round
-                    drawLine(Color.White, Offset(w * 0.1f, w * 0.1f), Offset(w * 0.9f, w * 0.9f), st, c)
-                    drawLine(Color.White, Offset(w * 0.9f, w * 0.9f), Offset(w * 0.45f, w * 0.9f), st, c)
-                    drawLine(Color.White, Offset(w * 0.9f, w * 0.9f), Offset(w * 0.9f, w * 0.45f), st, c)
-                }
+                        last = next
+                        curLive(next)
+                    }
+                },
+        ) {
+            // Arco curvo branco sólido (4.5dp) abraçando exatamente o canto inferior direito arredondado do widget
+            androidx.compose.foundation.Canvas(Modifier.size(34.dp).padding(2.dp)) {
+                val strokePx = 4.5.dp.toPx()
+                val arcRadius = (corner.toPx().coerceIn(14.dp.toPx(), 26.dp.toPx()))
+                val diameter = arcRadius * 2f
+                val topLeft = Offset(size.width - diameter - strokePx * 0.5f, size.height - diameter - strokePx * 0.5f)
+                // Sombra suave para contraste sobre widgets claros
+                drawArc(
+                    color = Color.Black.copy(alpha = 0.35f),
+                    startAngle = 4f,
+                    sweepAngle = 82f,
+                    useCenter = false,
+                    topLeft = topLeft + Offset(0f, 1.dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size(diameter, diameter),
+                    style = Stroke(width = strokePx + 2.dp.toPx(), cap = StrokeCap.Round),
+                )
+                // Arco branco sólido principal
+                drawArc(
+                    color = Color.White,
+                    startAngle = 4f,
+                    sweepAngle = 82f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = androidx.compose.ui.geometry.Size(diameter, diameter),
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
             }
         }
     }
@@ -1223,9 +1328,15 @@ private fun StackCell(
                     .graphicsLayer {
                         val off = ((pager.currentPage - p) + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
                         val a = off.absoluteValue
-                        alpha = 1f - 0.6f * a
-                        val sc = 1f - 0.1f * a
-                        scaleX = sc; scaleY = sc
+                        // Física 3D Rolodex / cilindro (vídeo 2): rotação no eixo X + perspectiva + escala + fade
+                        cameraDistance = 12f * density
+                        rotationX = (off * 48f).coerceIn(-52f, 52f)
+                        transformOrigin = TransformOrigin(0.5f, if (off > 0f) 0.25f else 0.75f)
+                        translationY = -off * size.height * 0.06f
+                        val sc = 1f - 0.12f * a
+                        scaleX = sc
+                        scaleY = sc
+                        alpha = (1f - 0.80f * a).coerceIn(0.2f, 1f)
                     }
             ) {
                 if (wid != null) {
@@ -1236,17 +1347,23 @@ private fun StackCell(
         }
         if (ids.size > 1) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.24f))
+                    .padding(horizontal = 3.dp, vertical = 5.dp),
             ) {
                 repeat(ids.size) { i ->
                     val sel = pager.currentPage == i
-                    val h by animateDpAsState(if (sel) 14.dp else 5.dp, spring(stiffness = 600f), label = "stackDot")
+                    val dotSize by animateDpAsState(if (sel) 6.dp else 4.5.dp, spring(stiffness = 600f), label = "stackDot")
                     Box(
                         Modifier
-                            .size(width = 5.dp, height = h)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = if (sel) 0.9f else 0.4f))
+                            .size(dotSize)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = if (sel) 0.98f else 0.42f))
                     )
                 }
             }
